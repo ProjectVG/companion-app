@@ -11,3 +11,10 @@
 목적·필수 요구사항·완료 시연은 [PC 제품 마일스톤](docs/product/companion-ai-milestones.md)에, 장기 기능의 정의와 품질 목표는 [제품 PRD](docs/product/companion-ai-prd.md)에 둔다.
 
 처음 읽을 때는 [제품 목표](docs/product/companion-ai-requirements.md)에서 사용자 경험을 확인한 뒤 PRD와 마일스톤을 읽으면 된다.
+
+## 개발 구조
+
+- [제품 요구사항](docs/product/companion-ai-prd.md)은 두 마일스톤이 공유한다.
+- [엔진](engine/README.md)은 M1의 소스·테스트·수용 기준을 소유하고 독립적으로 검증한다.
+- [데스크톱 요구사항](docs/desktop/acceptance.md)은 M2 착수 전까지 이곳에서 관리한다. 통합 개발을 택하면 desktop/에 앱을 두고, 별도 저장소를 택하면 데스크톱 문서와 필요한 엔진 계약의 버전 사본을 함께 넣는다. 각 체크아웃에서 필요한 문서를 읽을 수 있게 한다.
+- 작업 진행과 이슈는 [Linear 프로젝트](https://linear.app/devon2012/project/companion-app-c62c39b4bb5a)에서 관리한다.
