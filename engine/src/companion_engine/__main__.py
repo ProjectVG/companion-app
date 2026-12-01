@@ -1,0 +1,70 @@
+"""실행: python -m companion_engine serve [--data-dir DIR] [--port N] [--responder none|echo]
+
+PYTHONPATH에 engine/src를 넣거나 engine/src에서 실행한다.
+"""
+
+import argparse
+import logging
+import os
+import sys
+import time
+from pathlib import Path
+
+from .runtime import Companion, EchoResponder, UnconfiguredResponder
+from .server import CompanionServer
+from .model import EvaluationBudget, GeminiResponder
+from .analysis import GeminiAnalyzer
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="companion_engine")
+    sub = parser.add_subparsers(dest="command", required=True)
+    serve = sub.add_parser("serve", help="로컬 서버 실행")
+    serve.add_argument("--data-dir", default="local-data")
+    serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--responder", choices=("none", "echo", "gemini"), default="none",
+                       help="none: 모델 미연결(턴은 model_unavailable로 실패), "
+                            "echo: 배선 확인용 모의 응답")
+    serve.add_argument("--tick-seconds", type=float, default=30.0)
+    args = parser.parse_args(argv)
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    responder = EchoResponder() if args.responder == "echo" else UnconfiguredResponder()
+    if args.responder == "gemini":
+        responder = GeminiResponder(EvaluationBudget(Path(args.data_dir) / "evaluation-budget.sqlite3"))
+    memory_factory = None
+    if args.responder == "gemini":
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")
+        from .memlab_adapter import MemlabMemory
+        from .character import default_character
+        from memlab.embed import make_embedder
+        from memlab.rerank import Reranker
+        embedder = make_embedder("bge-m3", Path(args.data_dir) / "memlab-cache")
+        reranker = Reranker()
+        def memory_factory(clock):
+            return MemlabMemory(Path(args.data_dir) / "memory.sqlite3", clock,
+                                "default", responder=responder,
+                                embedder=embedder, reranker=reranker,
+                                persona=default_character()["persona"])
+    analyzer = GeminiAnalyzer(responder) if args.responder == "gemini" else None
+    companion = Companion(Path(args.data_dir) / "companion.sqlite3",
+                          responder=responder, analyzer=analyzer,
+                          memory_factory=memory_factory)
+    server = CompanionServer(companion, port=args.port, tick_seconds=args.tick_seconds)
+    server.start()
+    print(f"서버 실행 중: {server.address}  (응답 생성기: {responder.name}, Ctrl+C로 종료)")
+    if args.responder == "echo":
+        print("주의: 모의 응답입니다. 대화 품질 평가에 쓰지 마세요.")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.stop()
+        companion.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

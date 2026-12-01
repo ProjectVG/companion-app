@@ -1,0 +1,9 @@
+{
+  "source_project": "companion-proto",
+  "source_revision": "74905e5feb56d82065e50f31490b84cc48a1e1f7",
+  "permission": "2026-12-02 제품 소유자가 두 파일의 소유권과 복사·수정을 명시적으로 승인",
+  "files": {
+    "engine/characters/seoha.json": "309179e1ea1fe8b96f77dc74725c17bccac82c40834ff3327fb302650b7f3f3e",
+    "engine/src/companion_engine/persona_prompt.py": "55e8f72f271cdce5ea5d035bcc9ed13e79145061c997ff641e20e484ecdd94e4"
+  }
+}
