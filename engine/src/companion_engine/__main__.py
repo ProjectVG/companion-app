@@ -23,9 +23,10 @@ def main(argv=None):
     serve = sub.add_parser("serve", help="로컬 서버 실행")
     serve.add_argument("--data-dir", default="local-data")
     serve.add_argument("--port", type=int, default=8765)
-    serve.add_argument("--responder", choices=("none", "echo", "gemini"), default="none",
+    serve.add_argument("--responder", choices=("none", "echo", "gemini", "codex"), default="none",
                        help="none: 모델 미연결(턴은 model_unavailable로 실패), "
                             "echo: 배선 확인용 모의 응답")
+    serve.add_argument("--codex-model", default=None, help="구독에서 사용할 Codex 모델 ID, 생략하면 CLI 기본값")
     serve.add_argument("--tick-seconds", type=float, default=30.0)
     args = parser.parse_args(argv)
 
@@ -37,8 +38,12 @@ def main(argv=None):
         usage_meter = EvaluationBudget(Path(args.data_dir) / "evaluation-budget.sqlite3")
         model = GeminiModel(usage_meter)
         responder = PersonaResponder(model)
+    if args.responder == "codex":
+        from .codex_subscription import CodexSubscriptionModel
+        model = CodexSubscriptionModel(model=args.codex_model)
+        responder = PersonaResponder(model)
     memory_factory = None
-    if args.responder == "gemini":
+    if model is not None:
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         from .memlab_adapter import MemlabMemory
         from .character import default_character

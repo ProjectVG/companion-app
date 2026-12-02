@@ -8,6 +8,6 @@
 - Companion은 Responder와 Analyzer를 주입받으며, 선택적인 UsageMeter에서 사용량을 받는다. 공급자 클라이언트나 Gemini 평가 예산 객체를 직접 참조하지 않는다.
 - __main__.py는 실제 어댑터와 관측기를 선택해 주입하는 실행 조립부다.
 
-GeminiModel이 현재 구현된 외부 모델 어댑터다. OpenAI API와 ChatGPT 구독 기반 Codex 연결은 같은 TextModel을 구현하는 별도 어댑터로 추가한다. 구독 사용량은 통화 비용이 없는 usage로 전달할 수 있다. 테스트에서 서로 다른 구독형·API형 대역을 동일한 Companion에 주입해 대화가 완료되는지 확인했다. 실제 구독 모델 호출의 성공은 아직 확인하지 않았다.
+GeminiModel과 CodexSubscriptionModel이 구현된 외부 모델 어댑터다. OpenAI API 연결도 같은 TextModel을 구현하는 별도 어댑터로 추가할 수 있다. 구독 사용량은 통화 비용이 없는 usage로 전달할 수 있다. 테스트에서 서로 다른 구독형·API형 대역을 동일한 Companion에 주입해 대화가 완료되는지 확인했다. Codex의 ChatGPT 로그인으로 실제 구독 응답과 공통 엔진 한 턴의 완료를 확인했다.
 
 기존 코드의 GeminiResponder와 GeminiAnalyzer 이름은 호환 호출을 위해 유지한다. 신규 비즈니스 코드에서는 PersonaResponder와 EventAnalyzer를 사용한다.
