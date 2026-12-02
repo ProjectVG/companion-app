@@ -30,3 +30,5 @@ python -B -m unittest discover -s engine/tests -v
 - [공급자 독립 LLM 인터페이스와 어댑터 경계](docs/model-boundary.md)
 
 - [ChatGPT 구독으로 실행하기](docs/chatgpt-subscription.md)
+
+- [설계 문서 안내와 실제 대화 파이프라인](docs/conversation-pipeline.md)
