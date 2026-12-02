@@ -26,3 +26,5 @@ python -B -m unittest discover -s engine/tests -v
     python -m pip install -r engine/requirements.txt
 
 기억 부품은 vendor/memlab에 고정 버전으로 포함돼 있다. 실행 시 bge-m3와 bge-reranker-v2-m3의 로컬 모델 캐시가 필요하며, 새 PC의 최초 모델 준비 절차는 아직 문서화 중이다.
+
+- [공급자 독립 LLM 인터페이스와 어댑터 경계](docs/model-boundary.md)

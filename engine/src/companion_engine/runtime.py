@@ -16,8 +16,6 @@ import os
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
-from decimal import Decimal
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -26,6 +24,7 @@ from .affect import AffectRuleError, AffectStore
 from .character import default_character
 from .conversation import ConversationEngine, _rejected, _response
 from .memory import MemoryRuleError, MemoryStore
+from .ports import Analyzer, Reply, Responder, ResponderError, UsageMeter
 from .proactive import (DEFAULT_SETTINGS, Schedule, SettingsError, decide,
                         validate_settings)
 from .safety import CRISIS_REPLY, assess
@@ -37,19 +36,6 @@ APP_VERSION = "0.1.0-dev"
 WEEKDAYS_KO = ("월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일")
 TRANSCRIPT_WINDOW = 40
 log = logging.getLogger("companion_engine.runtime")
-
-
-class ResponderError(Exception):
-    def __init__(self, code, retryable=True):
-        super().__init__(code)
-        self.code = code
-        self.retryable = retryable
-
-
-@dataclass
-class Reply:
-    text: str
-    usage: dict = field(default_factory=dict)  # 비용·토큰 등(NFR-05). 원문 금지.
 
 
 class UnconfiguredResponder:
@@ -79,8 +65,9 @@ def _local_now():
 
 
 class Companion:
-    def __init__(self, db_path, *, responder=None, analyzer=None, character=None,
-                 clock=_local_now, app_version=APP_VERSION, memory_factory=None):
+    def __init__(self, db_path, *, responder: Responder | None = None, analyzer: Analyzer | None = None, character=None,
+                 clock=_local_now, app_version=APP_VERSION, memory_factory=None, usage_meter: UsageMeter | None = None):
+        self.usage_meter = usage_meter
         self.memory_factory = memory_factory
         self.db_path = db_path
         self.responder = responder or UnconfiguredResponder()
@@ -165,8 +152,7 @@ class Companion:
             if turn is None:
                 return None
             t0 = time.perf_counter()
-            budget = getattr(self.responder, "budget", None)
-            budget_before = budget.summary() if budget is not None else None
+            usage_checkpoint = self.usage_meter.checkpoint() if self.usage_meter else None
             try:
                 context = self.build_context(turn)
             except Exception:
@@ -178,6 +164,7 @@ class Companion:
             context["session_epoch"] = self._epoch
             t1 = time.perf_counter()
         usage, outcome = {}, "completed"
+        provider_failure = None
         try:
             if context["safety"]["crisis"]:
                 reply = Reply(CRISIS_REPLY, {"kind": "safety_template"})
@@ -190,6 +177,7 @@ class Companion:
             usage = dict(reply.usage)
             failure = None
         except ResponderError as error:
+            provider_failure = error.code
             failure = (error.code if error.code in ("model_unavailable", "timeout",
                                                     "interrupted", "internal_error")
                        else "internal_error", error.retryable)
@@ -218,16 +206,12 @@ class Companion:
         with self.lock:
             if context["session_epoch"] != self._epoch:
                 return {"turn_id": turn["turn_id"], "outcome": "discarded"}
-            if budget_before is not None:
-                budget_after = budget.summary()
-                usage["api_calls"] = budget_after["reserved_calls"] - budget_before["reserved_calls"]
-                usage["all_stages_known_cost_usd"] = str(
-                    Decimal(budget_after["known_cost_usd"]) - Decimal(budget_before["known_cost_usd"]))
-                usage["unknown_cost_calls"] = (budget_after["unknown_cost_calls"]
-                                               - budget_before["unknown_cost_calls"])
+            if self.usage_meter is not None:
+                usage.update(self.usage_meter.since(usage_checkpoint))
             metrics = {
                 "outcome": outcome,
                 "failure_code": failure[0] if failure else None,
+                "provider_failure_code": provider_failure,
                 "stages_ms": {"context": round((t1 - t0) * 1000, 3),
                               "generate": round((t2 - t1) * 1000, 3),
                               "persist": round((t3 - t2) * 1000, 3)},
@@ -562,8 +546,7 @@ class Companion:
             scenes=self.scenes.list(),
             settings={"proactive": self._settings("proactive"),
                       "telemetry": self._settings("telemetry")},
-            api_budget=(self.responder.budget.summary()
-                        if getattr(self.responder, "budget", None) is not None else None),
+            model_usage=(self.usage_meter.summary() if self.usage_meter else None),
             turn_metrics=rows("turn_metrics"),
             telemetry=self.telemetry.summary(),
         )

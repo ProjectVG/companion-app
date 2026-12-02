@@ -1,0 +1,13 @@
+# LLM 호출 경계
+
+대화·기억·감정·관계의 비즈니스 계층은 ports.py의 계약만 사용한다.
+
+- TextModel.request는 공통 메시지(user/assistant)와 시스템 지시를 받고 ModelText(text, usage)를 돌려준다. 공급자 인증, 전송, 제한, 오류 변환은 어댑터 책임이다.
+- PersonaResponder는 기존 페르소나와 기억·감정·관계를 조립해 TextModel을 호출한다.
+- EventAnalyzer와 기억 부품의 ModelBridge도 같은 TextModel 계약으로 분석과 추출을 요청한다.
+- Companion은 Responder와 Analyzer를 주입받으며, 선택적인 UsageMeter에서 사용량을 받는다. 공급자 클라이언트나 Gemini 평가 예산 객체를 직접 참조하지 않는다.
+- __main__.py는 실제 어댑터와 관측기를 선택해 주입하는 실행 조립부다.
+
+GeminiModel이 현재 구현된 외부 모델 어댑터다. OpenAI API와 ChatGPT 구독 기반 Codex 연결은 같은 TextModel을 구현하는 별도 어댑터로 추가한다. 구독 사용량은 통화 비용이 없는 usage로 전달할 수 있다. 테스트에서 서로 다른 구독형·API형 대역을 동일한 Companion에 주입해 대화가 완료되는지 확인했다. 실제 구독 모델 호출의 성공은 아직 확인하지 않았다.
+
+기존 코드의 GeminiResponder와 GeminiAnalyzer 이름은 호환 호출을 위해 유지한다. 신규 비즈니스 코드에서는 PersonaResponder와 EventAnalyzer를 사용한다.

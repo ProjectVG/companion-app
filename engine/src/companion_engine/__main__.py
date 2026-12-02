@@ -12,8 +12,9 @@ from pathlib import Path
 
 from .runtime import Companion, EchoResponder, UnconfiguredResponder
 from .server import CompanionServer
-from .model import EvaluationBudget, GeminiResponder
-from .analysis import GeminiAnalyzer
+from .model import EvaluationBudget, GeminiModel
+from .response import PersonaResponder
+from .analysis import EventAnalyzer
 
 
 def main(argv=None):
@@ -30,8 +31,12 @@ def main(argv=None):
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     responder = EchoResponder() if args.responder == "echo" else UnconfiguredResponder()
+    usage_meter = None
+    model = None
     if args.responder == "gemini":
-        responder = GeminiResponder(EvaluationBudget(Path(args.data_dir) / "evaluation-budget.sqlite3"))
+        usage_meter = EvaluationBudget(Path(args.data_dir) / "evaluation-budget.sqlite3")
+        model = GeminiModel(usage_meter)
+        responder = PersonaResponder(model)
     memory_factory = None
     if args.responder == "gemini":
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
@@ -43,13 +48,13 @@ def main(argv=None):
         reranker = Reranker()
         def memory_factory(clock):
             return MemlabMemory(Path(args.data_dir) / "memory.sqlite3", clock,
-                                "default", responder=responder,
+                                "default", responder=model,
                                 embedder=embedder, reranker=reranker,
                                 persona=default_character()["persona"])
-    analyzer = GeminiAnalyzer(responder) if args.responder == "gemini" else None
+    analyzer = EventAnalyzer(model) if model is not None else None
     companion = Companion(Path(args.data_dir) / "companion.sqlite3",
                           responder=responder, analyzer=analyzer,
-                          memory_factory=memory_factory)
+                          memory_factory=memory_factory, usage_meter=usage_meter)
     server = CompanionServer(companion, port=args.port, tick_seconds=args.tick_seconds)
     server.start()
     print(f"서버 실행 중: {server.address}  (응답 생성기: {responder.name}, Ctrl+C로 종료)")

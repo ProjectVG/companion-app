@@ -2,11 +2,11 @@
 import json
 
 from .affect import PARAMS, USER_MOOD_LABELS
-from .runtime import ResponderError
+from .ports import ResponderError, TextModel
 
 
-class GeminiAnalyzer:
-    def __init__(self, responder):
+class EventAnalyzer:
+    def __init__(self, responder: TextModel):
         self.responder = responder
 
     def analyze(self, context, reply_text):
@@ -53,3 +53,6 @@ class GeminiAnalyzer:
                     accepted.append({"kind": kind, "source_seq": seq,
                                      "label": item["label"], "confidence": confidence})
         return {"appraisals": accepted}
+
+# 기존 호출자가 사용하는 이름을 유지한다.
+GeminiAnalyzer = EventAnalyzer

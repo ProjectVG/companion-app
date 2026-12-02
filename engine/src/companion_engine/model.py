@@ -7,7 +7,8 @@ import sqlite3
 from pathlib import Path
 
 from .gemini import DEFAULT_MODEL, GeminiClient, GeminiError
-from .runtime import Reply, ResponderError
+from .ports import ModelText, ResponderError
+from .response import PersonaResponder
 
 
 class EvaluationBudget:
@@ -45,13 +46,25 @@ class EvaluationBudget:
                 "known_cost_usd": str(known),
                 "unknown_cost_calls": sum(row[0] is None for row in rows)}
 
+    def checkpoint(self):
+        return self.summary()
+
+    def since(self, checkpoint):
+        current = self.summary()
+        return {
+            "api_calls": current["reserved_calls"] - checkpoint["reserved_calls"],
+            "all_stages_known_cost_usd": str(
+                Decimal(current["known_cost_usd"]) - Decimal(checkpoint["known_cost_usd"])),
+            "unknown_cost_calls": current["unknown_cost_calls"] - checkpoint["unknown_cost_calls"],
+        }
+
     def record(self, reservation, usage):
         with self.connection() as db:
             db.execute("UPDATE reservations SET actual_usd=? WHERE id=?",
                        (str(usage.cost_usd), reservation))
 
 
-class GeminiResponder:
+class GeminiModel:
     name = DEFAULT_MODEL
 
     def __init__(self, budget, *, client=None):
@@ -60,38 +73,10 @@ class GeminiResponder:
         if self.client.model != DEFAULT_MODEL:
             raise ValueError("evaluation pricing requires the pinned model")
 
-    def generate(self, context):
-        from datetime import datetime
-        from .persona_prompt import build_messages
-        history = [
-            {"speaker": "user" if event["type"] == "input.accepted" else "character",
-             "text": event["text"]}
-            for event in context["transcript"] if event.get("text")]
-        if context["mode"] == "proactive":
-            current = "너의 관점에서 먼저 말을 건다. " + json.dumps(context["trigger"], ensure_ascii=False)
-        else:
-            inputs = context["inputs"]["carried_over"] + context["inputs"]["reply_to"]
-            current = "\n".join(item["text"] for item in inputs if item.get("text"))
-        persona = context["character"].get("persona")
-        if persona is None:
-            raise ResponderError("persona_missing", retryable=False)
-        memory_text = "\n".join(card["text"] for card in context.get("memories", []))
-        messages = build_messages(
-            persona, memory_text, datetime.fromisoformat(context["time"]["now"]),
-            history, current, anchor=True)
-        instructions = [message["content"] for message in messages if message["role"] == "system"]
-        instructions.append("현재 감정과 관계를 표현에 반영한다. " + json.dumps(
-            {"affect": context["affect"], "instructions": context.get("instructions", [])},
-            ensure_ascii=False))
-        chat = [{"role": "model" if message["role"] == "assistant" else "user",
-                 "text": message["content"]}
-                for message in messages if message["role"] != "system"]
-        result = self.request(chat, "\n".join(instructions))
-        return Reply(result.text, {"cost_usd": str(result.usage.cost_usd),
-                                 "tokens": result.usage.total_tokens})
-
     def request(self, text, instruction):
         messages = text if isinstance(text, list) else [{"role": "user", "text": text}]
+        messages = [{"role": "model" if message["role"] == "assistant" else message["role"],
+                     "text": message["text"]} for message in messages]
         serialized = json.dumps(messages, ensure_ascii=False) + instruction
         if len(serialized.encode("utf-8")) > 32000:
             raise ResponderError("context_too_large", retryable=False)
@@ -109,4 +94,15 @@ class GeminiResponder:
         self.budget.record(reservation, result.usage)
         if result.finish_reason == "MAX_TOKENS":
             raise ResponderError("output_truncated", retryable=True)
-        return result
+        return ModelText(result.text, {"cost_usd": str(result.usage.cost_usd),
+                                       "tokens": result.usage.total_tokens})
+
+
+class GeminiResponder(PersonaResponder):
+    """기존 생성자 호출을 유지하는 호환 경계."""
+
+    def __init__(self, budget, *, client=None):
+        super().__init__(GeminiModel(budget, client=client))
+
+    def request(self, text, instruction):
+        return self.model.request(text, instruction)
