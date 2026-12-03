@@ -32,3 +32,5 @@ python -B -m unittest discover -s engine/tests -v
 - [ChatGPT 구독으로 실행하기](docs/chatgpt-subscription.md)
 
 - [설계 문서 안내와 실제 대화 파이프라인](docs/conversation-pipeline.md)
+
+검증 화면은 SSE로 실제 텍스트 델타와 1~4개의 별도 메시지를 표시한다. GPT 구독 어댑터가 스트리밍을 지원하며, 미지원 모델은 완료 응답으로 동작한다. 로컬 서버의 /v1/metrics에서 단계별 지연·TTFT·후처리 상태를 확인할 수 있다. 감정 분석·기억 추출은 영속 큐의 별도 작업자가 처리한다.

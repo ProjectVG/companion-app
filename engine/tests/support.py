@@ -104,7 +104,12 @@ class CompanionTestCase(unittest.TestCase):
         return receipt["seq"]
 
     def turn(self):
-        return self.app.process_next_turn()
+        result = self.app.process_next_turn()
+        # 일반 상태 검사는 후처리 완료까지 기다린다. 동시성 검사는 각 단계를 직접 호출한다.
+        analysis = self.app.process_next_analysis()
+        if result and analysis:
+            result["analysis"] = analysis["analysis"]
+        return result
 
     def control(self, request_type, **fields):
         return self.app.control({"v": 1, "type": request_type, **fields})

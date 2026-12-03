@@ -6,35 +6,43 @@
 모델이 정해지지 않은 기본 상태(UnconfiguredResponder)에서는 턴이 model_unavailable로
 실패하고 입력은 보존된다. EchoResponder는 배선 확인용 모의 응답이며 품질 증거가 아니다.
 
-모든 공개 메서드는 하나의 잠금으로 직렬화한다. 답변 생성은 잠금 밖에서 하므로
-생성 중에도 새 입력을 받는다(CONV-02).
+Companion의 역할은 잠금·세션 epoch 재확인과 단계 호출 순서다. 경계는 네 곳이다.
+- 기억/RAG: ports.MemoryBackend (native_memory.NativeMemory, memlab_adapter.MemlabMemory)
+- 저장소: ports.CompanionStorage (storage.SqliteStorage). SQL·파일 경로는 runtime에 없다.
+- 대화 단계: pipeline.py의 함수들(명시적 입력 dataclass)
+- 전송: service.EventStream. HTTP/SSE 어댑터는 lock·epoch·engine을 보지 못한다.
+
+상태 스냅샷·확정은 잠금으로 보호한다. 조회 작업과 모델 생성은 잠금 밖에서 실행하고,
+후처리는 별도 영속 큐 작업자가 처리하므로 생성·분석 중에도 새 입력을 받는다(CONV-02).
+잠금 순서는 항상 memory_lock → lock이다.
 """
 
-import json
 import logging
-import os
+import queue
 import threading
 import time
-import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from pathlib import Path
 
 from . import affect as affect_model
-from .affect import AffectRuleError, AffectStore
+from . import pipeline
 from .character import default_character
 from .conversation import ConversationEngine, _rejected, _response
-from .memory import MemoryRuleError, MemoryStore
-from .ports import Analyzer, Reply, Responder, ResponderError, UsageMeter
-from .proactive import (DEFAULT_SETTINGS, Schedule, SettingsError, decide,
+from .coordination import SessionGate
+from .memory import MemoryRuleError
+from .pipeline import (MAX_ANALYSIS_RETRIES, ContextDeps, PostprocessDeps,  # noqa: F401
+                       PostprocessState)
+from .ports import Analyzer, Reply, Responder, ResponderError, UsageMeter  # noqa: F401
+from .proactive import (DEFAULT_SETTINGS, TRANSCRIPT_WINDOW, WEEKDAYS_KO,  # noqa: F401
+                        PlannedProactive, ProactiveNow, SettingsError,
+                        build_proactive_context, decide, still_valid,
                         validate_settings)
-from .safety import CRISIS_REPLY, assess
-from .scenes import SceneError, Scenes
-from .store import Database, SqliteEventStore, dumps
-from .telemetry import RATING_LABELS, Telemetry
+from .response import split_messages
+from .service import EventStream
+from .storage import SqliteStorage
+from .telemetry import RATING_LABELS
 
 APP_VERSION = "0.1.0-dev"
-WEEKDAYS_KO = ("월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일")
-TRANSCRIPT_WINDOW = 40
 log = logging.getLogger("companion_engine.runtime")
 
 
@@ -66,17 +74,26 @@ def _local_now():
 
 class Companion:
     def __init__(self, db_path, *, responder: Responder | None = None, analyzer: Analyzer | None = None, character=None,
-                 clock=_local_now, app_version=APP_VERSION, memory_factory=None, usage_meter: UsageMeter | None = None):
+                 clock=_local_now, app_version=APP_VERSION, memory_factory=None, usage_meter: UsageMeter | None = None,
+                 storage_factory=None):
+        """memory_factory(clock) -> MemoryBackend, storage_factory(db_path) -> CompanionStorage.
+
+        둘 다 주지 않으면 SQLite 파일 하나에 기본 기억(NativeMemory)을 둔다.
+        """
         self.usage_meter = usage_meter
         self.memory_factory = memory_factory
         self.db_path = db_path
+        self._storage_factory = storage_factory or SqliteStorage.open
         self.responder = responder or UnconfiguredResponder()
         self.analyzer = analyzer
         self.character = character or default_character()
         self._now = clock
         self.app_version = app_version
-        self.lock = threading.RLock()
-        self.memory_lock = threading.RLock()
+        self.gate = SessionGate()
+        self._subscribers = set()
+        self._pp = PostprocessState()
+        self._read_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="context")
+        self._analysis_worker_lock = threading.Lock()
         self._open()
 
     # 구성
@@ -85,20 +102,51 @@ class Companion:
         return self._now().astimezone(timezone.utc).isoformat()
 
     def _open(self):
-        self._epoch = uuid.uuid4().hex
-        self.db = Database(self.db_path)
+        self.gate.reset_epoch()
+        self._storage = self._storage_factory(self.db_path)
+        # 시작 순서: 실행 중이던 후처리를 되돌린 뒤 엔진을 만든다(실행 중 턴은 interrupted).
+        self._storage.jobs_recover()
         self.memory = (self.memory_factory(self._utc) if self.memory_factory
-                       else MemoryStore(self.db, self._utc))
-        self.affect = AffectStore(self.db, self._utc)
-        self.schedule = Schedule(self.db, self._utc)
-        self.scenes = Scenes(self.db, self._utc)
-        self.telemetry = Telemetry(
-            self.db, lambda: self._settings("telemetry")["enabled"],
+                       else self._storage.native_memory(self._utc))
+        self.affect = self._storage.affect(self._utc)
+        self.schedule = self._storage.schedule(self._utc)
+        self.scenes = self._storage.scenes(self._utc)
+        self.telemetry = self._storage.telemetry(
+            lambda: self._settings("telemetry")["enabled"],
             app_version=self.app_version, config_version=self.config_version)
-        # 재시작 시 실행 중이던 턴은 여기서 interrupted로 확정된다.
         self.engine = ConversationEngine(
-            store=SqliteEventStore(self.db), clock=self._utc,
+            store=self._storage.events, clock=self._utc,
             proactive_enabled=self._settings("proactive")["enabled"])
+
+    # 읽기 전용 호환 속성. 이 모듈 밖의 새 코드는 사용하지 않는다(기존 검사·도구용).
+
+    @property
+    def db(self):
+        return getattr(self._storage, "db", None)
+
+    @property
+    def lock(self):
+        return self.gate.lock
+
+    @property
+    def memory_lock(self):
+        return self.gate.memory_lock
+
+    @property
+    def _epoch(self):
+        return self.gate.epoch
+
+    @property
+    def _memory_revision(self):
+        return self.gate.revision
+
+    @property
+    def _analysis_retries(self):
+        return self._pp.retries
+
+    @property
+    def _analysis_contexts(self):
+        return self._pp.contexts
 
     @property
     def config_version(self):
@@ -107,23 +155,18 @@ class Companion:
                 f"+{self.character['version']}")
 
     def close(self):
-        with self.lock:
-            self._epoch = None
-            if self.memory_factory:
-                with self.memory_lock:
-                    self.memory.close()
-            self.db.close()
+        self._read_pool.shutdown(wait=True, cancel_futures=True)
+        # 제어 경로와 같은 순서(memory_lock → lock)로 잡는다.
+        with self.gate.memory_lock:
+            with self.gate.lock:
+                self.gate.invalidate()
+                self.memory.close()
+                self._storage.close()
 
     def _settings(self, key):
-        rows = self.db.execute("SELECT value FROM settings WHERE key=?", (key,))
-        stored = json.loads(rows[0][0]) if rows else {}
+        stored = self._storage.settings_get(key) or {}
         defaults = DEFAULT_SETTINGS if key == "proactive" else {"enabled": False}
         return {**defaults, **stored}
-
-    def _save_settings(self, key, value):
-        with self.db.transaction() as conn:
-            conn.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)",
-                         (key, dumps(value)))
 
     def _day(self):
         return self._now().date().isoformat()
@@ -131,7 +174,7 @@ class Companion:
     # 대화 계약 경계
 
     def handle(self, request):
-        with self.lock:
+        with self.gate.lock:
             last_text = next((e for e in reversed(self.engine.events())
                               if e["type"] in ("input.accepted", "proactive.sent",
                                                "reply.completed")), None)
@@ -143,221 +186,203 @@ class Companion:
                 self.telemetry.record("turn.retried", day=self._day())
             return response
 
+    # 전송 계약: 소켓 없이 쓰는 공개 스트림과 상태
+
+    def health(self):
+        return {"ok": True, "config_version": self.config_version}
+
+    def open_stream(self, after_seq=0):
+        """확정 이벤트·휘발성 초안 스트림을 연다. 다 쓰면 close()를 부른다."""
+        return EventStream(self, after_seq)
+
+    def read_stream_page(self, cursor, seen_epoch):
+        """EventStream용. epoch 확인과 페이지 읽기를 한 lock 구간에서 한다."""
+        with self.gate.lock:
+            epoch = self.gate.epoch
+            reset = seen_epoch is not None and seen_epoch != epoch
+            if reset:
+                cursor = 0
+            page = self.handle({"v": 1, "type": "events.read", "after_seq": cursor})
+        return {"epoch": epoch, "reset": reset, "page": page}
+
+    def delta_is_current(self, update):
+        """EventStream용. 같은 세션이고 아직 진행 중인 시도의 초안만 유효하다."""
+        with self.gate.lock:
+            return (update["session_epoch"] == self.gate.epoch
+                    and self.engine.is_running(update["turn_id"], update["attempt"]))
+
+    def subscribe(self):
+        """푸시 구독은 휘발성이다. 확정 이벤트는 events.read로 복구한다."""
+        channel = queue.Queue(maxsize=32)
+        with self.gate.lock:
+            self._subscribers.add(channel)
+        return channel
+
+    def unsubscribe(self, channel):
+        with self.gate.lock:
+            self._subscribers.discard(channel)
+
+    def _publish(self, event):
+        for channel in tuple(self._subscribers):
+            try:
+                channel.put_nowait(event)
+            except queue.Full:
+                try:
+                    channel.get_nowait()
+                except queue.Empty:
+                    pass
+                channel.put_nowait(event)
+
     # 턴 처리
 
+    def _context_deps(self):
+        return ContextDeps(gate=self.gate, engine=self.engine, memory=self.memory,
+                           affect=self.affect, schedule=self.schedule,
+                           character=self.character, now=self._now,
+                           read_pool=self._read_pool)
+
+    def _postprocess_deps(self):
+        return PostprocessDeps(gate=self.gate, storage=self._storage, engine=self.engine,
+                               memory=self.memory, analyzer=self.analyzer,
+                               affect=self.affect, schedule=self.schedule,
+                               scenes=self.scenes, telemetry=self.telemetry,
+                               character=self.character, now=self._now)
+
     def process_next_turn(self):
-        """대기 중인 턴 하나를 생성해 확정한다. 할 일이 없으면 None."""
-        with self.lock:
-            turn = self.engine.start_turn()
-            if turn is None:
+        """답변 확정까지만 처리한다. 후처리는 영속 큐의 별도 작업자가 맡는다."""
+        gate = self.gate
+        with gate.lock:
+            engine, storage, memory = self.engine, self._storage, self.memory
+            started = pipeline.begin_turn(gate, engine, storage, self._now)
+            if started is None:
                 return None
-            t0 = time.perf_counter()
-            usage_checkpoint = self.usage_meter.checkpoint() if self.usage_meter else None
-            try:
-                context = self.build_context(turn)
-            except Exception:
-                log.warning("context preparation failed")
-                self.engine.fail_turn(turn["turn_id"], turn["attempt"],
-                                      "model_unavailable", retryable=True)
-                return {"turn_id": turn["turn_id"], "outcome": "failed",
-                        "failure_code": "model_unavailable"}
-            context["session_epoch"] = self._epoch
-            t1 = time.perf_counter()
-        usage, outcome = {}, "completed"
-        provider_failure = None
+            context_deps = self._context_deps()
+        turn, epoch = started.turn, started.epoch
+        postprocess = pipeline.needs_postprocess(self.analyzer, memory)
+        details = {}
+        context = None
+        outcome = pipeline.Generation()
         try:
-            if context["safety"]["crisis"]:
-                reply = Reply(CRISIS_REPLY, {"kind": "safety_template"})
-            else:
-                reply = self.responder.generate(context)
-                if isinstance(reply, str):
-                    reply = Reply(reply)
-                if not (isinstance(reply.text, str) and reply.text.strip()):
-                    raise ResponderError("internal_error", retryable=True)
-            usage = dict(reply.usage)
-            failure = None
-        except ResponderError as error:
-            provider_failure = error.code
-            failure = (error.code if error.code in ("model_unavailable", "timeout",
-                                                    "interrupted", "internal_error")
-                       else "internal_error", error.retryable)
-        except TimeoutError:
-            failure = ("timeout", True)
-        except Exception:  # noqa: BLE001 - 생성기 오류는 턴 실패로 확정한다.
-            log.warning("responder raised")  # 원문을 남기지 않는다.
-            failure = ("internal_error", True)
-        t2 = time.perf_counter()
-        with self.lock:
-            if context["session_epoch"] != self._epoch:
+            context = pipeline.prepare_context(context_deps, turn, details=details)
+            context["session_epoch"] = epoch
+            t1 = time.perf_counter()
+        except Exception as error:  # noqa: BLE001 - 준비 실패는 재시도 가능한 턴 실패다.
+            outcome.failure, outcome.provider_failure, outcome.usage = pipeline.failure_of(
+                error, context_ready=False)
+            t1 = None
+
+        def on_delta(partial):
+            """델타는 같은 세션이고 현재 시도가 진행 중일 때만 게시한다."""
+            with gate.lock:
+                if epoch != gate.epoch:
+                    return False
+                if engine.is_running(turn["turn_id"], turn["attempt"]):
+                    self._publish({"type": "reply.delta", "turn_id": turn["turn_id"],
+                                   "attempt": turn["attempt"], "session_epoch": epoch,
+                                   "messages": self._partial_messages(partial)})
+                return True
+
+        if context is not None:
+            outcome = pipeline.generate_reply(self.responder, context, on_delta)
+            if outcome.discarded:
                 return {"turn_id": turn["turn_id"], "outcome": "discarded"}
-            if failure:
-                outcome = "failed"
-                applied = self.engine.fail_turn(turn["turn_id"], turn["attempt"],
-                                                failure[0], retryable=failure[1])
-            else:
-                applied = self.engine.complete_turn(turn["turn_id"], turn["attempt"],
-                                                    reply.text)
-            t3 = time.perf_counter()
+        t2 = time.perf_counter()
+        if t1 is None:
+            t1 = t2
+        with gate.lock:
+            if epoch != gate.epoch:
+                return {"turn_id": turn["turn_id"], "outcome": "discarded"}
+            applied = pipeline.commit_turn(storage, engine, turn, outcome,
+                                           postprocess=postprocess)
+            if applied and postprocess and not outcome.failure:
+                self._pp.contexts[(turn["turn_id"], turn["attempt"])] = {
+                    "scene": context["scene"], "session_epoch": epoch,
+                    "turn": context["turn"]}
             if not applied:
                 return {"turn_id": turn["turn_id"], "outcome": "discarded"}
-        analysis = {}
-        if not failure and self.analyzer is not None:
-            analysis = self._apply_analysis(context, reply.text)
-        with self.lock:
-            if context["session_epoch"] != self._epoch:
-                return {"turn_id": turn["turn_id"], "outcome": "discarded"}
-            if self.usage_meter is not None:
-                usage.update(self.usage_meter.since(usage_checkpoint))
-            metrics = {
-                "outcome": outcome,
-                "failure_code": failure[0] if failure else None,
-                "provider_failure_code": provider_failure,
-                "stages_ms": {"context": round((t1 - t0) * 1000, 3),
-                              "generate": round((t2 - t1) * 1000, 3),
-                              "persist": round((t3 - t2) * 1000, 3)},
-                "usage": usage,
-                "config_version": self.config_version,
-            }
-            with self.db.transaction() as conn:
-                conn.execute("INSERT OR REPLACE INTO turn_metrics VALUES (?, ?, ?)",
-                             (turn["turn_id"], turn["attempt"], dumps(metrics)))
-            self.telemetry.record("turn.failed" if failure else "turn.completed",
-                                  day=self._day(), ms=(t3 - t0) * 1000)
+            t3 = time.perf_counter()
+            metrics = pipeline.build_metrics(
+                started, outcome, details, t1=t1, t2=t2, t3=t3,
+                config_version=self.config_version, postprocess=postprocess)
+            storage.metrics_save((turn["turn_id"], turn["attempt"]), metrics)
+            self.telemetry.record("turn.failed" if outcome.failure else "turn.completed",
+                                  day=self._day(), ms=(t3 - started.t0) * 1000)
             return {"turn_id": turn["turn_id"], "attempt": turn["attempt"],
-                    "outcome": outcome, "analysis": analysis, "metrics": metrics}
+                    "outcome": metrics["outcome"],
+                    "analysis": {"status": metrics["analysis_status"]},
+                    "metrics": metrics}
 
-    def build_context(self, turn):
-        """응답 생성기에 넘길 맥락. 지운 원문은 들어가지 않는다."""
-        now = self._now()
-        if self.memory_factory:
-            with self.memory_lock:
-                self.memory.sync(self.engine.events())
-        inputs = self.engine.turn_inputs(turn["turn_id"])
-        current = inputs["carried_over"] + inputs["reply_to"]
-        first_seq = min(e["seq"] for e in current)
-        earlier = self.engine.transcript(before_seq=first_seq)
-        gap = None
-        if earlier:
-            gap = (now - datetime.fromisoformat(earlier[-1]["at"])).total_seconds()
-        query = " ".join(e["text"] for e in current if e.get("text"))
-        scene = (self.memory.active_scene() if self.memory_factory
-                 else self.scenes.active())
-        resumable = None if scene else (
-            self.memory.latest_resumable_scene() if self.memory_factory
-            else self.scenes.latest_resumable())
-        state = affect_model.compute(self.affect.list(), self._utc(), self.character)
-        safety = assess(query)
-        instructions = []
-        if safety["ai_question"]:
-            instructions.append("must_disclose_ai_if_asked_seriously")
-        if state["user_mood"] and not state["user_mood"]["assert_allowed"]:
-            instructions.append("confirm_user_mood_before_asserting")
-        return {
-            "mode": "reply",
-            "character": self.character,
-            "time": {
-                "now": now.isoformat(),
-                "date": now.date().isoformat(),
-                "weekday": WEEKDAYS_KO[now.weekday()],
-                "local_time": now.strftime("%H:%M"),
-                "seconds_since_previous_message": gap,
-            },
-            "turn": {"turn_id": turn["turn_id"], "attempt": turn["attempt"]},
-            "inputs": inputs,
-            "transcript": [e for e in earlier if e["seq"] not in
-                           {c["seq"] for c in current}][-TRANSCRIPT_WINDOW:],
-            "memories": self.memory.retrieve(
-                query, now=self._utc(),
-                active_scene_id=scene["id"] if scene else None),
-            "affect": {k: state[k] for k in
-                       ("character_mood", "relationship", "user_mood")},
-            "recent_affect_changes": state["history"][-5:],
-            "scene": scene,
-            "resumable_scene": resumable,
-            "open_promises": [i for i in self.schedule.list()
-                              if i["status"] == "pending"],
-            "safety": safety,
-            "instructions": instructions,
-        }
+    @staticmethod
+    def _partial_messages(text):
+        # 확정 분리와 같은 구현. 빈 조각·도착 중인 태그 접두사는 숨긴다.
+        return split_messages(text, partial=True)
 
-    def _apply_analysis(self, context, reply_text):
-        """분석기 결과를 규칙 검사 후 반영한다. 어긴 항목은 버리고 코드만 남긴다."""
-        try:
-            analysis = self.analyzer.analyze(context, reply_text) or {}
-        except Exception:  # noqa: BLE001
-            log.warning("analyzer raised")
-            return {"applied": 0, "rejected": ["analyzer_error"]}
-        with self.memory_lock:
-            if context["session_epoch"] != self._epoch:
-                return {"applied": 0, "rejected": ["stale_session"]}
-            if self.memory_factory:
-                self.memory.sync(self.engine.events())
-                self.memory.process_pending()
-                analysis.pop("memories", None)
-                analysis.pop("corrections", None)
-        with self.lock:
-            if context["session_epoch"] != self._epoch:
-                return {"applied": 0, "rejected": ["stale_session"]}
-            events = self.engine.events()
-            applied, rejected = 0, []
-            before = affect_model.compute(self.affect.list(), self._utc(), self.character)
-            operations = (
-                [("memory", m) for m in analysis.get("memories", [])]
-                + [("correction", c) for c in analysis.get("corrections", [])]
-                + [("appraisal", a) for a in analysis.get("appraisals", [])]
-                + [("schedule", s) for s in analysis.get("schedule", [])]
-                + [("scene", s) for s in analysis.get("scenes", [])]
-            )
-            for kind, item in operations:
-                try:
-                    if kind == "memory":
-                        self.memory.add(events=events, **item)
-                    elif kind == "correction":
-                        self.memory.correct(item["memory_id"], item["text"],
-                                            source_seqs=item.get("source_seqs", ()),
-                                            events=events)
-                        self.telemetry.record("memory.corrected", day=self._day())
-                    elif kind == "appraisal":
-                        self.affect.add(item["kind"], item["source_seq"], events,
-                                        label=item.get("label"),
-                                        confidence=item.get("confidence"))
-                    elif kind == "schedule":
-                        self.schedule.add(item["kind"], item["due_at"], item["source_seq"],
-                                          item["topic"], events)
-                    elif kind == "scene":
-                        if item.get("action") == "start":
-                            self.scenes.start(item["title"], item["place"],
-                                              item["source_seq"], events)
-                        else:
-                            self.scenes.update(item["scene_id"], item["source_seq"], events,
-                                               place=item.get("place"),
-                                               last_event=item.get("last_event"),
-                                               status=item.get("status"))
-                    applied += 1
-                except (MemoryRuleError, AffectRuleError, SettingsError, SceneError) as error:
-                    rejected.append(error.code)
-                except (KeyError, TypeError):
-                    rejected.append("malformed")
-            after = affect_model.compute(self.affect.list(), self._utc(), self.character)
-            if after["relationship"] != before["relationship"]:
-                self.telemetry.record("relationship.changed", day=self._day())
-            if after["character_mood"].keys() != before["character_mood"].keys() or any(
-                    abs(after["character_mood"][k]["intensity"]
-                        - before["character_mood"][k]["intensity"]) > 0.05
-                    for k in after["character_mood"] if k in before["character_mood"]):
-                self.telemetry.record("emotion.changed", day=self._day())
-            return {"applied": applied, "rejected": rejected}
+    @staticmethod
+    def _model_timings(usage):
+        return pipeline.model_timings(usage)
+
+    def pipeline_metrics(self):
+        """최근 100회 메타데이터만 반환한다. 원문·프롬프트는 포함하지 않는다."""
+        with self.gate.lock:
+            rows = self._storage.metrics_recent(100)
+        return pipeline.summarize_metrics(rows, self.config_version)
+
+    def process_next_analysis(self):
+        """완료 순서대로 후처리한다. 원문을 큐 테이블에 중복 저장하지 않는다."""
+        with self._analysis_worker_lock:
+            with self.gate.lock:
+                deps = self._postprocess_deps()
+                job = pipeline.claim_postprocess(deps, self._pp)
+            if job is None:
+                return None
+            return pipeline.run_postprocess(job, deps, self._pp)
+
+    def build_context(self, turn, *, details=None):
+        """입력 스냅샷 뒤 기억·장면 조회와 상태 계산을 병렬 실행한다."""
+        with self.gate.lock:
+            deps = self._context_deps()
+        return pipeline.prepare_context(deps, turn, details=details)
 
     # 먼저 말 걸기
 
+    def _proactive_now(self, planned, candidates):
+        gate = self.gate
+        epoch = gate.epoch
+        if epoch != planned.epoch:  # 세션이 바뀌었으면 새 저장소를 읽지 않는다.
+            return ProactiveNow(epoch=epoch, settings=None, config=None,
+                                revision=gate.revision, current_item=None,
+                                current_trigger=None)
+        settings = self._settings("proactive")
+        item = planned.item
+        current_trigger, _ = decide(self._now(), settings,
+                                    events=self.engine.events(), schedule=candidates)
+        return ProactiveNow(
+            epoch=epoch, settings=settings, config=self.config_version,
+            revision=gate.revision,
+            current_item=(self.schedule.get(item["id"])
+                          if item and not item["id"].startswith("memory:") else None),
+            current_trigger=current_trigger)
+
     def tick(self):
         """정책이 허용하면 먼저 말을 건다. 결과와 이유 코드를 돌려준다."""
-        with self.lock:
+        gate = self.gate
+        # 기억 후보는 전역 lock 밖에서 읽는다(memory_lock → lock 순서). 잠금이 바쁘면
+        # 이번 tick은 기억 후보 없이 진행하고 다음 tick에 다시 본다.
+        memory_candidates, snapshot = [], None
+        if gate.memory_lock.acquire(timeout=1.0):
+            try:
+                with gate.lock:
+                    snapshot = gate.snapshot()
+                    memory = self.memory
+                memory_candidates = memory.schedule_candidates(self._now())
+            finally:
+                gate.memory_lock.release()
+        with gate.lock:
+            if snapshot is not None and snapshot[0] != gate.epoch:
+                return {"sent": False, "reason": "stale_session"}
             settings = self._settings("proactive")
             self.engine.proactive_enabled = settings["enabled"]
-            candidates = self.schedule.list()
-            if self.memory_factory:
-                candidates += self.memory.schedule_candidates(self._now())
+            candidates = self.schedule.list() + memory_candidates
             used_triggers = {event.get("trigger", {}).get("id") for event in self.engine.events()
                              if event["type"] == "proactive.sent"}
             candidates = [item for item in candidates
@@ -368,36 +393,26 @@ class Companion:
                 return {"sent": False, "reason": reason}
             item = next((item for item in candidates
                          if item["id"] == trigger["schedule_id"]), None)
-            now = self._now()
-            context = {
-                "mode": "proactive",
-                "session_epoch": self._epoch,
-                "character": self.character,
-                "trigger": {"id": trigger["id"], "kind": trigger["kind"],
-                            "topic": item["topic"] if item else None,
-                            "source_seq": item["source_seq"] if item else None},
-                "time": {"now": now.isoformat(), "date": now.date().isoformat(),
-                         "weekday": WEEKDAYS_KO[now.weekday()],
-                         "local_time": now.strftime("%H:%M")},
-                "transcript": self.engine.transcript()[-TRANSCRIPT_WINDOW:],
-                "affect": {k: v for k, v in affect_model.compute(
-                    self.affect.list(), self._utc(), self.character).items()
-                    if k in ("character_mood", "relationship")},
-                "instructions": ["do_not_invent_outcomes", "no_pressure_to_reply"],
-            }
+            planned = PlannedProactive(
+                epoch=gate.epoch, settings=settings, config=self.config_version,
+                revision=snapshot[1] if snapshot else gate.revision,
+                item=item, trigger=trigger)
+            context = build_proactive_context(
+                now=self._now(), session_epoch=gate.epoch, character=self.character,
+                trigger=trigger, item=item, transcript=self.engine.transcript(),
+                affect_state=affect_model.compute(self.affect.list(), self._utc(),
+                                                  self.character))
         try:
             reply = self.responder.generate(context)
             text = reply if isinstance(reply, str) else reply.text
         except Exception:  # noqa: BLE001 - 다음 tick에 다시 시도한다.
             return {"sent": False, "reason": "generation_failed"}
-        with self.lock:
-            if context["session_epoch"] != self._epoch:
-                return {"sent": False, "reason": "stale_session"}
-            current_trigger, _ = decide(
-                self._now(), self._settings("proactive"),
-                events=self.engine.events(), schedule=candidates)
-            if current_trigger is None or current_trigger["id"] != trigger["id"]:
-                return {"sent": False, "reason": "policy_changed"}
+        with gate.lock:
+            # 생성 중 세션·설정·모델 구성이 바뀌었거나, 기억 후보의 근거가 삭제·정정됐거나,
+            # 일정이 더 이상 대기 상태가 아니면 늦은 후보를 보내지 않는다.
+            rejected = still_valid(planned, self._proactive_now(planned, candidates))
+            if rejected is not None:
+                return {"sent": False, "reason": rejected}
             sent = self.engine.send_proactive(trigger["id"], trigger["kind"], text)
             if sent is None:
                 return {"sent": False, "reason": "blocked_by_contract"}
@@ -434,14 +449,26 @@ class Companion:
             request_type, str) else None
         if expected is None or set(request) != expected | {"v", "type"}:
             return _rejected("invalid_request")
-        with self.lock:
-            try:
-                if self.memory_factory and request_type.startswith(("memory.", "data.")):
-                    with self.memory_lock:
-                        return getattr(self, "_c_" + request_type.replace(".", "_"))(request)
-                return getattr(self, "_c_" + request_type.replace(".", "_"))(request)
-            except (MemoryRuleError, SettingsError) as error:
-                return _rejected(error.code)
+        # 잠금 순서는 항상 memory_lock → lock이다. 기억 잠금 대기 중에는 전역 lock을
+        # 잡지 않아 이벤트 읽기·사용자 입력이 막히지 않는다. 백엔드와 무관하게 같다.
+        if request_type.startswith(("memory.", "data.")):
+            with self.gate.memory_lock:
+                with self.gate.lock:
+                    return self._control_locked(request_type, request)
+        with self.gate.lock:
+            return self._control_locked(request_type, request)
+
+    def _control_locked(self, request_type, request):
+        try:
+            response = getattr(self, "_c_" + request_type.replace(".", "_"))(request)
+        except (MemoryRuleError, SettingsError) as error:
+            return _rejected(error.code)
+        # 성공한 기억 변경만 revision을 올린다. 거부·실패한 요청은 진행 중 후처리를 건드리지 않는다.
+        if (request_type in ("memory.correct", "memory.archive", "memory.restore",
+                             "memory.delete", "data.wipe")
+                and response.get("type") != "rejected"):
+            self.gate.bump_revision()
+        return response
 
     def _c_settings_get(self, _):
         return _response("settings.state", proactive=self._settings("proactive"),
@@ -462,9 +489,7 @@ class Companion:
                     t["enabled"]) is not bool:
                 return _rejected("invalid_value")
             new["telemetry"] = t
-        with self.db.transaction():
-            for key, value in new.items():
-                self._save_settings(key, value)
+        self._storage.settings_put(new)
         self.engine.proactive_enabled = self._settings("proactive")["enabled"]
         return self._c_settings_get(request)
 
@@ -488,14 +513,19 @@ class Companion:
     def _c_memory_delete(self, request):
         if type(request["redact_sources"]) is not bool:
             return _rejected("invalid_request")
-        with self.db.transaction():
-            sources = self.memory.delete(request["memory_id"])
-            redacted = []
-            if request["redact_sources"]:
-                for seq in sources:
-                    if self.engine.redact(seq):
-                        redacted.append(seq)
-        self.db.compact()
+        try:
+            with self._storage.atomic():
+                sources = self.memory.delete(request["memory_id"])
+                redacted = []
+                if request["redact_sources"]:
+                    for seq in sources:
+                        if self.engine.redact(seq):
+                            redacted.append(seq)
+        except BaseException:
+            # 롤백됐으면 인메모리 로그도 저장소 기준으로 되돌린다.
+            self.engine.reload()
+            raise
+        self._storage.compact()
         self.telemetry.record("memory.deleted", day=self._day())
         return _response("memory.deleted", memory_id=request["memory_id"],
                          redacted_seqs=redacted)
@@ -530,9 +560,7 @@ class Companion:
 
     def _c_data_export(self, _):
         """CTRL-07: 사용자 데이터 전부. 관측 집계와 운영 지표도 포함한다."""
-        def rows(table):
-            return [json.loads(r[0]) for r in self.db.execute(
-                f"SELECT body FROM {table}")]
+        rows = self._storage.export_rows()
         return _response(
             "data.export",
             exported_at=self._utc(),
@@ -540,30 +568,26 @@ class Companion:
             events=self.engine.events(),
             memories=self.memory.list(),
             memory_tombstones=self.memory.tombstones(),
-            memory_component=self.memory.export() if self.memory_factory else None,
+            memory_component=self.memory.export(),
             appraisals=self.affect.list(),
             schedule=self.schedule.list(),
             scenes=self.scenes.list(),
             settings={"proactive": self._settings("proactive"),
                       "telemetry": self._settings("telemetry")},
             model_usage=(self.usage_meter.summary() if self.usage_meter else None),
-            turn_metrics=rows("turn_metrics"),
+            turn_metrics=rows["turn_metrics"],
             telemetry=self.telemetry.summary(),
         )
 
     def _c_data_wipe(self, request):
-        """CTRL-07: 전부 지운다. 파일 자체를 삭제하고 빈 저장소로 다시 연다."""
+        """CTRL-07: 전부 지운다. 저장소를 파기하고 빈 저장소로 다시 연다."""
         if request["confirm"] != "DELETE_ALL":
             return _rejected("confirmation_required")
-        if self.memory_factory:
-            self.memory.wipe()
-            self.memory.close()
-        self.db.close()
-        if self.db_path != ":memory:":
-            path = Path(self.db_path)
-            for candidate in (path, Path(str(path) + "-journal"),
-                              Path(str(path) + "-wal"), Path(str(path) + "-shm")):
-                if candidate.exists():
-                    os.remove(candidate)
+        self.memory.wipe()
+        self.memory.close()
+        self._storage.close()
+        self._storage.destroy()
+        self._pp.clear()
         self._open()
+        self._publish({"type": "history.reset"})
         return _response("data.wiped")

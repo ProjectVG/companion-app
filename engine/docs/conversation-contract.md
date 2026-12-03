@@ -58,12 +58,14 @@
 |---|---|---|
 | `input.accepted` | `message_id`, `text` | 사용자 입력 확정 |
 | `turn.started` | `turn_id`, `attempt`, `reply_to` | 응답 생성 시작 |
-| `reply.completed` | `turn_id`, `attempt`, `reply_to`, `text` | 답변 확정 |
+| `reply.completed` | `turn_id`, `attempt`, `reply_to`, `text`, 선택 `messages` | 답변 확정 |
 | `turn.failed` | `turn_id`, `attempt`, `code`, `retryable` | 이번 시도 실패 |
 | `turn.retry_accepted` | `turn_id`, `attempt` (새 시도 번호) | 재시도 대기 |
 | `proactive.sent` | `trigger` (`id`, `kind`), `text` | 먼저 온 메시지 확정 |
 
 `reply_to`는 이 턴이 답하는 `message_id` 목록이다.
+
+messages가 있으면 1~4개의 별도 메시지다. 항목은 message_id(턴·시도·순서로 만든 안정 ID), index(0부터), text를 가진다. 한 턴의 확정 이벤트는 한 개를 유지하고 기존 클라이언트는 합쳐진 text를 표시할 수 있다. 원문 삭제는 text와 모든 messages의 text를 함께 제거한다.
 
 ## 4. 턴의 흐름
 
@@ -123,13 +125,17 @@ PC 알림(DESK-06)은 클라이언트의 일이다. 같은 이벤트를 다시 �
 
 ## 8. 부분 응답 (선택, 미검증)
 
-첫 반응 시간(CONV-01)을 줄이려는 전송 계층은 `{"v": 1, "type": "reply.delta", "turn_id", "attempt", "index", "text"}`를 보낼 수 있다. 로그에 넣지 않는 휘발성 신호이며 놓칠 수 있다. 클라이언트는 `reply.completed`의 `text`로 교체하고, `turn.failed`를 받으면 해당 시도의 부분 응답을 확정 답변에서 제외한다. 참조 구현과 테스트에는 없다.
+GET /v1/events는 SSE로 확정 이벤트 페이지(event: events)와 휘발성 초안(event: delta)을 전달한다. 확정 이벤트의 id는 last_seq이며 Last-Event-ID로 이어 읽는다. 부분 응답에는 영속 id가 없다.
+
+reply.delta는 turn_id, attempt, messages(해당 시도의 최신 초안 문자열 배열)를 담는다. 토큰 하나씩 저장하지 않고 최신 스냅샷으로 대체한다. 연결 중 세션 초기화는 event: reset으로 알린다. 클라이언트는 완료·실패 시 해당 시도의 초안을 제거하고 완료 이벤트를 최종 표시한다. 실패한 초안은 대화 이력·기억 근거가 아니다. 부분 메시지는 재접속 시 다음 델타 또는 완료 이벤트로 복구한다.
+
+현재 공급자별 스트리밍 지원과 측정 범위는 [대화 파이프라인](conversation-pipeline.md)을 따른다.
 
 ## 9. 검증 범위와 남은 결정
 
 참조 구현은 `handle(request)`가 클라이언트 경계다. `start_turn`, `complete_turn`, `fail_turn`, `send_proactive`는 엔진 내부 호출이며 테스트가 모델과 정책의 자리를 대신한다. 테스트의 재시작은 이벤트를 JSON으로 옮겨 새 객체를 만드는 모의다.
 
-검증하지 않은 것: 실제 디스크 저장과 장애 시 원자성, 동시 호출, 실제 전송 계층, 부분 응답, 허용 시간·빈도, 실제 모델의 답변 품질과 지연. 따라서 이 테스트는 M1 수용 기준의 합격 증거가 아니다.
+계약 참조 검사에 더해 저장·동시 호출·실제 SSE 전송·부분 응답·후처리 분리 검사를 추가했다. 세부 근거는 [구현 상태](implementation-status.md)와 [대화 파이프라인](conversation-pipeline.md)에 둔다. 이 검사만으로 M1 전체 품질 합격을 선언하지 않는다.
 
 다음 버전이나 구현에서 정할 것:
 

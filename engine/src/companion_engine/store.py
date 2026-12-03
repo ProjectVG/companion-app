@@ -62,6 +62,13 @@ CREATE TABLE IF NOT EXISTS telemetry (
     total_ms REAL NOT NULL,
     PRIMARY KEY (bucket, name)
 );
+CREATE TABLE IF NOT EXISTS analysis_jobs (
+    turn_id TEXT NOT NULL,
+    attempt INTEGER NOT NULL,
+    reply_seq INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    PRIMARY KEY (turn_id, attempt)
+);
 """
 
 

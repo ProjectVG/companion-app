@@ -17,6 +17,32 @@
 
 원본 기억 연구의 합격과 미달 범위, 페르소나 결과는 research-handoff.md에 요약했다. 모델이나 설정이 달라진 부분은 해당 차이의 영향을 확인한다.
 
+## LLM 외 경계 리팩토링 (기억·저장소·대화 단계·전송)
+
+2026-12-03 검증. Claude Opus 5.5가 설계하고 Claude Sonnet 5.5가 구현했다. Windows에서 기존 회귀 검사와 신규 교체 검사를 포함해 전체 178개가 통과했다.
+
+| 경계 | 계약 소유 | 구현 |
+|---|---|---|
+| 기억/RAG | ports.MemoryBackend | native_memory.NativeMemory, memlab_adapter.MemlabMemory |
+| 저장소 | ports.CompanionStorage | storage.SqliteStorage |
+| 조정 상태 | coordination.SessionGate | runtime이 하나만 보유 |
+| 대화 단계 | 없음 | pipeline.py |
+| 전송 | service.EventStream | server.py는 프레이밍·라우팅만 |
+
+변경하지 않은 것: `Companion(...)` 기존 인자, HTTP 경로와 응답 코드, v1 이벤트, DB 스키마(`SCHEMA_VERSION=1`), vendor/memlab, 잠금 순서(memory_lock → lock).
+
+검증 명령(PowerShell, 저장소 루트 기준). 모델·네트워크를 쓰지 않는다.
+
+    cd engine
+    $env:HF_HUB_OFFLINE = "1"
+    python -B -m unittest discover -s tests -v
+
+- 신규 검사: test_boundaries(소스·계약 대조), test_replaceability(SQLite·memlab 없는 구성, 검색 교체, 롤백), test_service_stream(소켓 없는 스트림), test_memlab_search_substitute(memlab 검색 교체와 보관·정정·삭제·초기화 연동). 실제 공급자 호출 없이 검증했다.
+- 수정한 기존 검사: test_runtime_integration의 기억 후보 1회 발송 검사가 `Mock`을 `app.memory`에 바꿔 끼우던 것을 `memory_factory` 주입으로 바꿨다. 검증 대상(기억 계기의 1회 발송)은 같다.
+- 이 결과는 어댑터 교체와 동작 회귀의 검증 근거다. 현재 실행 중인 서버에는 적용하지 않았으며, 실제 모델을 사용한 M1 수용 시연과 성능 측정은 별도로 기록한다.
+
+남은 결합: 도메인 저장소(affect·schedule·scenes·telemetry)와 NativeMemory 내부는 여전히 SQL을 직접 쓴다. 대신 InMemoryStorage가 같은 공개 연산을 dict로 다시 구현해 계약을 증명한다. 롤백으로 시작된 턴이 남으면 재시작 때 interrupted가 된다(실행 중에 자동 실패 처리하지 않음).
+
 ## 실제 실행
 
 저장소 루트에서 실행한다. Python 3.13과 기억 부품의 의존성이 필요하다. 실행 시 외부 모델 다운로드를 시도하지 않으며 bge-m3와 bge-reranker-v2-m3의 로컬 캐시를 사용한다.
@@ -37,3 +63,7 @@ API 요청은 같은 evaluation-budget.sqlite3의 예약을 사용한다. 요청
 통합 보완으로 분석 중 완료 답변의 이벤트 전달을 허용하고, 초기화 전에 생성 중이던 답변을 폐기하는 세션 경계를 추가했다. 해당 동시성 회귀 검사가 통과했다. 모델의 Markdown JSON 응답도 처리한다.
 
 ChatGPT 구독 연결도 구현했다. --responder codex가 공통 TextModel 경계로 연결되며, 실제 서하 소개 한 턴을 확인했다. 기존 Gemini 합성 비교는 일부 API 시간 초과로 미완료였고, 이후 구독 경로를 우선한다.
+
+## 지연·스트리밍 개선
+
+대화와 영속 후처리 큐를 분리하고, 상태 계산과 기억 조회를 병렬 실행한다. GPT 구독의 실제 텍스트 델타를 SSE로 전달하고 턴당 1~4개 별도 메시지를 지원한다. GET /v1/metrics에서 큐·조회·생성·저장·TTFT·후처리와 구독 연결 준비 시간을 확인한다. 95개 자동 검사와 GPT 구독 합성 2회로 배선과 정합성을 확인했다. 실제 표본은 응답 속도 개선의 통계적 근거가 아니며, 조건과 한계는 [대화 파이프라인](conversation-pipeline.md)에 정리했다.

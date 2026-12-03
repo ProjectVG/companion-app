@@ -1,5 +1,6 @@
 """앱에서 새로 추가한 상태·선제 대화 연결을 검증한다."""
 from support import CompanionTestCase
+from fakes import KeywordMemory
 from unittest.mock import Mock
 from concurrent.futures import ThreadPoolExecutor
 import threading
@@ -54,15 +55,13 @@ class RuntimeIntegrationTest(CompanionTestCase):
     def test_memory_trigger_is_sent_once_without_native_schedule_row(self):
         self.say("안녕")
         self.turn()
-        self.app.memory_factory = Mock()
-        self.app.memory = Mock()
-        self.app.memory.active_scene.return_value = None
-        self.app.memory.latest_resumable_scene.return_value = None
-        self.app.memory.retrieve.return_value = []
-        self.app.memory.schedule_candidates.return_value = [{
+        # 내부 속성을 바꿔 끼우지 않고, 기억 백엔드를 생성자로 주입한다.
+        memory = KeywordMemory()
+        memory.candidates = [{
             "id": "memory:pending_outcome:test", "kind": "promise",
             "due_at": self.clock().isoformat(), "source_seq": 1,
             "topic": "발표 결과", "status": "pending"}]
+        self.restart(memory_factory=lambda clock: memory)
         self.assertTrue(self.app.tick()["sent"])
         self.say("잘 끝났어")
         self.turn()
@@ -122,8 +121,9 @@ class RuntimeIntegrationTest(CompanionTestCase):
             return {}
         self.analyzer.analyze = analyze
         self.say("안녕")
+        self.app.process_next_turn()
         with ThreadPoolExecutor(max_workers=2) as pool:
-            future = pool.submit(self.app.process_next_turn)
+            future = pool.submit(self.app.process_next_analysis)
             try:
                 self.assertTrue(entered.wait(2))
                 read = pool.submit(self.app.handle,
@@ -132,7 +132,7 @@ class RuntimeIntegrationTest(CompanionTestCase):
                 self.assertTrue(any(event["type"] == "reply.completed" for event in events))
             finally:
                 release.set()
-            self.assertEqual(future.result(timeout=3)["outcome"], "completed")
+            self.assertEqual(future.result(timeout=3)["status"], "completed")
 
 
     def test_memory_failure_marks_turn_retryable_without_losing_input(self):

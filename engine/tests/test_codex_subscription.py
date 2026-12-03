@@ -60,3 +60,57 @@ class SubscriptionAdapterTest(TestCase):
         with self.assertRaises(ResponderError) as caught:
             CodexSubscriptionModel._parse(event)
         self.assertEqual(caught.exception.code, "unexpected_model_tool_use")
+
+
+class AppServerStreamTest(TestCase):
+    def process(self, notifications):
+        import io
+        events = [
+            {"id": 1, "result": {}},
+            {"id": 2, "result": {"account": {"type": "chatgpt"}}},
+            {"id": 5, "result": {"config": {"mcp_servers": {"private-tool": {"command": "unused"}}}}},
+            {"id": 3, "result": {"thread": {"id": "thread-test"}}},
+        ] + notifications
+        process = Mock()
+        process.stdin = io.StringIO()
+        process.stdout = io.StringIO("".join(json.dumps(e)+"\n" for e in events))
+        process.poll.return_value = None
+        return process
+
+    def test_real_deltas_precede_final_result_and_tools_are_disabled(self):
+        from companion_engine.ports import TextDelta, ModelText
+        process = self.process([
+            {"method": "item/agentMessage/delta", "params": {"itemId": "m1", "delta": "안녕"}},
+            {"method": "item/agentMessage/delta", "params": {"itemId": "m1", "delta": "."}},
+            {"method": "item/completed", "params": {"item": {"id": "m1", "type": "agentMessage", "text": "안녕."}}},
+            {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
+        ])
+        factory = Mock(return_value=process)
+        stream = CodexSubscriptionModel(executable="mock", popen=factory).stream("안녕", "답해")
+        self.assertEqual(next(stream), TextDelta("안녕"))
+        self.assertEqual(next(stream), TextDelta("."))
+        final = next(stream)
+        self.assertIsInstance(final, ModelText)
+        self.assertEqual(final.text, "안녕.")
+        sent = [json.loads(line) for line in process.stdin.getvalue().splitlines()]
+        params = next(e["params"] for e in sent if e["method"] == "thread/start")
+        self.assertTrue(params["ephemeral"])
+        self.assertEqual(params["model"], "gpt-6.2-sol")
+        self.assertEqual(next(e["params"] for e in sent if e["method"] == "turn/start")["effort"], "low")
+        self.assertEqual(params["sandbox"], "read-only")
+        self.assertFalse(params["config"]["mcp_servers"]["private-tool"]["enabled"])
+        stream.close()
+        process.terminate.assert_called_once()
+
+    def test_missing_completion_discards_partial(self):
+        process = self.process([{ "method": "item/agentMessage/delta", "params": {"itemId": "m1", "delta": "부분"}}])
+        with self.assertRaises(ResponderError) as caught:
+            list(CodexSubscriptionModel(executable="mock", popen=Mock(return_value=process)).stream("안녕", "답해"))
+        self.assertEqual(caught.exception.code, "codex_incomplete_response")
+        process.terminate.assert_called_once()
+
+    def test_model_tool_item_is_rejected(self):
+        process = self.process([{ "method": "item/started", "params": {"item": {"type": "commandExecution"}}}])
+        with self.assertRaises(ResponderError) as caught:
+            list(CodexSubscriptionModel(executable="mock", popen=Mock(return_value=process)).stream("안녕", "답해"))
+        self.assertEqual(caught.exception.code, "unexpected_model_tool_use")

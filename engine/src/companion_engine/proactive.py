@@ -176,3 +176,77 @@ class Schedule:
             conn.execute("UPDATE schedule SET body=? WHERE id=?",
                          (dumps(item), item_id))
         return item
+
+
+# 먼저 말 걸기 실행 규칙. 실행은 대화 작업자에서 하고(별도 스레드 없음), 이 모듈은 생성 입력과
+# 생성 뒤 재검사 규칙만 순수 함수로 둔다.
+
+WEEKDAYS_KO = ("월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일")
+TRANSCRIPT_WINDOW = 40
+
+
+def build_proactive_context(*, now, session_epoch, character, trigger, item,
+                            transcript, affect_state):
+    """먼저 말 걸기용 생성 맥락. 기억·원문 조회는 호출자가 이미 끝낸 값으로 받는다."""
+    return {
+        "mode": "proactive",
+        "session_epoch": session_epoch,
+        "character": character,
+        "trigger": {"id": trigger["id"], "kind": trigger["kind"],
+                    "topic": item["topic"] if item else None,
+                    "source_seq": item["source_seq"] if item else None},
+        "time": {"now": now.isoformat(), "date": now.date().isoformat(),
+                 "weekday": WEEKDAYS_KO[now.weekday()],
+                 "local_time": now.strftime("%H:%M")},
+        "transcript": transcript[-TRANSCRIPT_WINDOW:],
+        "affect": {k: v for k, v in affect_state.items()
+                   if k in ("character_mood", "relationship")},
+        "instructions": ["do_not_invent_outcomes", "no_pressure_to_reply"],
+    }
+
+
+class PlannedProactive:
+    """생성을 시작할 때 고정한 계획. 생성이 끝난 뒤 still_valid로 다시 대조한다."""
+
+    def __init__(self, *, epoch, settings, config, revision, item, trigger):
+        self.epoch = epoch
+        self.settings = settings
+        self.config = config
+        self.revision = revision
+        self.item = item
+        self.trigger = trigger
+
+
+class ProactiveNow:
+    """생성이 끝난 시점의 상태 스냅샷. 호출자가 lock 안에서 채운다."""
+
+    def __init__(self, *, epoch, settings, config, revision, current_item,
+                 current_trigger):
+        self.epoch = epoch
+        self.settings = settings
+        self.config = config
+        self.revision = revision
+        self.current_item = current_item          # 일정 행의 현재 값. 기억 후보는 None
+        self.current_trigger = current_trigger    # decide를 다시 돌린 결과(없으면 None)
+
+
+def still_valid(planned, now):
+    """늦은 먼저 말 걸기를 보내도 되는가. 거부 이유 코드를 돌려주고, 유효하면 None.
+
+    규칙 순서: 세션 → 정책·구성 → (기억 후보는 revision, 일정은 대기 상태) → 다시 판정.
+    여섯째 규칙인 계약(send_proactive의 불변 조건)은 엔진이 마지막에 지킨다.
+    """
+    if planned.epoch != now.epoch:
+        return "stale_session"
+    if now.settings != planned.settings or now.config != planned.config:
+        return "policy_changed"
+    item = planned.item
+    if item and item["id"].startswith("memory:"):
+        if now.revision != planned.revision:
+            return "stale_candidate"
+    elif item:
+        if now.current_item is None or now.current_item["status"] != "pending":
+            return "stale_candidate"
+    if now.current_trigger is None or now.current_trigger["id"] != planned.trigger["id"]:
+        return "policy_changed"
+    return None

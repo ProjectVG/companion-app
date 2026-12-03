@@ -26,7 +26,7 @@ def main(argv=None):
     serve.add_argument("--responder", choices=("none", "echo", "gemini", "codex"), default="none",
                        help="none: 모델 미연결(턴은 model_unavailable로 실패), "
                             "echo: 배선 확인용 모의 응답")
-    serve.add_argument("--codex-model", default=None, help="구독에서 사용할 Codex 모델 ID, 생략하면 CLI 기본값")
+    serve.add_argument("--codex-model", default=None, help="구독에서 사용할 Codex 모델 ID, 기본 gpt-6.2-sol (추론 low)")
     serve.add_argument("--tick-seconds", type=float, default=30.0)
     args = parser.parse_args(argv)
 

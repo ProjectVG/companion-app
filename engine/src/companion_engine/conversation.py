@@ -165,11 +165,14 @@ class ConversationEngine:
         )
         return deepcopy(event)
 
-    def complete_turn(self, turn_id, attempt, text):
+    def complete_turn(self, turn_id, attempt, text, *, messages=None):
         """답변을 확정한다. 지난 시도의 늦은 결과는 버리고 False를 돌려준다."""
         if not _is_text(text):
             raise ValueError("reply text must not be empty")
-        if not self._is_running(turn_id, attempt):
+        parts = list(messages) if messages is not None else [text]
+        if not parts or not all(_is_text(message) for message in parts) or len(parts) > 4:
+            raise ValueError("invalid reply messages")
+        if not self.is_running(turn_id, attempt):
             return False
         reply_to = self._turn(turn_id)["reply_to"]
         self._append(
@@ -178,6 +181,9 @@ class ConversationEngine:
             attempt=attempt,
             reply_to=reply_to,
             text=text,
+            **({"messages": [{"message_id": f"{turn_id}:{attempt}:{index}",
+                              "index": index, "text": message}
+                             for index, message in enumerate(parts)]} if messages is not None else {}),
         )
         return True
 
@@ -185,7 +191,7 @@ class ConversationEngine:
         """시도를 실패로 확정한다. 지난 시도의 늦은 결과는 버린다."""
         if code not in FAILURE_CODES:
             raise ValueError("unknown failure code")
-        if not self._is_running(turn_id, attempt):
+        if not self.is_running(turn_id, attempt):
             return False
         self._append(
             "turn.failed",
@@ -236,6 +242,8 @@ class ConversationEngine:
         if target.get("redacted"):
             return False
         redacted = {**deepcopy(target), "text": None, "redacted": True}
+        if "messages" in redacted:
+            redacted["messages"] = [{**message, "text": None} for message in redacted["messages"]]
         marker = self._make_event("history.redacted", target_seq=seq)
         transaction = getattr(self._store, "transaction", None)
         with transaction() if transaction else nullcontext():
@@ -342,9 +350,20 @@ class ConversationEngine:
                 return self._turn(event["turn_id"])
         return None
 
-    def _is_running(self, turn_id, attempt):
+    def is_running(self, turn_id, attempt):
+        """해당 시도가 아직 진행 중인가. 지난 시도나 확정된 턴이면 False."""
         turn = self._turn(turn_id)
         return bool(turn) and turn["state"] == "running" and turn["attempt"] == attempt
+
+    _is_running = is_running  # 기존 이름 별칭
+
+    def reload(self):
+        """저장소 기준으로 인메모리 로그를 다시 읽는다.
+
+        바깥 원자 구간이 롤백됐을 때 호출한다. 롤백된 이벤트가 이 엔진의 공개 조회에
+        남지 않게 한다.
+        """
+        self._events = self._store.load()
 
     def _pending_inputs(self):
         assigned = {
