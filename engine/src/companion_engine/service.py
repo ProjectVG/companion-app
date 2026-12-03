@@ -44,7 +44,8 @@ class EventStream:
                 return None
             if (update.get("type") == "reply.delta"
                     and self._source.delta_is_current(update)):
-                return ("delta", update)
+                # 밑줄로 시작하는 키는 내부 정보다. SSE v1 페이로드에는 싣지 않는다.
+                return ("delta", {k: v for k, v in update.items() if not k.startswith("_")})
             # 지난 시도·지난 epoch의 초안이나 초안이 아닌 알림은 걸러내고 다시 읽는다.
 
     def _poll(self):

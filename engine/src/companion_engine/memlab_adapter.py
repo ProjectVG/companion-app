@@ -2,6 +2,7 @@
 
 import json
 import logging
+import math
 import sys
 import time
 from contextlib import nullcontext
@@ -85,32 +86,60 @@ class SubstitutedIndex:
     def __init__(self, inner, substitute):
         self._inner = inner
         self._substitute = substitute
+        # 쓰기 전달에 한 번이라도 실패하면 대체 색인은 원본과 어긋났을 수 있으므로 더 쓰지 않는다.
+        self.degraded = False
 
     @property
     def users(self):
         return self._inner.users
 
+    def _forward(self, operation, *args):
+        """원본 색인은 이미 바뀌었다. 대체 색인 실패가 기억 수명 작업을 중단시키지 않게 한다."""
+        if self.degraded:
+            return
+        try:
+            getattr(self._substitute, operation)(*args)
+        except Exception as error:  # noqa: BLE001 - 원문·예외 본문은 남기지 않는다.
+            self.degraded = True
+            log.warning("search substitute %s failed (%s); falling back to default search",
+                        operation, type(error).__name__)
+
     def upsert(self, user_id, doc_id, text):
         self._inner.upsert(user_id, doc_id, text)
-        self._substitute.upsert(user_id, doc_id, text)
+        self._forward("upsert", user_id, doc_id, text)
 
     def remove(self, user_id, doc_id):
         self._inner.remove(user_id, doc_id)
-        self._substitute.remove(user_id, doc_id)
+        self._forward("remove", user_id, doc_id)
 
     def drop_user(self, user_id):
         self._inner.drop_user(user_id)
-        self._substitute.drop_user(user_id)
+        self._forward("drop_user", user_id)
+
+    def _default_search(self, user_id, query, allowed, k, rrf_k, mode):
+        return self._inner.search(user_id, query, allowed, k=k, rrf_k=rrf_k, mode=mode)
 
     def search(self, user_id, query, allowed, k=50, rrf_k=60, mode="hybrid"):
-        hits = self._substitute.search(user_id, query, frozenset(allowed), k)
-        ranked, seen, outside = [], set(), 0
-        for doc_id, score in hits:
-            if doc_id not in allowed:
-                outside += 1
-            elif doc_id not in seen:
-                seen.add(doc_id)
-                ranked.append((doc_id, float(score)))
+        if self.degraded:
+            return self._default_search(user_id, query, allowed, k, rrf_k, mode)
+        try:
+            hits = self._substitute.search(user_id, query, frozenset(allowed), k)
+            ranked, seen, outside = [], set(), 0
+            for doc_id, score in hits:
+                if not isinstance(doc_id, str) or isinstance(score, bool):
+                    raise ValueError("invalid hit")
+                score = float(score)
+                if not math.isfinite(score):
+                    raise ValueError("non-finite score")
+                if doc_id not in allowed:
+                    outside += 1
+                elif doc_id not in seen:
+                    seen.add(doc_id)
+                    ranked.append((doc_id, score))
+        except Exception as error:  # noqa: BLE001 - 이번 검색만 기본 검색으로 대체한다.
+            log.warning("search substitute search failed (%s); using default search",
+                        type(error).__name__)
+            return self._default_search(user_id, query, allowed, k, rrf_k, mode)
         if outside:
             log.warning("search substitute returned %d document(s) outside the allowed set",
                         outside)

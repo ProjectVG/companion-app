@@ -89,18 +89,19 @@ class StorageContractScenarios:
     def test_commit_failure_rolls_back_events_and_jobs_and_public_view(self):
         self.say("원자성 확인")
         self.storage.faults["jobs_enqueue"] = OSError("injected")
-        with self.assertRaises(OSError):
-            self.app.process_next_turn()
+        # 일시 장애: 답변·작업은 원자적으로 롤백되고, 시도는 retryable internal_error로 확정된다.
+        result = self.app.process_next_turn()
+        self.assertEqual(result["outcome"], "failed")
+        self.assertEqual(result["metrics"]["failure_code"], "internal_error")
         page = self.app.handle({"v": 1, "type": "events.read", "after_seq": 0})
         types = [e["type"] for e in page["events"]]
-        self.assertEqual(types, ["input.accepted", "turn.started"])   # 답변은 공개 조회에 없다
+        self.assertEqual(types, ["input.accepted", "turn.started", "turn.failed"])   # 답변은 없다
         self.assertEqual([e["type"] for e in self.app.engine.events()], types)
         self.assertEqual([e["type"] for e in self.storage.events.load()], types)
         self.assertEqual(self.storage.job_statuses(), {})
-        # 재시작하면 실행 중이던 턴은 interrupted로 확정되고 다시 시도할 수 있다.
-        self.restart()
         last = self.app.engine.events()[-1]
-        self.assertEqual((last["type"], last["code"]), ("turn.failed", "interrupted"))
+        self.assertEqual((last["code"], last["retryable"]), ("internal_error", True))
+        # 재시작 없이 다시 시도할 수 있다.
         retry = self.app.handle({"v": 1, "type": "turn.retry",
                                  "turn_id": last["turn_id"], "failed_attempt": 1})
         self.assertEqual(retry["status"], "accepted")

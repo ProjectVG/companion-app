@@ -202,13 +202,16 @@ class Companion:
             reset = seen_epoch is not None and seen_epoch != epoch
             if reset:
                 cursor = 0
-            page = self.handle({"v": 1, "type": "events.read", "after_seq": cursor})
+            # 읽기 전용이므로 Companion.handle의 전체 로그 복사(부수 경로)를 거치지 않는다.
+            page = self.engine.handle({"v": 1, "type": "events.read", "after_seq": cursor})
         return {"epoch": epoch, "reset": reset, "page": page}
 
     def delta_is_current(self, update):
         """EventStream용. 같은 세션이고 아직 진행 중인 시도의 초안만 유효하다."""
         with self.gate.lock:
+            # `_memory_revision`은 생성 경로가 넣는 내부 값이다. 없는 알림은 기존처럼 취급한다.
             return (update["session_epoch"] == self.gate.epoch
+                    and update.get("_memory_revision", self.gate.revision) == self.gate.revision
                     and self.engine.is_running(update["turn_id"], update["attempt"]))
 
     def subscribe(self):
@@ -271,20 +274,26 @@ class Companion:
                 error, context_ready=False)
             t1 = None
 
+        stale_memory = []
+
         def on_delta(partial):
-            """델타는 같은 세션이고 현재 시도가 진행 중일 때만 게시한다."""
+            """델타는 같은 세션·같은 기억 revision에서 현재 시도가 진행 중일 때만 게시한다."""
             with gate.lock:
                 if epoch != gate.epoch:
+                    return False
+                if gate.revision != started.revision:
+                    stale_memory.append(True)   # 옛 맥락의 응답. 확정 단계에서 interrupted 처리
                     return False
                 if engine.is_running(turn["turn_id"], turn["attempt"]):
                     self._publish({"type": "reply.delta", "turn_id": turn["turn_id"],
                                    "attempt": turn["attempt"], "session_epoch": epoch,
+                                   "_memory_revision": gate.revision,
                                    "messages": self._partial_messages(partial)})
                 return True
 
         if context is not None:
             outcome = pipeline.generate_reply(self.responder, context, on_delta)
-            if outcome.discarded:
+            if outcome.discarded and not stale_memory:
                 return {"turn_id": turn["turn_id"], "outcome": "discarded"}
         t2 = time.perf_counter()
         if t1 is None:
@@ -292,6 +301,11 @@ class Companion:
         with gate.lock:
             if epoch != gate.epoch:
                 return {"turn_id": turn["turn_id"], "outcome": "discarded"}
+            if (stale_memory or gate.revision != started.revision) and not outcome.failure:
+                # 기억이 바뀌어 옛 맥락이 된 응답은 확정·후처리하지 않고 재시도하게 한다.
+                outcome = pipeline.Generation(
+                    failure=("interrupted", True), usage=outcome.usage,
+                    first_delta=outcome.first_delta)
             applied = pipeline.commit_turn(storage, engine, turn, outcome,
                                            postprocess=postprocess)
             if applied and postprocess and not outcome.failure:
@@ -526,6 +540,16 @@ class Companion:
             self.engine.reload()
             raise
         self._storage.compact()
+        if redacted:
+            # 원문 redaction을 기억 백엔드에도 즉시 반영한다(다음 턴을 기다리지 않는다).
+            # 이벤트 로그와 기억 저장소는 별개 DB라 한 트랜잭션으로 묶을 수 없다. 로그는 이미
+            # 확정됐으므로 여기서 실패해도 삭제는 성공으로 답하고, 다음 prepare/sync가 같은
+            # redaction을 멱등하게 반영한다.
+            try:
+                self.memory.prepare(self.engine.events())
+            except Exception as error:  # noqa: BLE001 - 원문은 로그에 남기지 않는다.
+                log.warning("memory backend redaction sync failed (%s); retried on next sync",
+                            type(error).__name__)
         self.telemetry.record("memory.deleted", day=self._day())
         return _response("memory.deleted", memory_id=request["memory_id"],
                          redacted_seqs=redacted)
@@ -560,6 +584,13 @@ class Companion:
 
     def _c_data_export(self, _):
         """CTRL-07: 사용자 데이터 전부. 관측 집계와 운영 지표도 포함한다."""
+        # 즉시 redaction이 기억 백엔드에 반영되지 못했을 수 있으므로 내보내기 전에 동기화한다.
+        # 실패하면 지운 원문이 섞일 수 있어 내보내지 않는다(오류에는 원문·예외 본문이 없다).
+        try:
+            self.memory.prepare(self.engine.events())
+        except Exception as error:  # noqa: BLE001
+            log.warning("memory backend sync failed before export (%s)", type(error).__name__)
+            return _rejected("memory_sync_failed")
         rows = self._storage.export_rows()
         return _response(
             "data.export",

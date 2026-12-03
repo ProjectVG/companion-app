@@ -41,7 +41,23 @@
 - 수정한 기존 검사: test_runtime_integration의 기억 후보 1회 발송 검사가 `Mock`을 `app.memory`에 바꿔 끼우던 것을 `memory_factory` 주입으로 바꿨다. 검증 대상(기억 계기의 1회 발송)은 같다.
 - 이 결과는 어댑터 교체와 동작 회귀의 검증 근거다. 현재 실행 중인 서버에는 적용하지 않았으며, 실제 모델을 사용한 M1 수용 시연과 성능 측정은 별도로 기록한다.
 
-남은 결합: 도메인 저장소(affect·schedule·scenes·telemetry)와 NativeMemory 내부는 여전히 SQL을 직접 쓴다. 대신 InMemoryStorage가 같은 공개 연산을 dict로 다시 구현해 계약을 증명한다. 롤백으로 시작된 턴이 남으면 재시작 때 interrupted가 된다(실행 중에 자동 실패 처리하지 않음).
+남은 결합: 도메인 저장소(affect·schedule·scenes·telemetry)와 NativeMemory 내부는 여전히 SQL을 직접 쓴다. 대신 InMemoryStorage가 같은 공개 연산을 dict로 다시 구현해 계약을 증명한다. 확정 롤백 뒤 실패 이벤트까지 저장하지 못해 시작된 턴이 남으면 재시작 때 interrupted가 된다(아래 후속 수정 참고).
+
+### 코드 리뷰 후속 수정
+
+2026-12-03. Windows에서 아래 검증 명령으로 새 회귀 검사를 포함한 전체 193개를 통과했다. 새 오류 코드는 기존 API v1 거부 응답 형식을 따른다.
+
+- 대체 검색 색인(`SubstitutedIndex`): 원본 색인을 바꾼 뒤 대체 색인의 upsert/remove/drop_user가 실패하면 `degraded`로 표시하고 이후 검색은 기본 검색을 쓴다. 기억 수명 작업(정정·삭제·초기화)은 중단되지 않는다. 대체 search의 예외·형식 오류·유한하지 않은 점수는 그 호출만 기본 검색으로 대체한다. 허용 집합 밖 ID는 계속 거른다. 로그에는 연산 이름과 예외 형식만 남긴다. degraded는 프로세스 수명 동안 유지되며 재시작해 색인을 다시 채울 때 풀린다.
+- 확정 실패(`pipeline.commit_turn`): 원자 롤백과 `engine.reload`는 그대로다. 그 뒤 이 시도를 재시도 가능한 `internal_error`로 따로 확정해 재시작 없이 재시도할 수 있다. 결과·지표는 failed이고 답변·후처리 작업은 없다. 실패 이벤트 저장까지 실패하면 원래 예외를 올리고 재시작 복구(interrupted)에 맡긴다.
+- 기억 revision: 생성 시작 때 revision을 잡는다(`TurnStart.revision`). 성공한 기억 변경으로 달라지면 이후 델타를 게시하지 않고, 이미 완료된 응답도 확정·후처리하지 않고 재시도 가능한 `interrupted`로 확정한다. 이미 화면에 나간 초안은 기존 turn.failed 처리로 사라진다. 이전 epoch 결과 폐기는 그대로다.
+- `memory.delete`(`redact_sources=true`): 이벤트 로그 확정 뒤 `memory.prepare(events)`를 불러 memlab에도 원문 redaction을 즉시 반영한다. **한계**: 이벤트 로그(Companion DB)와 memlab 저장소는 별개 DB라 한 트랜잭션이 아니다. 로그 확정 뒤 memlab 반영이 실패하면 삭제는 성공으로 답하고 경고만 남기며, 다음 sync가 같은 redaction을 멱등하게 반영한다. 그 사이에는 memlab에 원문이 남을 수 있다. 완전한 원자 삭제는 별도 계약 변경으로 보류했다.
+- `read_stream_page`: `ConversationEngine.handle`을 직접 써 전역 잠금 안에서 `Companion.handle`의 전체 로그 복사를 거치지 않는다.
+
+- 확정 실패 회귀 검사(`test_replaceability`의 commit_failure)는 새 동작에 맞췄다: 일시 장애는 retryable internal_error로 기록되고 재시작 없이 재시도한다. 답변·작업의 원자 롤백과 공개 뷰·저장소 일치 검증은 유지한다.
+- 스트림 초안: 게시 때 기억 revision을 내부 키(`_memory_revision`)로 큐 알림에 싣고 `delta_is_current`가 대조한다. 큐에 있던 옛 델타는 기억 변경 뒤 전송되지 않는다. 밑줄 키는 `EventStream`이 떼어내므로 SSE v1 페이로드는 같다. 이 키가 없는 수동 알림은 기존처럼 취급한다.
+- `data.export`: 내보내기 전에 `memory.prepare(events)`로 동기화한다. 실패하면 지운 원문이 섞일 수 있어 `rejected(memory_sync_failed)`를 돌려주고 내보내지 않는다(원문·예외 본문 없음).
+
+보류: 연결이 끊긴 동안 초기화되면 이전 SSE 커서가 새 세션에도 유효할 수 있다. 이를 해결하려면 커서에 세션 식별을 포함해야 한다. 두 DB에 걸친 완전한 원자 삭제도 별도 설계가 필요하다.
 
 ## 실제 실행
 

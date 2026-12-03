@@ -51,6 +51,7 @@ class TurnStart:
     t0: float
     queue_ms: float
     analysis_active: bool
+    revision: int = 0       # 생성 시작 시점의 기억 revision. 바뀌면 이 맥락은 옛 것이다.
 
 
 def begin_turn(gate, engine, storage, now):
@@ -59,7 +60,7 @@ def begin_turn(gate, engine, storage, now):
         turn = engine.start_turn()
         if turn is None:
             return None
-        epoch = gate.epoch
+        epoch, revision = gate.snapshot()
         t0 = time.perf_counter()
         inputs = engine.turn_inputs(turn["turn_id"])
         queued_at = min(e["at"] for e in inputs["reply_to"])
@@ -68,7 +69,7 @@ def begin_turn(gate, engine, storage, now):
                              if e["type"] == "turn.retry_accepted"
                              and e["turn_id"] == turn["turn_id"])
         queue_ms = max(0, (now() - datetime.fromisoformat(queued_at)).total_seconds() * 1000)
-        return TurnStart(turn, epoch, t0, queue_ms, storage.jobs_any_running())
+        return TurnStart(turn, epoch, t0, queue_ms, storage.jobs_any_running(), revision)
 
 
 # ---------------------------------------------------------------- 맥락 준비
@@ -228,6 +229,10 @@ def commit_turn(storage, engine, turn, outcome, *, postprocess):
 
     확정 이벤트와 작업 등록 중 하나라도 실패하면 둘 다 취소된다. 이때 이 엔진의 인메모리
     로그도 저장소 기준으로 되돌려, 롤백된 이벤트가 공개 조회에 남지 않게 한다.
+    롤백 뒤 쓰기가 가능하면 이 시도를 재시도 가능한 internal_error로 따로 확정해, 프로세스를
+    다시 시작하지 않아도 사용자가 재시도할 수 있게 한다. 이때 outcome은 실패로 바뀌고 답변은
+    버려진다(호출자의 결과·지표가 실패를 표시한다). 실패 확정까지 저장하지 못하면 원래 예외를
+    그대로 올리며, 시도는 다음 시작 때의 복구(interrupted)에 맡긴다.
     호출자는 lock 안에서 부른다. 현재 시도에 반영됐으면 True.
     """
     try:
@@ -241,13 +246,29 @@ def commit_turn(storage, engine, turn, outcome, *, postprocess):
                                                messages=reply.messages or [reply.text])
                 if applied and postprocess:
                     storage.jobs_enqueue(turn["turn_id"], turn["attempt"], engine.last_seq)
-    except BaseException:
+    except BaseException as error:
+        _reload_quietly(engine)
+        if not isinstance(error, Exception):
+            raise
+        failure = outcome.failure or ("internal_error", True)
         try:
-            engine.reload()
-        except Exception:  # noqa: BLE001
-            log.warning("event log reload failed after rollback")
-        raise
+            with storage.atomic():
+                applied = engine.fail_turn(turn["turn_id"], turn["attempt"], failure[0],
+                                           retryable=failure[1])
+        except Exception:  # noqa: BLE001 - 원래 예외를 유지한다.
+            _reload_quietly(engine)
+            raise error from None
+        log.warning("turn commit failed; attempt recorded as retryable failure")
+        outcome.reply, outcome.failure = None, failure
+        return applied
     return applied
+
+
+def _reload_quietly(engine):
+    try:
+        engine.reload()
+    except Exception:  # noqa: BLE001
+        log.warning("event log reload failed after rollback")
 
 
 # ---------------------------------------------------------------- 지표
