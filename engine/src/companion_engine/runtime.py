@@ -103,6 +103,9 @@ class Companion:
         self._pp = PostprocessState()
         self._read_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="context")
         self._analysis_worker_lock = threading.Lock()
+        self._warmup_done = threading.Event()   # 예열이 없으면 처음부터 끝난 상태다.
+        self._warmup_done.set()
+        self._memory_ready = True
         self._open()
 
     # 구성
@@ -211,7 +214,27 @@ class Companion:
     # 전송 계약: 소켓 없이 쓰는 공개 스트림과 상태
 
     def health(self):
-        return {"ok": True, "config_version": self.config_version}
+        return {"ok": True, "config_version": self.config_version,
+                "memory_ready": self._memory_ready}
+
+    def start_warmup(self, load):
+        """검색 모델 같은 느린 준비를 백그라운드로 실행한다. 첫 턴은 끝날 때까지 기다린다.
+
+        실패하면 memory_ready는 False로 남고 턴은 그대로 진행한다(백엔드의 대체 검색).
+        """
+        self._memory_ready = False
+        self._warmup_done.clear()
+
+        def run():
+            try:
+                load()
+                self._memory_ready = True
+            except Exception as error:  # noqa: BLE001
+                log.warning("memory warmup failed (%s)", type(error).__name__)
+            finally:
+                self._warmup_done.set()
+
+        threading.Thread(target=run, daemon=True, name="warmup").start()
 
     def open_stream(self, after_seq=0):
         """확정 이벤트·휘발성 초안 스트림을 연다. 다 쓰면 close()를 부른다."""
@@ -283,6 +306,17 @@ class Companion:
             if started is None:
                 return None
             context_deps = self._context_deps()
+        warmup_ms = None
+        if not self._warmup_done.is_set():
+            # 예열 대기는 첫 출력·응답 시간에서 빼고 따로 남긴다. 맥락은 대기 뒤에 만든다.
+            before = time.perf_counter()
+            self._warmup_done.wait()
+            waited = time.perf_counter() - before
+            warmup_ms = round(waited * 1000, 3)
+            started.t0 += waited
+            with gate.lock:
+                if gate.epoch == started.epoch:
+                    started.revision = gate.revision
         turn, epoch = started.turn, started.epoch
         postprocess = pipeline.needs_postprocess(self.analyzer, memory)
         details = {}
@@ -353,6 +387,8 @@ class Companion:
             metrics = pipeline.build_metrics(
                 started, outcome, details, t1=t1, t2=t2, t3=t3,
                 config_version=self.config_version, postprocess=postprocess)
+            if warmup_ms is not None:
+                metrics["stages_ms"]["warmup"] = warmup_ms
             storage.metrics_save((turn["turn_id"], turn["attempt"]), metrics)
             self.telemetry.record("turn.failed" if outcome.failure else "turn.completed",
                                   day=self._day(), ms=(t3 - started.t0) * 1000)
@@ -378,6 +414,8 @@ class Companion:
 
     def process_next_analysis(self):
         """완료 순서대로 후처리한다. 원문을 큐 테이블에 중복 저장하지 않는다."""
+        if not self._warmup_done.is_set():
+            return None         # 검색 모델을 두 곳에서 동시에 읽어 들이지 않는다.
         with self._analysis_worker_lock:
             with self.gate.lock:
                 deps = self._postprocess_deps()

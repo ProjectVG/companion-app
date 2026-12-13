@@ -62,7 +62,7 @@ def main(argv=None):
         from .codex_subscription import CodexSubscriptionModel
         model = CodexSubscriptionModel(model=args.codex_model)
         responder = PersonaResponder(model)
-    memory_factory = None
+    memory_factory = warmup = None
     if model is not None:
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         from .memlab_adapter import MemlabMemory
@@ -71,6 +71,11 @@ def main(argv=None):
         from memlab.rerank import Reranker
         embedder = make_embedder("bge-m3", Path(args.data_dir) / "memlab-cache")
         reranker = Reranker()
+
+        def warmup():
+            # 디스크 캐시를 거치면 모델이 로드되지 않으므로 안쪽 임베더를 부른다.
+            getattr(embedder, "inner", embedder).encode(["예열"], "query")
+            reranker.score("예열", ["예열"])
         def memory_factory(clock):
             return MemlabMemory(Path(args.data_dir) / "memory.sqlite3", clock,
                                 "default", responder=model,
@@ -80,6 +85,8 @@ def main(argv=None):
     companion = Companion(Path(args.data_dir) / "companion.sqlite3",
                           responder=responder, analyzer=analyzer,
                           memory_factory=memory_factory, usage_meter=usage_meter)
+    if warmup is not None:
+        companion.start_warmup(warmup)
     server = CompanionServer(companion, port=args.port, tick_seconds=args.tick_seconds)
     server.start()
     print(f"서버 실행 중: {server.address}  (응답 생성기: {responder.name}, Ctrl+C로 종료)")
