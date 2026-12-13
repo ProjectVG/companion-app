@@ -391,8 +391,11 @@ class MemlabMemory:
         삭제 로그(ops)에는 기억 ID만 남고 근거 메시지는 남지 않으므로, 삭제 때 memlab이
         남기는 메시지의 redacted 표시를 쓴다.
         """
-        result = {seq: "corrected" for memory in self.list() if memory["superseded"]
-                  for seq in memory["source_seqs"]}
+        # list()는 기억마다 출처를 조회하므로 매 턴 쓰지 않고 한 번에 읽는다. 판정은 list와 같다.
+        sources = self.store.all_sources(self.user_id)
+        result = {int(source.removeprefix("event-")): "corrected"
+                  for claim_id in self.engine._superseded_set(self.user_id)
+                  for source in sources.get(claim_id, ()) if source.startswith("event-")}
         rows = self.store.conn.execute(
             "SELECT id FROM messages WHERE user_id=? AND redacted>0", (self.user_id,))
         result.update({int(row[0].removeprefix("event-")): "deleted"
