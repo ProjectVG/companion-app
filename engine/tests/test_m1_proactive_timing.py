@@ -21,6 +21,7 @@ class ParseEventTimeTest(unittest.TestCase):
         ("점심 1시에", time(13, 0)), ("11시 면접", time(11, 0)),
         ("내일 아침에 면접", time(9, 0)), ("점심 약속", time(12, 0)),
         ("저녁에 봐", time(18, 0)), ("밤에 발표", time(21, 0)),
+        ("밤 11시에 출발", time(23, 0)), ("밤 12시", time(0, 0)), ("밤 1시 비행기", None),
         ("3시 면접", None), ("3시 반", None), ("6시에", None), ("3:30", None),
         ("3시간 뒤에", None), ("내일 면접", None), ("25시", None),
     ]

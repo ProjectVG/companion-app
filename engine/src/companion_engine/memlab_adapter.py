@@ -180,6 +180,8 @@ def parse_event_time(text):
         hour = hour + 12 if 1 <= hour <= 6 else hour
     elif part == "밤" and hour == 12:
         hour = 0
+    elif part == "밤" and hour <= 5:
+        return None             # 자정을 넘긴 시각은 어느 날인지 알 수 없다.
     elif hour < 12:             # 오후·저녁·밤
         hour += 12
     if hour > 23 or minute > 59:
