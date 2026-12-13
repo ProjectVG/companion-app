@@ -128,7 +128,7 @@ class StageInputTest(unittest.TestCase):
     def test_dependency_records_list_each_responsibility(self):
         self.assertEqual({f.name for f in dataclasses.fields(pipeline.ContextDeps)},
                          {"gate", "engine", "memory", "affect", "schedule", "character",
-                          "now", "read_pool"})
+                          "now", "read_pool", "proactive_settings"})
         self.assertEqual({f.name for f in dataclasses.fields(pipeline.PostprocessDeps)},
                          {"gate", "storage", "engine", "memory", "analyzer", "affect",
                           "schedule", "scenes", "telemetry", "character", "now"})

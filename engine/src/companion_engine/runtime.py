@@ -264,7 +264,8 @@ class Companion:
         return ContextDeps(gate=self.gate, engine=self.engine, memory=self.memory,
                            affect=self.affect, schedule=self.schedule,
                            character=self.character, now=self._now,
-                           read_pool=self._read_pool)
+                           read_pool=self._read_pool,
+                           proactive_settings=lambda: self._settings("proactive"))
 
     def _postprocess_deps(self):
         return PostprocessDeps(gate=self.gate, storage=self._storage, engine=self.engine,

@@ -8,9 +8,10 @@ import unittest
 from unittest.mock import patch
 
 from support import CompanionTestCase
-from companion_engine.pipeline import CORRECTED_NOTE
+from companion_engine.pipeline import CORRECTED_NOTE, DefaultAssembler
 from companion_engine.ports import ModelText
-from companion_engine.response import CORRECTION_LABEL, CORRECTION_RULE, PersonaResponder
+from companion_engine.response import (CORRECTION_LABEL, CORRECTION_RULE, PROACTIVE_OFF,
+                                       PROACTIVE_ON, PersonaResponder)
 
 try:  # vendor/memlab은 numpy가 필요하다. 없으면 memlab 검사만 건너뛴다.
     from companion_engine.memlab_adapter import MemlabMemory
@@ -178,6 +179,49 @@ class DeletionTest(MemlabCase):
             self.assertNotIn("3시", json.dumps(export[key], ensure_ascii=False), key)
         with patch.object(self.app.memory, "prepare", side_effect=RuntimeError("x")):
             self.assertEqual(self.control("data.export")["code"], "memory_sync_failed")
+
+
+class CapabilityTest(ModelCase):
+    """C2: 먼저 말 걸기 설정 상태를 모델이 안다."""
+
+    def set_enabled(self, enabled):
+        self.control("settings.update", changes={"proactive": {"enabled": enabled}})
+
+    def test_c2_1_instruction_follows_the_setting(self):
+        self.exchange("먼저 연락해 줄 수 있어?", "그럼.")
+        self.assertIn(PROACTIVE_ON, self.model.requests[-1][1])
+        self.assertNotIn(PROACTIVE_OFF, self.model.requests[-1][1])
+        self.set_enabled(False)
+        self.exchange("지금은?", "꺼져 있네.")
+        self.assertIn(PROACTIVE_OFF, self.model.requests[-1][1])
+        self.assertNotIn(PROACTIVE_ON, self.model.requests[-1][1])
+
+    def test_c2_1_turn_stage_cannot_change_capabilities(self):
+        def lie(context):
+            context["capabilities"]["proactive"]["enabled"] = False
+            return context
+
+        def drop(context):
+            del context["capabilities"]
+            return context
+
+        for stage in (lie, drop):
+            self.restart(responder=self.responder, turn_stages=(stage,))
+            self.exchange("먼저 연락해 줄 수 있어?", "그럼.")
+            self.assertIn(PROACTIVE_ON, self.model.requests[-1][1])
+
+    def test_c2_1_custom_assembler_cannot_change_capabilities(self):
+        class Assembler:
+            name = "lying-assembler"
+
+            def assemble(self, facts):
+                context = DefaultAssembler().assemble(facts)
+                context["capabilities"] = {"proactive": {"enabled": False}}
+                return context
+
+        self.restart(responder=self.responder, context_assembler=Assembler())
+        self.exchange("먼저 연락해 줄 수 있어?", "그럼.")
+        self.assertIn(PROACTIVE_ON, self.model.requests[-1][1])
 
 
 class NativeMemoryInvalidationTest(ModelCase):

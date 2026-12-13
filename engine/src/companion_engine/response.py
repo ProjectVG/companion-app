@@ -40,6 +40,12 @@ CORRECTION_RULE = "사용자가 정정한 사실은 이전 대화의 내용보�
 CORRECTION_LABEL = "[사용자가 정정한 최신 사실] "
 
 
+PROACTIVE_ON = ("너는 사용자가 허락한 시간대에 먼저 메시지를 보낼 수 있다. "
+                "먼저 연락할 수 없다고 말하지 않는다.")
+PROACTIVE_OFF = ("사용자가 먼저 말 걸기를 꺼 두었다. "
+                 "원하면 설정에서 켤 수 있다고 안내할 수 있다.")
+
+
 def _memory_line(card):
     """백엔드가 만든 날짜·근거 라벨 줄(rendered)을 쓰고, 사용자가 고친 값은 표시한다."""
     line = card.get("rendered") or card["text"]
@@ -71,6 +77,9 @@ def default_prompt(context):
         history, current, anchor=True)
     instructions = [message["content"] for message in messages if message["role"] == "system"]
     instructions.append(CORRECTION_RULE)
+    proactive = context.get("capabilities", {}).get("proactive")
+    if proactive is not None:
+        instructions.append(PROACTIVE_ON if proactive["enabled"] else PROACTIVE_OFF)
     instructions.append(
         "다음 상태는 함께 겪은 사건에서 계산한 현재 감정과 관계다. "
         "캐릭터 소개의 초기 관계보다 현재의 거리감과 의향에 우선해서 반영한다. "

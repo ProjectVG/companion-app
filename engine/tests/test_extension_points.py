@@ -23,7 +23,7 @@ from companion_engine.safety import CRISIS_REPLY
 DEFAULT_CONTEXT_KEYS = ["mode", "character", "time", "turn", "inputs", "transcript",
                         "memories", "affect", "recent_affect_changes", "scene",
                         "resumable_scene", "open_promises", "safety", "instructions",
-                        "session_epoch"]
+                        "capabilities", "session_epoch"]
 METRIC_KEYS = {"outcome", "failure_code", "provider_failure_code", "stages_ms", "context_ms",
                "ttft_ms", "model_timings_ms", "analysis_active_at_start", "usage",
                "usage_scope", "config_version", "analysis_status"}

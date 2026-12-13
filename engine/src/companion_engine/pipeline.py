@@ -174,6 +174,7 @@ class ContextDeps:
     character: dict
     now: object             # () -> datetime
     read_pool: object       # ThreadPoolExecutor
+    proactive_settings: object = None   # () -> 먼저 말 걸기 설정 dict
 
 
 @dataclass(frozen=True)
@@ -193,6 +194,7 @@ class ContextFacts:
     safety: dict
     instructions: list
     seconds_since_previous: float | None
+    capabilities: dict = field(default_factory=dict)
 
 
 class DefaultAssembler:
@@ -212,7 +214,7 @@ class DefaultAssembler:
                 "recent_affect_changes": facts.recent_affect_changes,
                 "scene": facts.scene, "resumable_scene": facts.resumable_scene,
                 "open_promises": facts.open_promises, "safety": facts.safety,
-                "instructions": facts.instructions}
+                "instructions": facts.instructions, "capabilities": facts.capabilities}
 
 
 @dataclass(frozen=True)
@@ -226,7 +228,7 @@ class Algorithms:
 DEFAULT_ALGORITHMS = Algorithms()
 
 # 사용자 단계가 바꿀 수 없는 필드. 단계가 끝나면 원래 값으로 덮어쓴다.
-GUARDED_FIELDS = ("safety", "mode", "turn", "session_epoch")
+GUARDED_FIELDS = ("safety", "mode", "turn", "session_epoch", "capabilities")
 
 
 def pin_snapshot(context):
@@ -291,6 +293,11 @@ def prepare_context(deps, turn, *, details=None, algorithms=None):
         earlier = deps.engine.transcript(before_seq=min(e["seq"] for e in current))
         events, appraisals = deps.engine.events(), deps.affect.list()
         promises = [i for i in deps.schedule.list() if i["status"] == "pending"]
+        capabilities = {}
+        if deps.proactive_settings is not None:
+            settings = deps.proactive_settings()
+            capabilities["proactive"] = {
+                key: settings[key] for key in ("enabled", "quiet_start", "quiet_end")}
     details["snapshot"] = round((time.perf_counter() - start) * 1000, 3)
     query = " ".join(e["text"] for e in current if e.get("text"))
     now_utc = utc_iso(now)
@@ -342,13 +349,14 @@ def prepare_context(deps, turn, *, details=None, algorithms=None):
         scene=recalled.scene, resumable_scene=recalled.resumable_scene,
         affect={k: state[k] for k in ("character_mood", "relationship", "user_mood")},
         recent_affect_changes=state["history"][-5:], open_promises=promises,
-        safety=safety, instructions=instructions, seconds_since_previous=gap)
+        safety=safety, instructions=instructions, seconds_since_previous=gap,
+        capabilities=capabilities)
     assembler = algorithms.assembler
     if type(assembler) is DefaultAssembler:
         return assembler.assemble(facts)
     # 교체된 조립기: 사본을 주고, 결과가 안전 값을 바꾸거나 지우지 못하게 다시 고정한다.
     pinned = {"safety": deepcopy(safety), "mode": "reply", "turn": dict(facts.turn),
-              "instructions": list(instructions)}
+              "capabilities": deepcopy(capabilities), "instructions": list(instructions)}
     try:
         assembled = assembler.assemble(deepcopy(facts))
     except Exception:  # noqa: BLE001 - 원문·예외 본문을 남기지 않는다.
