@@ -59,9 +59,12 @@ class EvaluationBudget:
         }
 
     def record(self, reservation, usage):
+        self.record_cost(reservation, usage.cost_usd)
+
+    def record_cost(self, reservation, cost_usd):
         with self.connection() as db:
             db.execute("UPDATE reservations SET actual_usd=? WHERE id=?",
-                       (str(usage.cost_usd), reservation))
+                       (str(cost_usd), reservation))
 
 
 class GeminiModel:

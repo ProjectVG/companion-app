@@ -223,7 +223,8 @@ class RevisionTest(CompanionTestCase):
             work = pool.submit(self.app.process_next_analysis)
             self.assertTrue(entered.wait(1))
             deleted = self.control("memory.delete", memory_id=memory["id"], redact_sources=True)
-            self.assertEqual(deleted["redacted_seqs"], [seq])
+            reply = next(e["seq"] for e in self.app.engine.events() if e["type"] == "reply.completed")
+            self.assertEqual(deleted["redacted_seqs"], [seq, reply])   # 원문과 그 직접 답변
             release.set()
             self.assertEqual(work.result(timeout=3)["status"], "retry")
         retried = self.app.process_next_analysis()

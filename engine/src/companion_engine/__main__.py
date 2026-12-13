@@ -13,6 +13,7 @@ from pathlib import Path
 from .runtime import Companion, EchoResponder, UnconfiguredResponder
 from .server import CompanionServer
 from .model import EvaluationBudget, GeminiModel
+from .openai_api import OpenAIModel, load_prices
 from .response import PersonaResponder
 from .analysis import EventAnalyzer
 
@@ -23,12 +24,27 @@ def main(argv=None):
     serve = sub.add_parser("serve", help="로컬 서버 실행")
     serve.add_argument("--data-dir", default="local-data")
     serve.add_argument("--port", type=int, default=8765)
-    serve.add_argument("--responder", choices=("none", "echo", "gemini", "codex"), default="none",
+    serve.add_argument("--responder", choices=("none", "echo", "gemini", "codex", "openai"),
+                       default="none",
                        help="none: 모델 미연결(턴은 model_unavailable로 실패), "
                             "echo: 배선 확인용 모의 응답")
     serve.add_argument("--codex-model", default=None, help="구독에서 사용할 Codex 모델 ID, 기본 gpt-6.2-sol (추론 low)")
+    serve.add_argument("--openai-model", default=None,
+                       help="--responder openai에서 쓸 모델 ID(필수). 키는 환경변수 OPENAI_API_KEY")
+    serve.add_argument("--openai-price-file", default=None,
+                       help='{"input_usd_per_mtok": 0, "output_usd_per_mtok": 0} 형식의 JSON. '
+                            "없으면 비용을 미상으로 기록한다")
     serve.add_argument("--tick-seconds", type=float, default=30.0)
     args = parser.parse_args(argv)
+    prices = None
+    if args.responder == "openai":
+        if not args.openai_model:
+            parser.error("--responder openai에는 --openai-model이 필요합니다")
+        if args.openai_price_file:
+            try:
+                prices = load_prices(args.openai_price_file)
+            except (OSError, ValueError):
+                parser.error("--openai-price-file을 읽을 수 없습니다")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     responder = EchoResponder() if args.responder == "echo" else UnconfiguredResponder()
@@ -38,11 +54,15 @@ def main(argv=None):
         usage_meter = EvaluationBudget(Path(args.data_dir) / "evaluation-budget.sqlite3")
         model = GeminiModel(usage_meter)
         responder = PersonaResponder(model)
+    if args.responder == "openai":
+        usage_meter = EvaluationBudget(Path(args.data_dir) / "evaluation-budget.sqlite3")
+        model = OpenAIModel(args.openai_model, usage_meter, prices=prices)
+        responder = PersonaResponder(model)
     if args.responder == "codex":
         from .codex_subscription import CodexSubscriptionModel
         model = CodexSubscriptionModel(model=args.codex_model)
         responder = PersonaResponder(model)
-    memory_factory = None
+    memory_factory = warmup = None
     if model is not None:
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         from .memlab_adapter import MemlabMemory
@@ -51,6 +71,11 @@ def main(argv=None):
         from memlab.rerank import Reranker
         embedder = make_embedder("bge-m3", Path(args.data_dir) / "memlab-cache")
         reranker = Reranker()
+
+        def warmup():
+            # 디스크 캐시를 거치면 모델이 로드되지 않으므로 안쪽 임베더를 부른다.
+            getattr(embedder, "inner", embedder).encode(["예열"], "query")
+            reranker.score("예열", ["예열"])
         def memory_factory(clock):
             return MemlabMemory(Path(args.data_dir) / "memory.sqlite3", clock,
                                 "default", responder=model,
@@ -60,6 +85,8 @@ def main(argv=None):
     companion = Companion(Path(args.data_dir) / "companion.sqlite3",
                           responder=responder, analyzer=analyzer,
                           memory_factory=memory_factory, usage_meter=usage_meter)
+    if warmup is not None:
+        companion.start_warmup(warmup)
     server = CompanionServer(companion, port=args.port, tick_seconds=args.tick_seconds)
     server.start()
     print(f"서버 실행 중: {server.address}  (응답 생성기: {responder.name}, Ctrl+C로 종료)")

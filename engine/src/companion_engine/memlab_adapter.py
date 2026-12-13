@@ -3,9 +3,12 @@
 import json
 import logging
 import math
+import re
 import sys
 import time
 from contextlib import nullcontext
+from datetime import date, datetime, timedelta
+from datetime import time as day_time
 from pathlib import Path
 from typing import Protocol
 
@@ -150,6 +153,42 @@ class SubstitutedIndex:
         return getattr(self._inner, name)
 
 
+# 일정 시각 표현. 앞의 때 낱말은 오전·오후를 정하고, "3시간"은 시각이 아니다.
+_CLOCK_TIME = re.compile(
+    r"(?:(?P<half>오전|오후|새벽|아침|점심|낮|저녁|밤)\s*)?"
+    r"(?<![0-9])(?:(?P<h>[0-9]{1,2}):(?P<m>[0-5][0-9])(?![0-9])"
+    r"|(?P<hour>[0-9]{1,2})\s*시(?![간즌])(?:\s*(?:(?P<half_past>반)|(?P<minute>[0-9]{1,2})\s*분))?)")
+# 숫자 없이 때만 말한 경우의 대략값.
+_ROUGH_TIMES = {"아침": 9, "점심": 12, "저녁": 18, "밤": 21}
+
+
+def parse_event_time(text):
+    """발화에서 첫 시각 표현을 읽는다. 오전·오후를 알 수 없는 1~6시는 None."""
+    match = _CLOCK_TIME.search(text)
+    if match is None:
+        found = [(text.find(word), hour) for word, hour in _ROUGH_TIMES.items() if word in text]
+        return day_time(min(found)[1]) if found else None
+    part = match["half"]
+    hour = int(match["h"] or match["hour"])
+    minute = 30 if match["half_past"] else int(match["m"] or match["minute"] or 0)
+    if part is None:
+        if 1 <= hour <= 6:
+            return None
+    elif part in ("오전", "새벽", "아침"):
+        hour = 0 if hour == 12 else hour
+    elif part in ("점심", "낮"):
+        hour = hour + 12 if 1 <= hour <= 6 else hour
+    elif part == "밤" and hour == 12:
+        hour = 0
+    elif part == "밤" and hour <= 5:
+        return None             # 자정을 넘긴 시각은 어느 날인지 알 수 없다.
+    elif hour < 12:             # 오후·저녁·밤
+        hour += 12
+    if hour > 23 or minute > 59:
+        return None
+    return day_time(hour, minute)
+
+
 class MemlabMemory:
     # 대화에서 기억을 스스로 추출한다. 분석기의 memories/corrections는 쓰지 않는다.
     extracts = True
@@ -247,7 +286,16 @@ class MemlabMemory:
         if self._is_erased(message) and not message["processed"]:
             self.store.mark_processed([message["id"]], True)
 
-    def schedule_candidates(self, now):
+    def _event_time(self, source_seq):
+        """출처 발화의 시각. 원문이 지워졌으면 모르는 것으로 본다."""
+        message = self.store.message(f"event-{source_seq}") if source_seq is not None else None
+        if message is None or message["redacted"]:
+            return None
+        return parse_event_time(message["text"])
+
+    def schedule_candidates(self, now, *, quiet_end="08:00"):
+        """quiet_end는 사용자 설정의 방해 금지 종료 시각이다. 그 시각이 하루의 첫 발송 시각이다."""
+        opens = day_time.fromisoformat(quiet_end)
         result = []
         for candidate in self.engine.triggers(self.user_id, self.character_id, now.isoformat()):
             kind = {"upcoming": "promise", "pending_outcome": "promise",
@@ -260,10 +308,22 @@ class MemlabMemory:
             evidence = candidate.get("evidence", [])
             source = next((int(ref.removeprefix("event-")) for ref in evidence
                            if ref.startswith("event-")), None)
-            due = candidate.get("due", now.date().isoformat())
+            day = date.fromisoformat(candidate.get("due", now.date().isoformat()))
+            due = datetime.combine(day, opens, now.tzinfo)
+            if candidate["type"] in ("upcoming", "pending_outcome"):
+                at = self._event_time(source)
+                event_at = datetime.combine(day, at, now.tzinfo) if at else None
+                if candidate["type"] == "upcoming":
+                    if event_at:
+                        due = max(event_at - timedelta(hours=3), due)
+                        if due >= event_at or now >= event_at:
+                            continue        # 일정 전에 보낼 수 있는 시각이 없다.
+                else:
+                    # 결과는 일정 뒤에만 묻는다. 시각을 모르면 다음 날이다.
+                    due = event_at + timedelta(hours=2) if event_at else due + timedelta(days=1)
             result.append({
                 "id": "memory:" + candidate["type"] + ":" + candidate["memory_id"],
-                "kind": kind, "due_at": due + "T09:00:00" + now.strftime("%z")[:3] + ":" + now.strftime("%z")[3:],
+                "kind": kind, "due_at": due.isoformat(),
                 "source_seq": source, "topic": memory["text"], "status": "pending"})
         return result
 
@@ -326,6 +386,23 @@ class MemlabMemory:
     def tombstones(self):
         # 비가역 삭제의 원문·주장은 반환하지 않는다.
         return []
+
+    def invalidated_sources(self):
+        """정정된 기억의 근거 seq와, memlab이 원문을 지운(삭제) 메시지의 seq. 원문은 읽지 않는다.
+
+        삭제 로그(ops)에는 기억 ID만 남고 근거 메시지는 남지 않으므로, 삭제 때 memlab이
+        남기는 메시지의 redacted 표시를 쓴다.
+        """
+        # list()는 기억마다 출처를 조회하므로 매 턴 쓰지 않고 한 번에 읽는다. 판정은 list와 같다.
+        sources = self.store.all_sources(self.user_id)
+        result = {int(source.removeprefix("event-")): "corrected"
+                  for claim_id in self.engine._superseded_set(self.user_id)
+                  for source in sources.get(claim_id, ()) if source.startswith("event-")}
+        rows = self.store.conn.execute(
+            "SELECT id FROM messages WHERE user_id=? AND redacted>0", (self.user_id,))
+        result.update({int(row[0].removeprefix("event-")): "deleted"
+                       for row in rows if row[0].startswith("event-")})
+        return result
 
     def add(self, **options):
         raise MemoryRuleError("use_memlab_extraction")

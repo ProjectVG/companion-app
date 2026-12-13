@@ -104,3 +104,22 @@ unset GEMINI_API_KEY
 ```
 
 키를 명령줄 인자나 `.env` 파일로 넘기지 않는다(셸 기록·커밋에 남을 수 있다).
+
+## OpenAI Responses API 어댑터 (주력 경로)
+
+구현: `engine/src/companion_engine/openai_api.py` · 검증: `engine/tests/test_openai_api.py`(녹화한 SSE 바이트만 사용). **실제 API는 호출해 보지 않았다**(2026-12-14 비용 정책).
+
+출처: [Responses API 레퍼런스](https://developers.openai.com/api/reference/resources/responses/methods/create), [openai-openapi](https://github.com/openai/openai-openapi). 2026-12-14 확인.
+
+| 항목 | 값 |
+|---|---|
+| 엔드포인트 | `POST https://api.openai.com/v1/responses`, `stream: true`, `store: false` |
+| 요청 | `instructions`(시스템 지시), `input`(`role`·`content` 배열), `max_output_tokens` 2048 |
+| 키 | 환경변수 `OPENAI_API_KEY`. 없으면 예산 예약 전에 `missing_api_key` |
+| 모델 ID | `--openai-model`(필수). 기본 모델은 제품 소유자가 아직 정하지 않았다 |
+| 가격 | `--openai-price-file`의 `{"input_usd_per_mtok": …, "output_usd_per_mtok": …}`. 없으면 비용 미상 |
+| 예산 | Gemini와 같은 `EvaluationBudget`(`evaluation-budget.sqlite3`, 최대 40회 예약) |
+
+```powershell
+$env:PYTHONPATH="src"; python -m companion_engine serve --responder openai --openai-model <모델 ID>
+```

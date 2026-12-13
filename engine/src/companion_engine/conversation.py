@@ -262,17 +262,18 @@ class ConversationEngine:
         엔진이 다음 답변의 맥락에 포함한다. 완료된 턴이 나오면 그 전까지 밀린 입력은
         그 턴이 받았으므로 다시 넘기지 않는다.
         """
-        turn = self._turn(turn_id)
+        # 턴마다 _turn을 부르면 로그 길이의 제곱이 걸리므로 한 번에 계산한다.
+        turns = self._turns()
+        turn = turns.get(turn_id)
         if turn is None:
             raise ValueError("unknown turn")
         inputs = {
             e["message_id"]: e for e in self._events if e["type"] == "input.accepted"
         }
         carried = []
-        for other_id in self._turn_order():
+        for other_id, other in turns.items():
             if other_id == turn_id:
                 break
-            other = self._turn(other_id)
             if other["state"] == "completed":
                 carried = []
             elif other["state"] == "failed":
@@ -315,20 +316,18 @@ class ConversationEngine:
         self._events.append(event)
         return event
 
-    def _turn_order(self):
-        order = []
-        for event in self._events:
-            if event["type"] == "turn.started" and event["turn_id"] not in order:
-                order.append(event["turn_id"])
-        return order
-
     def _turn(self, turn_id):
-        turn = None
+        return self._turns(turn_id).get(turn_id)
+
+    def _turns(self, only=None):
+        """로그를 한 번 훑어 {turn_id: 현재 상태}를 처음 시작한 순서로 만든다."""
+        turns = {}
         for event in self._events:
-            if event.get("turn_id") != turn_id:
+            turn_id = event.get("turn_id")
+            if turn_id is None or (only is not None and turn_id != only):
                 continue
             if event["type"] == "turn.started":
-                turn = {
+                turns[turn_id] = {
                     "turn_id": turn_id,
                     "attempt": event["attempt"],
                     "reply_to": list(event["reply_to"]),
@@ -336,12 +335,12 @@ class ConversationEngine:
                     "retryable": False,
                 }
             elif event["type"] == "turn.retry_accepted":
-                turn.update(attempt=event["attempt"], state="queued")
+                turns[turn_id].update(attempt=event["attempt"], state="queued")
             elif event["type"] == "turn.failed":
-                turn.update(state="failed", retryable=event["retryable"])
+                turns[turn_id].update(state="failed", retryable=event["retryable"])
             elif event["type"] == "reply.completed":
-                turn.update(state="completed")
-        return turn
+                turns[turn_id].update(state="completed")
+        return turns
 
     def _latest_turn(self):
         # 재시도는 최신 턴에만 허용되므로 마지막 턴 이벤트가 최신 턴의 것이다.
