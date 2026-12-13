@@ -6,3 +6,6 @@
 *.sqlite
 *.sqlite3
 *.log
+
+# Python 실행 산출물
+__pycache__/
