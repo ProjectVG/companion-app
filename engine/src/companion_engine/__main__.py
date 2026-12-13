@@ -13,6 +13,7 @@ from pathlib import Path
 from .runtime import Companion, EchoResponder, UnconfiguredResponder
 from .server import CompanionServer
 from .model import EvaluationBudget, GeminiModel
+from .openai_api import OpenAIModel, load_prices
 from .response import PersonaResponder
 from .analysis import EventAnalyzer
 
@@ -23,12 +24,27 @@ def main(argv=None):
     serve = sub.add_parser("serve", help="로컬 서버 실행")
     serve.add_argument("--data-dir", default="local-data")
     serve.add_argument("--port", type=int, default=8765)
-    serve.add_argument("--responder", choices=("none", "echo", "gemini", "codex"), default="none",
+    serve.add_argument("--responder", choices=("none", "echo", "gemini", "codex", "openai"),
+                       default="none",
                        help="none: 모델 미연결(턴은 model_unavailable로 실패), "
                             "echo: 배선 확인용 모의 응답")
     serve.add_argument("--codex-model", default=None, help="구독에서 사용할 Codex 모델 ID, 기본 gpt-6.2-sol (추론 low)")
+    serve.add_argument("--openai-model", default=None,
+                       help="--responder openai에서 쓸 모델 ID(필수). 키는 환경변수 OPENAI_API_KEY")
+    serve.add_argument("--openai-price-file", default=None,
+                       help='{"input_usd_per_mtok": 0, "output_usd_per_mtok": 0} 형식의 JSON. '
+                            "없으면 비용을 미상으로 기록한다")
     serve.add_argument("--tick-seconds", type=float, default=30.0)
     args = parser.parse_args(argv)
+    prices = None
+    if args.responder == "openai":
+        if not args.openai_model:
+            parser.error("--responder openai에는 --openai-model이 필요합니다")
+        if args.openai_price_file:
+            try:
+                prices = load_prices(args.openai_price_file)
+            except (OSError, ValueError):
+                parser.error("--openai-price-file을 읽을 수 없습니다")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     responder = EchoResponder() if args.responder == "echo" else UnconfiguredResponder()
@@ -37,6 +53,10 @@ def main(argv=None):
     if args.responder == "gemini":
         usage_meter = EvaluationBudget(Path(args.data_dir) / "evaluation-budget.sqlite3")
         model = GeminiModel(usage_meter)
+        responder = PersonaResponder(model)
+    if args.responder == "openai":
+        usage_meter = EvaluationBudget(Path(args.data_dir) / "evaluation-budget.sqlite3")
+        model = OpenAIModel(args.openai_model, usage_meter, prices=prices)
         responder = PersonaResponder(model)
     if args.responder == "codex":
         from .codex_subscription import CodexSubscriptionModel
