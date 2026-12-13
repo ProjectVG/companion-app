@@ -67,7 +67,7 @@ class NativeMemory:
     def consolidate(self, events, model_wait):
         return []
 
-    def schedule_candidates(self, now):
+    def schedule_candidates(self, now, *, quiet_end="08:00"):
         return []
 
     # 수명·갱신

@@ -423,7 +423,8 @@ class Companion:
                 with gate.lock:
                     snapshot = gate.snapshot()
                     memory = self.memory
-                memory_candidates = memory.schedule_candidates(self._now())
+                    quiet_end = self._settings("proactive")["quiet_end"]
+                memory_candidates = memory.schedule_candidates(self._now(), quiet_end=quiet_end)
                 invalidated = memory.invalidated_sources()
             finally:
                 gate.memory_lock.release()

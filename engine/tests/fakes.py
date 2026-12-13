@@ -464,7 +464,7 @@ class KeywordMemory:
             self._append(event["text"], [event["seq"]])
         return errors
 
-    def schedule_candidates(self, now):
+    def schedule_candidates(self, now, *, quiet_end="08:00"):
         return deepcopy(self.candidates)
 
     # 수명·갱신
