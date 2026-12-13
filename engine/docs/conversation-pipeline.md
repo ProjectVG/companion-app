@@ -10,8 +10,16 @@
 |---|---|---|---|
 | 기억/RAG | ports.MemoryBackend, RecallQuery·RecallResult | native_memory.NativeMemory(기존 MemoryStore·Scenes 재사용, 검색만 ranker로 교체), memlab_adapter.MemlabMemory | `Companion(memory_factory=...)` |
 | 저장소 | ports.CompanionStorage | storage.SqliteStorage(기존 Database·SqliteEventStore·스키마 v1) | `Companion(storage_factory=...)` |
-| 대화 단계 | 없음(평범한 함수) | pipeline.py: begin_turn → prepare_context → generate_reply → commit_turn → build_metrics, claim_postprocess → run_postprocess | 단계 함수 하나와 `process_next_turn`의 호출 한 줄 |
+| 대화 단계 | 없음(평범한 함수) | pipeline.py: begin_turn → prepare_context → [turn_stages] → 안전 재고정 → generate_reply → [reply_stages] → commit_turn → build_metrics, claim_postprocess → run_postprocess | 고정 골격은 단계 함수 하나와 `process_next_turn`의 호출 한 줄. 사용자 단계는 아래 "사용자 단계" 행 |
 | 전송 | service.EventStream, Companion.open_stream·health | server.py(Last-Event-ID, SSE 프레이밍, keepalive, 라우팅만) | 소켓 없이 `open_stream(after_seq).next(timeout)` |
+| 감정 | ports.EmotionModel(`compute` → character_mood·user_mood·history) | affect.DefaultEmotion | `Companion(emotion_model=...)` |
+| 관계 | ports.RelationshipModel(`compute` → relationship) | affect.DefaultRelationship | `Companion(relationship_model=...)` |
+| 선제 대화 계기 | ports.ProactivePolicy(`select`), 고정 `proactive.guard` | proactive.DefaultPolicy | `Companion(proactive_policy=...)` |
+| 맥락 조립 | ports.ContextAssembler(`assemble(ContextFacts)`) | pipeline.DefaultAssembler | `Companion(context_assembler=...)` |
+| 프롬프트 | ports.PromptBuilder(`(context) -> (chat, instruction)`) | response.default_prompt | `PersonaResponder(model, prompt_builder=...)` |
+| 사용자 단계 | `turn_stages`: `(context) -> dict`, `reply_stages`: `(Reply, context) -> Reply` | 기본값은 빈 tuple | `Companion(turn_stages=(...), reply_stages=(...))` |
+
+기본 구현 조립과 기본 저장소(`SqliteStorage.open`)는 defaults.py에 있고 runtime은 구체 구현을 이 모듈로만 가져온다.
 
 - 검색만 대체하는 경계는 두 구현에 각각 있다. NativeMemory는 `ranker`, MemlabMemory는 `search=`(memlab_adapter.SearchSubstitute)다. memlab 쪽은 memlab이 가시성 판정(보관·대체·후보·장면·삭제 억제)으로 허용 문서 ID 집합을 만든 뒤 `index.search` 한 자리만 바꾼다. 대체 검색은 `search(user_id, query, allowed, k)`가 allowed 안의 ID만 점수순으로 돌려줘야 하고(어긋난 ID는 버리고 경고), 색인 변경(`upsert`·`remove`·`drop_user`)을 받아 자료를 유지한다. 점수는 어휘 점수로 취급되어 bm25 하한과 비교되며 밀집 점수는 없다. 대체 구현을 주면 시작 때 색인을 한 번 더 만든다. 기본 검색 설정·모델·vendor·스키마는 그대로다.
 - 기억 백엔드는 epoch와 revision을 모르고 runtime 잠금을 잡지 않는다. `consolidate`·`recall`은 호출자가 memory_lock을 깊이 1로 잡은 상태에서만 부르며, 외부 모델을 기다리는 동안의 양보는 `model_wait`(coordination.SessionGate.model_wait)로만 한다.
@@ -20,6 +28,70 @@
 - 답변 확정과 후처리 작업 등록은 한 `atomic()` 구간이다. 둘 중 하나가 실패하면 함께 취소되고, 엔진의 인메모리 로그도 저장소 기준으로 다시 읽어(`ConversationEngine.reload`) 공개 이벤트 조회에 롤백된 답변이 남지 않는다. 이때 시작된 턴은 재시작 때 interrupted로 확정된다.
 - 단계 입력은 `ContextDeps`·`PostprocessDeps`의 필드로 드러낸다. Companion 객체를 넘기지 않는다.
 - 경계가 실제로 쓰이는지는 test_boundaries(소스 대조), test_replaceability(SQLite·memlab 없는 구성), test_service_stream(소켓 없는 스트림)이 확인한다.
+
+## 확장 지점
+
+엔진은 스레드 기반이고 세션이 하나다. 그래서 Pipeline 클래스·requires/provides 검증·대화별 락·출력 문장 버퍼링·UoW는 두지 않는다. 무효화는 SessionGate의 epoch·revision, 원자성은 `storage.atomic()`, 후처리 큐는 `jobs_*`가 이미 맡는다.
+
+### 교체 예제 3개
+
+```python
+from companion_engine.ports import Reply
+from companion_engine.response import PersonaResponder, default_prompt
+from companion_engine.runtime import Companion
+
+# 1. 감정만 교체: relationship은 기본 구현 그대로다. 순수 함수여야 한다.
+class CalmEmotion:
+    name = "calm"
+    def compute(self, appraisals, now, character):
+        return {"character_mood": {}, "user_mood": None, "history": []}
+app = Companion(path, emotion_model=CalmEmotion())
+
+# 2. 프롬프트만 교체: 맥락 조립은 기본 그대로다. model은 TextModel 구현이다.
+def terse_prompt(context):
+    chat, instruction = default_prompt(context)
+    return chat, instruction + "\n짧게 답한다."
+app = Companion(path, responder=PersonaResponder(model, prompt_builder=terse_prompt))
+
+# 3. 사용자 단계: 순서는 tuple 순서이고 삽입·교체·순서 변경·제거는 tuple을 바꾸는 것이다.
+def recent_only(context):         # turn_stage: (context) -> dict. 모델이 볼 이력을 줄인다.
+    return {**context, "transcript": context["transcript"][-10:]}
+def shout(reply, context):        # reply_stage: (Reply, context) -> Reply
+    return Reply(reply.text + "!", reply.usage, reply.messages)
+app = Companion(path, responder=PersonaResponder(model),
+                turn_stages=(recent_only,), reply_stages=(shout,))
+```
+
+`shout`처럼 text만 바꾸면 messages는 text에서 다시 나뉜다(아래 "사용자 단계 동작").
+
+### 고정 경계(교체·단계로 바꿀 수 없다)
+
+| 경계 | 이유 |
+|---|---|
+| 입력 스냅샷, 기억·감정 병렬 조회 | 같은 시점 기준의 일관된 맥락 |
+| 안전 검사(`safety.assess`)와 위기 템플릿 | 단계·조립기가 `safety`·`mode`·`turn`·`session_epoch`를 지우거나 중첩 값을 제자리에서 바꿔도, 단계가 끝나면 사본(깊은 복사)으로 되돌리고 안전이 요구한 instructions를 다시 합친다. 위기 입력은 단계와 무관하게 `CRISIS_REPLY`이며 모델을 부르지 않고 reply_stage도 건너뛴다 |
+| 선제 대화 `proactive.guard` | disabled·quiet_hours·daily_limit·min_interval·awaiting_reply는 정책 앞에서 항상 검사한다. `still_valid`와 `send_proactive`의 재검사도 그대로다 |
+| `storage.atomic()` | 답변 확정과 후처리 작업 등록은 한 구간이다 |
+| epoch·revision 확인 | 확정 직전 lock 안에서 다시 본다. 초기화면 discarded, 기억 변경이면 interrupted(재시도 가능)다. 델타 게시도 같은 검사를 거친다 |
+
+### 순수 함수 요건
+
+`EmotionModel.compute`·`RelationshipModel.compute`는 read_pool 스레드와 후처리 스레드에서 동시에 불린다. `ProactivePolicy.select`와 `ContextAssembler.assemble`도 lock 밖에서 불릴 수 있다. 모두 입력을 바꾸지 않고 전역·인스턴스 상태를 쓰지 않아야 한다. 교체된 구현에는 입력의 깊은 사본을 주지만 이를 동시성 보장으로 믿지 말고 순수하게 짠다. 기본 구현끼리일 때만 감정·관계를 `affect.compute` 한 번으로 계산한다(`combine`은 교체된 결과를 같은 모양의 dict로 합친다).
+
+### 사용자 단계 동작
+
+`begin → prepare_context → [turn_stages] → 안전 재고정 → generate_reply → [reply_stages] → lock{epoch·revision 확인 → commit_turn → metrics}`
+
+- 모든 단계는 lock 밖에서 실행한다. turn_stage는 context의 사본을 받으므로 공유 객체(character 등)를 바꿀 수 없다.
+- reply_stage는 답변 사본을 받고, 결과는 매번 `validate_reply`로 다시 검증한 뒤 text와 messages를 일치시킨다(저장된 text == `"\n\n".join(messages)`). 비교 기준은 단계를 부르기 전에 떠 둔 값이라 사본을 제자리에서 바꿔 돌려줘도 감지한다. messages가 빈 리스트면 "지정 안 함"이라 본문이 우선이고, text만 바꾸면 text에서 `<message-break>` 기준으로 다시 나누며(태그는 본문에서 사라진다), messages만 바꾸거나 둘 다 그대로면 messages가 기준이다. 둘 다 바꿨는데 어긋나거나, messages가 `None`·문자열 등 잘못된 타입이거나, 본문이 비었거나 태그뿐이면 단계 실패(`internal_error`)다. 여러 단계를 거친 뒤에도 저장 text는 항상 messages를 두 줄바꿈으로 결합한 값이다.
+- 단계와 교체 알고리즘은 신뢰하는 동기 확장이다. `Exception`만 실패로 바꾸며 `BaseException`(SystemExit·KeyboardInterrupt 등)은 일부러 잡지 않는다. 그런 예외가 나면 턴이 running으로 남아 재시작 때 interrupted로 복구될 때까지 세션이 멈추고, 단계에는 타임아웃도 없다. 느리거나 멈출 수 있는 작업은 단계에 넣지 않는다.
+- 교체한 감정·관계 모델의 오류 격리는 관측 계산에만 적용한다. 후처리의 변경 전·후 비교(텔레메트리용)가 실패하면 그 관측만 건너뛰고 기억·일정·평가 반영은 롤백하지 않는다. 답변 맥락과 `state.get`의 계산이 실패하면 위에서 말한 대로 턴 실패·`internal_error` 거부다.
+- 선제 정책의 trigger는 생성 전에 검사한다. 일정 항목을 가리키면 항목이 있고 kind가 같으며 대기(pending) 상태이고 기한이 지났고 id가 `{kind}:{schedule_id}`여야 하며, id는 공백이 아니어야 한다. 어긋나면 모델을 부르지 않고 `policy_error`다.
+- 교체한 prompt_builder가 `instructions`(예: AI임을 밝히라는 지시)를 무시할 수 있다. 위기 템플릿은 모델·프롬프트를 거치지 않아 안전하지만, 그 밖의 지시를 지킬 책임은 builder에 있다.
+- 단계나 교체 알고리즘(조립기·감정·관계)이 예외를 내거나 모양이 틀린 값을 돌려주면 `internal_error`(재시도 가능)로 `commit_turn`이 확정한다. 입력은 보존되고 다음 입력과 `turn.retry`가 정상 동작한다. 로그에는 단계 이름만 남고 원문·예외 본문은 남지 않는다.
+- 선제 대화와 후처리에는 사용자 단계를 적용하지 않는다. 선제 정책이 예외를 내거나 trigger 모양(id·kind·schedule_id)이 틀리면 `{"sent": false, "reason": "policy_error"}`다.
+- `config_version`은 기본 구성이면 이전과 같고, 교체된 알고리즘이 있을 때만 `+{name}`이 붙는다(name 속성이 없으면 클래스 이름). 기본이 아닌 prompt_builder는 `+prompt:{함수 이름}`, 사용자 단계는 `+turn:{이름/이름}`·`+reply:{이름}`이 이어서 붙는다. 이름만 쓰므로 민감값은 들어가지 않지만, 같은 이름의 함수 본문이 바뀌거나 이름이 같은 다른 구현(예: 여러 `<lambda>`)은 구분하지 못한다. 구분이 필요하면 `__name__`을 명시한다.
+- 남은 위험: reply_stage를 쓰면 화면에 보였던 스트리밍 초안과 확정 응답이 달라질 수 있고(초안은 확정 이벤트로 교체된다), 느린 turn_stage는 그만큼 첫 델타(TTFT)를 늦춘다.
 
 ## 설계 문서
 

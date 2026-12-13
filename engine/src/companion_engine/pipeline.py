@@ -4,7 +4,8 @@ Companion은 잠금·epoch 재확인과 단계 호출 순서만 맡는다. 단�
 함수 하나와 Companion.process_next_turn의 호출 한 줄만 바뀐다. Companion 객체를 넘기지
 않으며, 필요한 의존성은 아래 dataclass의 필드로 드러낸다.
 
-턴 단계: begin_turn → prepare_context → generate_reply → commit_turn → build_metrics
+턴 단계: begin_turn → prepare_context → [turn_stages] → generate_reply → [reply_stages]
+        → commit_turn → build_metrics (대괄호는 호출자가 넣는 사용자 단계, lock 밖에서 실행)
 후처리 단계: claim_postprocess → run_postprocess(분석기 → consolidate → 상태 반영)
 
 운영 로그 이름은 이동 전과 같은 companion_engine.runtime을 쓴다.
@@ -14,16 +15,17 @@ import logging
 import math
 import time
 from concurrent.futures import wait
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from . import affect as affect_model
-from .affect import AffectRuleError
+from .affect import AffectRuleError, DefaultEmotion, DefaultRelationship
 from .memory import MemoryRuleError
 from .memory_errors import StaleMemoryWork
-from .ports import RecallQuery, Reply, ResponderError, TextDelta
+from .ports import ExtensionError, RecallQuery, Reply, ResponderError, TextDelta
 from .proactive import TRANSCRIPT_WINDOW, WEEKDAYS_KO, SettingsError
-from .response import limit_messages
+from .response import limit_messages, split_messages
 from .safety import CRISIS_REPLY, assess
 from .scenes import SceneError
 
@@ -87,11 +89,111 @@ class ContextDeps:
     read_pool: object       # ThreadPoolExecutor
 
 
-def prepare_context(deps, turn, *, details=None):
+@dataclass(frozen=True)
+class ContextFacts:
+    """맥락 조립기가 받는 고정된 사실. 스냅샷·조회·안전 검사는 이미 끝난 값이다."""
+    now: datetime
+    character: dict
+    turn: dict
+    inputs: dict
+    transcript: list
+    memories: list
+    scene: dict | None
+    resumable_scene: dict | None
+    affect: dict
+    recent_affect_changes: list
+    open_promises: list
+    safety: dict
+    instructions: list
+    seconds_since_previous: float | None
+
+
+class DefaultAssembler:
+    """기본 맥락 조립. 모델에 넘기는 dict의 모양을 정한다(순수 함수)."""
+
+    def assemble(self, facts):
+        now = facts.now
+        return {"mode": "reply", "character": facts.character,
+                "time": {"now": now.isoformat(), "date": now.date().isoformat(),
+                         "weekday": WEEKDAYS_KO[now.weekday()],
+                         "local_time": now.strftime("%H:%M"),
+                         "seconds_since_previous_message": facts.seconds_since_previous},
+                "turn": facts.turn,
+                "inputs": facts.inputs, "transcript": facts.transcript,
+                "memories": facts.memories,
+                "affect": facts.affect,
+                "recent_affect_changes": facts.recent_affect_changes,
+                "scene": facts.scene, "resumable_scene": facts.resumable_scene,
+                "open_promises": facts.open_promises, "safety": facts.safety,
+                "instructions": facts.instructions}
+
+
+@dataclass(frozen=True)
+class Algorithms:
+    """교체 가능한 알고리즘 묶음. 기본값이 지금의 동작이다."""
+    emotion: object = field(default_factory=DefaultEmotion)
+    relationship: object = field(default_factory=DefaultRelationship)
+    assembler: object = field(default_factory=DefaultAssembler)
+
+
+DEFAULT_ALGORITHMS = Algorithms()
+
+# 사용자 단계가 바꿀 수 없는 필드. 단계가 끝나면 원래 값으로 덮어쓴다.
+GUARDED_FIELDS = ("safety", "mode", "turn", "session_epoch")
+
+
+def pin_snapshot(context):
+    """안전 관련 값의 깊은 사본. 중첩 dict를 제자리에서 바꿔도 이 사본은 영향을 받지 않는다."""
+    pinned = {name: deepcopy(context[name]) for name in GUARDED_FIELDS if name in context}
+    pinned["instructions"] = [i for i in context.get("instructions", []) if isinstance(i, str)]
+    return pinned
+
+
+def apply_pin(context, pinned):
+    """pin_snapshot 값을 되돌리고, 안전이 요구한 instructions를 다시 합친다."""
+    for name in GUARDED_FIELDS:
+        if name in pinned:
+            context[name] = deepcopy(pinned[name])
+    merged = list(pinned["instructions"])
+    extra = context.get("instructions")
+    if isinstance(extra, list):
+        merged += [i for i in extra if isinstance(i, str) and i not in merged]
+    context["instructions"] = merged
+    return context
+
+
+def _stage_name(stage):
+    return getattr(stage, "__name__", None) or type(stage).__name__
+
+
+stage_name = _stage_name   # 민감값 없는 식별자. config_version과 로그에 쓴다.
+
+
+def run_turn_stages(stages, context, pinned):
+    """사용자 단계를 순서대로 실행하고 안전 값을 다시 고정한다. lock 밖에서 부른다.
+
+    단계는 context의 사본을 받으므로 공유 객체(character 등)를 바꿀 수 없다. 예외나
+    dict가 아닌 반환은 ExtensionError(단계 이름만)다.
+    """
+    current = deepcopy(context)
+    for stage in stages:
+        try:
+            result = stage(current)
+        except Exception:  # noqa: BLE001 - 원문·예외 본문을 남기지 않는다.
+            raise ExtensionError(_stage_name(stage)) from None
+        if not isinstance(result, dict):
+            raise ExtensionError(_stage_name(stage))
+        current = result
+    return apply_pin(current, pinned)
+
+
+def prepare_context(deps, turn, *, details=None, algorithms=None):
     """입력 스냅샷 뒤 기억 회상과 상태 계산을 병렬 실행한다.
 
     details는 단계별 소요 시간을 채우는 출력 인자다. 실패해도 그때까지의 값이 남는다.
+    algorithms는 교체 가능한 감정·관계·조립기다(없으면 기본 구현).
     """
+    algorithms = algorithms or DEFAULT_ALGORITHMS
     details = details if details is not None else {}
     gate = deps.gate
     start = time.perf_counter()
@@ -126,7 +228,8 @@ def prepare_context(deps, turn, *, details=None):
     recall_future = deps.read_pool.submit(recall)
     affect_future = deps.read_pool.submit(
         timed, "affect",
-        lambda: affect_model.compute(appraisals, now_utc, deps.character))
+        lambda: affect_model.compute_state(algorithms.emotion, algorithms.relationship,
+                                           appraisals, now_utc, deps.character))
     safety = timed("safety", lambda: assess(query))
     try:
         recalled = recall_future.result()
@@ -141,18 +244,27 @@ def prepare_context(deps, turn, *, details=None):
         instructions.append("confirm_user_mood_before_asserting")
     gap = ((now - datetime.fromisoformat(earlier[-1]["at"])).total_seconds()
            if earlier else None)
-    return {"mode": "reply", "character": deps.character,
-            "time": {"now": now.isoformat(), "date": now.date().isoformat(),
-                     "weekday": WEEKDAYS_KO[now.weekday()],
-                     "local_time": now.strftime("%H:%M"),
-                     "seconds_since_previous_message": gap},
-            "turn": {"turn_id": turn["turn_id"], "attempt": turn["attempt"]},
-            "inputs": inputs, "transcript": earlier[-TRANSCRIPT_WINDOW:],
-            "memories": recalled.cards,
-            "affect": {k: state[k] for k in ("character_mood", "relationship", "user_mood")},
-            "recent_affect_changes": state["history"][-5:],
-            "scene": recalled.scene, "resumable_scene": recalled.resumable_scene,
-            "open_promises": promises, "safety": safety, "instructions": instructions}
+    facts = ContextFacts(
+        now=now, character=deps.character,
+        turn={"turn_id": turn["turn_id"], "attempt": turn["attempt"]},
+        inputs=inputs, transcript=earlier[-TRANSCRIPT_WINDOW:], memories=recalled.cards,
+        scene=recalled.scene, resumable_scene=recalled.resumable_scene,
+        affect={k: state[k] for k in ("character_mood", "relationship", "user_mood")},
+        recent_affect_changes=state["history"][-5:], open_promises=promises,
+        safety=safety, instructions=instructions, seconds_since_previous=gap)
+    assembler = algorithms.assembler
+    if type(assembler) is DefaultAssembler:
+        return assembler.assemble(facts)
+    # 교체된 조립기: 사본을 주고, 결과가 안전 값을 바꾸거나 지우지 못하게 다시 고정한다.
+    pinned = {"safety": deepcopy(safety), "mode": "reply", "turn": dict(facts.turn),
+              "instructions": list(instructions)}
+    try:
+        assembled = assembler.assemble(deepcopy(facts))
+    except Exception:  # noqa: BLE001 - 원문·예외 본문을 남기지 않는다.
+        raise ExtensionError("context_assembler") from None
+    if not isinstance(assembled, dict):
+        raise ExtensionError("context_assembler")
+    return apply_pin(assembled, pinned)
 
 
 # ---------------------------------------------------------------- 답변 생성
@@ -170,6 +282,9 @@ class Generation:
 
 def failure_of(error, *, context_ready):
     """예외를 ((코드, 재시도 가능), 공급자 코드, 사용량)으로 옮긴다."""
+    if isinstance(error, ExtensionError):
+        log.warning("extension failed: %s", error.name)   # 이름만 남긴다.
+        return ("internal_error", True), None, {}
     if isinstance(error, ResponderError):
         code = (error.code if error.code in ("model_unavailable", "timeout",
                                              "interrupted", "internal_error")
@@ -207,17 +322,90 @@ def generate_reply(responder, context, on_delta):
                         return out
                 else:
                     reply = Reply(event) if isinstance(event, str) else event
-        if (not isinstance(reply, Reply) or not isinstance(reply.text, str)
-                or not reply.text.strip()):
-            raise ResponderError("internal_error", retryable=True)
-        if reply.messages:
-            if any(not isinstance(m, str) or not m.strip() for m in reply.messages):
-                raise ResponderError("invalid_reply_messages", retryable=True)
-            reply.messages = limit_messages(reply.messages)
+        validate_reply(reply)
         out.usage = dict(reply.usage)
         out.reply = reply
     except Exception as error:  # noqa: BLE001 - 코드로 옮겨 턴 실패로 확정한다.
         out.failure, out.provider_failure, out.usage = failure_of(error, context_ready=True)
+    return out
+
+
+def validate_reply(reply):
+    """확정 가능한 Reply인지 검사하고 메시지 수를 제한한다. 아니면 ResponderError."""
+    if (not isinstance(reply, Reply) or not isinstance(reply.text, str)
+            or not reply.text.strip()):
+        raise ResponderError("internal_error", retryable=True)
+    if reply.messages:
+        if (not isinstance(reply.messages, (list, tuple))
+                or any(not isinstance(m, str) or not m.strip() for m in reply.messages)):
+            raise ResponderError("invalid_reply_messages", retryable=True)
+        reply.messages = limit_messages(reply.messages)
+    if not isinstance(reply.usage, dict):
+        raise ResponderError("internal_error", retryable=True)
+    return reply
+
+
+def _reconcile(before_text, before_messages, after, name):
+    """text와 messages가 항상 같은 내용을 가리키게 한다(text == "\\n\\n".join(messages)).
+
+    before_*는 단계를 부르기 전에 떠 둔 값이다(단계가 사본을 제자리에서 바꿔 돌려줘도 비교된다).
+    - messages가 빈 리스트면 '지정 안 함'이다: 본문이 우선이며 text에서 나눈다.
+    - text만 바뀌었으면 text에서 다시 나눈다(태그는 본문에서 사라진다).
+    - messages만 바뀌었거나 둘 다 그대로면 messages가 기준이다.
+    - 둘 다 바뀌었는데 어긋나면, 또는 나눈 결과가 비면(태그만 있는 본문) ExtensionError다.
+    """
+    if not after.messages:
+        parts = split_messages(after.text)
+    else:
+        parts = None
+        text_changed = after.text != before_text
+        messages_changed = tuple(after.messages) != before_messages
+        if text_changed and not messages_changed:
+            parts = split_messages(after.text)
+        elif text_changed and messages_changed and after.text != "\n\n".join(after.messages):
+            raise ExtensionError(name)
+        if parts is None:
+            parts = list(after.messages)
+    if not parts:
+        raise ExtensionError(name)
+    after.messages, after.text = parts, "\n\n".join(parts)
+    return after
+
+
+def apply_reply_stages(out, stages, context):
+    """검증된 답변에 사용자 단계를 순서대로 적용한다. lock 밖에서 부른다.
+
+    단계는 (Reply, context) -> Reply이며 답변 사본을 받는다. 결과는 매번 validate_reply로
+    다시 검증하고 text·messages를 일치시킨다. 실패하면 out을 internal_error(재시도 가능)로
+    바꾸고 답변은 버린다. 사용량과 첫 델타 시각은 유지한다. 단계는 신뢰하는 동기 확장이며
+    BaseException(SystemExit 등)은 잡지 않는다.
+    """
+    reply = out.reply
+    try:
+        for stage in stages:
+            name = _stage_name(stage)
+            before_text, before_messages = reply.text, tuple(reply.messages or ())
+            copy = Reply(reply.text, dict(reply.usage), list(before_messages))
+            try:
+                result = stage(copy, context)
+            except Exception:  # noqa: BLE001 - 원문·예외 본문을 남기지 않는다.
+                raise ExtensionError(name) from None
+            try:
+                if not isinstance(result, Reply) or not isinstance(
+                        result.messages, (list, tuple)):   # None 등 잘못된 타입
+                    raise ExtensionError(name)
+                validate_reply(result)
+                reply = _reconcile(before_text, before_messages, result, name)
+            except ExtensionError:
+                raise
+            except Exception:  # noqa: BLE001 - 모양이 틀린 결과도 단계 실패다.
+                raise ExtensionError(name) from None
+    except ExtensionError as error:
+        out.failure, out.provider_failure, _ = failure_of(error, context_ready=True)
+        out.reply = None
+        return out
+    out.usage = dict(reply.usage) or out.usage
+    out.reply = reply
     return out
 
 
@@ -410,13 +598,14 @@ def claim_postprocess(deps, state):
                               queued_ms, context)
 
 
-def run_postprocess(job, deps, state):
+def run_postprocess(job, deps, state, algorithms=None):
     """분석기 → 기억 정리 → 상태 반영을 실행하고 작업 상태를 확정한다."""
     started = time.perf_counter()
     key = job.key
     try:
         analysis = apply_analysis(deps, job.context, job.reply_text,
-                                  revision=job.revision, through_seq=job.seq)
+                                  revision=job.revision, through_seq=job.seq,
+                                  algorithms=algorithms)
         status = "failed" if analysis.get("rejected") else "completed"
     except StaleMemoryWork:
         # 진행 중 기억 변경과 겹쳤다. 아무것도 반영하지 않았으므로 같은 작업을 다시 대기시킨다.
@@ -450,8 +639,22 @@ def run_postprocess(job, deps, state):
         return {"status": status, "analysis": analysis}
 
 
-def apply_analysis(deps, context, reply_text, *, revision, through_seq):
+def _affect_changes(before, after):
+    """관측용: 관계·감정이 눈에 띄게 바뀐 항목 이름. 모양이 틀리면 KeyError/TypeError."""
+    changes = []
+    if after["relationship"] != before["relationship"]:
+        changes.append("relationship")
+    if after["character_mood"].keys() != before["character_mood"].keys() or any(
+            abs(after["character_mood"][k]["intensity"]
+                - before["character_mood"][k]["intensity"]) > 0.05
+            for k in after["character_mood"] if k in before["character_mood"]):
+        changes.append("emotion")
+    return changes
+
+
+def apply_analysis(deps, context, reply_text, *, revision, through_seq, algorithms=None):
     """분석기 결과를 규칙 검사 후 반영한다. 어긴 항목은 버리고 코드만 남긴다."""
+    algorithms = algorithms or DEFAULT_ALGORITHMS
     gate, memory = deps.gate, deps.memory
     started = time.perf_counter()
     analysis_errors = []
@@ -489,8 +692,15 @@ def apply_analysis(deps, context, reply_text, *, revision, through_seq):
             events = deps.engine.events()
             applied, rejected = 0, analysis_errors
             known = {(a["kind"], a["source_seq"]) for a in deps.affect.list()}
-            before = affect_model.compute(deps.affect.list(), utc_iso(deps.now()),
-                                          deps.character)
+            # 감정 계산은 관측(텔레메트리)에만 쓰인다. 교체한 모델이 실패해도 기억·일정 등
+            # 반영(이 atomic 구간)은 롤백하지 않고 관측만 건너뛴다.
+            try:
+                before = affect_model.compute_state(
+                    algorithms.emotion, algorithms.relationship, deps.affect.list(),
+                    utc_iso(deps.now()), deps.character)
+            except ExtensionError as error:
+                log.warning("affect observation skipped: %s", error.name)
+                before = None
             operations = (
                 [("memory", m) for m in analysis.get("memories", [])]
                 + [("correction", c) for c in analysis.get("corrections", [])]
@@ -538,14 +748,19 @@ def apply_analysis(deps, context, reply_text, *, revision, through_seq):
                     rejected.append(error.code)
                 except (KeyError, TypeError):
                     rejected.append("malformed")
-            after = affect_model.compute(deps.affect.list(), utc_iso(deps.now()),
-                                         deps.character)
-            if after["relationship"] != before["relationship"]:
+            changes = ()
+            if before is not None:
+                try:
+                    after = affect_model.compute_state(
+                        algorithms.emotion, algorithms.relationship, deps.affect.list(),
+                        utc_iso(deps.now()), deps.character)
+                    changes = _affect_changes(before, after)
+                except (ExtensionError, KeyError, TypeError, AttributeError) as error:
+                    log.warning("affect observation skipped: %s",
+                                getattr(error, "name", type(error).__name__))
+            if "relationship" in changes:
                 deps.telemetry.record("relationship.changed", day=day)
-            if after["character_mood"].keys() != before["character_mood"].keys() or any(
-                    abs(after["character_mood"][k]["intensity"]
-                        - before["character_mood"][k]["intensity"]) > 0.05
-                    for k in after["character_mood"] if k in before["character_mood"]):
+            if "emotion" in changes:
                 deps.telemetry.record("emotion.changed", day=day)
             turn = context["turn"]
             deps.storage.jobs_finish((turn["turn_id"], turn["attempt"]),

@@ -25,21 +25,21 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from . import affect as affect_model
-from . import pipeline
+from . import defaults, pipeline
 from .character import default_character
 from .conversation import ConversationEngine, _rejected, _response
 from .coordination import SessionGate
 from .memory import MemoryRuleError
 from .pipeline import (MAX_ANALYSIS_RETRIES, ContextDeps, PostprocessDeps,  # noqa: F401
                        PostprocessState)
-from .ports import Analyzer, Reply, Responder, ResponderError, UsageMeter  # noqa: F401
+from .ports import (Analyzer, ExtensionError, Reply, Responder,  # noqa: F401
+                    ResponderError, UsageMeter)
 from .proactive import (DEFAULT_SETTINGS, TRANSCRIPT_WINDOW, WEEKDAYS_KO,  # noqa: F401
                         PlannedProactive, ProactiveNow, SettingsError,
                         build_proactive_context, decide, still_valid,
                         validate_settings)
-from .response import split_messages
+from .response import default_prompt, split_messages
 from .service import EventStream
-from .storage import SqliteStorage
 from .telemetry import RATING_LABELS
 
 APP_VERSION = "0.1.0-dev"
@@ -75,15 +75,24 @@ def _local_now():
 class Companion:
     def __init__(self, db_path, *, responder: Responder | None = None, analyzer: Analyzer | None = None, character=None,
                  clock=_local_now, app_version=APP_VERSION, memory_factory=None, usage_meter: UsageMeter | None = None,
-                 storage_factory=None):
+                 storage_factory=None, emotion_model=None, relationship_model=None,
+                 proactive_policy=None, context_assembler=None, turn_stages=(), reply_stages=()):
         """memory_factory(clock) -> MemoryBackend, storage_factory(db_path) -> CompanionStorage.
 
         둘 다 주지 않으면 SQLite 파일 하나에 기본 기억(NativeMemory)을 둔다.
+        emotion_model·relationship_model·proactive_policy·context_assembler는 알고리즘 교체 자리
+        (기본 구현은 defaults.py)이고, turn_stages(context -> dict)와 reply_stages(Reply, context
+        -> Reply)는 순서가 있는 사용자 단계다. 모두 기본값이면 지금과 같게 동작한다.
         """
         self.usage_meter = usage_meter
         self.memory_factory = memory_factory
         self.db_path = db_path
-        self._storage_factory = storage_factory or SqliteStorage.open
+        self._storage_factory = storage_factory or defaults.open_storage
+        self._algorithms = defaults.build_algorithms(
+            emotion=emotion_model, relationship=relationship_model, assembler=context_assembler)
+        self._proactive_policy = defaults.build_policy(proactive_policy)
+        self._turn_stages = tuple(turn_stages)
+        self._reply_stages = tuple(reply_stages)
         self.responder = responder or UnconfiguredResponder()
         self.analyzer = analyzer
         self.character = character or default_character()
@@ -151,8 +160,21 @@ class Companion:
     @property
     def config_version(self):
         responder = getattr(self.responder, "name", type(self.responder).__name__)
-        return (f"{responder}+{affect_model.PARAMS['version']}"
+        base = (f"{responder}+{affect_model.PARAMS['version']}"
                 f"+{self.character['version']}")
+        replaced = defaults.replaced_names(
+            self._algorithms.emotion, self._algorithms.relationship,
+            self._proactive_policy, self._algorithms.assembler)
+        tags = [f"+{name}" for name in replaced]
+        # 기본값이면 붙이지 않는다. 이름만 쓰므로 같은 이름의 함수 본문이 바뀐 것은 구분하지 못한다.
+        builder = getattr(self.responder, "prompt_builder", None)
+        if builder is not None and builder is not default_prompt:
+            tags.append(f"+prompt:{pipeline.stage_name(builder)}")
+        if self._turn_stages:
+            tags.append("+turn:" + "/".join(pipeline.stage_name(s) for s in self._turn_stages))
+        if self._reply_stages:
+            tags.append("+reply:" + "/".join(pipeline.stage_name(s) for s in self._reply_stages))
+        return base + "".join(tags)
 
     def close(self):
         self._read_pool.shutdown(wait=True, cancel_futures=True)
@@ -264,10 +286,21 @@ class Companion:
         postprocess = pipeline.needs_postprocess(self.analyzer, memory)
         details = {}
         context = None
+        post_context = None
+        crisis = False
         outcome = pipeline.Generation()
         try:
-            context = pipeline.prepare_context(context_deps, turn, details=details)
-            context["session_epoch"] = epoch
+            prepared = pipeline.prepare_context(context_deps, turn, details=details,
+                                                algorithms=self._algorithms)
+            prepared["session_epoch"] = epoch
+            # 후처리에 넘길 값과 안전 값은 사용자 단계 전에 고정한다.
+            post_context = {"scene": prepared.get("scene"), "session_epoch": epoch,
+                            "turn": dict(prepared["turn"])}
+            pinned = pipeline.pin_snapshot(prepared)
+            crisis = bool(pinned["safety"]["crisis"])
+            if self._turn_stages:
+                prepared = pipeline.run_turn_stages(self._turn_stages, prepared, pinned)
+            context = prepared
             t1 = time.perf_counter()
         except Exception as error:  # noqa: BLE001 - 준비 실패는 재시도 가능한 턴 실패다.
             outcome.failure, outcome.provider_failure, outcome.usage = pipeline.failure_of(
@@ -295,6 +328,9 @@ class Companion:
             outcome = pipeline.generate_reply(self.responder, context, on_delta)
             if outcome.discarded and not stale_memory:
                 return {"turn_id": turn["turn_id"], "outcome": "discarded"}
+            if self._reply_stages and outcome.reply is not None and not crisis:
+                # 위기 템플릿은 고치지 않는다. 확정 직전 lock 구간이 epoch·revision을 다시 본다.
+                pipeline.apply_reply_stages(outcome, self._reply_stages, context)
         t2 = time.perf_counter()
         if t1 is None:
             t1 = t2
@@ -309,9 +345,7 @@ class Companion:
             applied = pipeline.commit_turn(storage, engine, turn, outcome,
                                            postprocess=postprocess)
             if applied and postprocess and not outcome.failure:
-                self._pp.contexts[(turn["turn_id"], turn["attempt"])] = {
-                    "scene": context["scene"], "session_epoch": epoch,
-                    "turn": context["turn"]}
+                self._pp.contexts[(turn["turn_id"], turn["attempt"])] = post_context
             if not applied:
                 return {"turn_id": turn["turn_id"], "outcome": "discarded"}
             t3 = time.perf_counter()
@@ -349,13 +383,14 @@ class Companion:
                 job = pipeline.claim_postprocess(deps, self._pp)
             if job is None:
                 return None
-            return pipeline.run_postprocess(job, deps, self._pp)
+            return pipeline.run_postprocess(job, deps, self._pp, algorithms=self._algorithms)
 
     def build_context(self, turn, *, details=None):
         """입력 스냅샷 뒤 기억·장면 조회와 상태 계산을 병렬 실행한다."""
         with self.gate.lock:
             deps = self._context_deps()
-        return pipeline.prepare_context(deps, turn, details=details)
+        return pipeline.prepare_context(deps, turn, details=details,
+                                        algorithms=self._algorithms)
 
     # 먼저 말 걸기
 
@@ -368,8 +403,8 @@ class Companion:
                                 current_trigger=None)
         settings = self._settings("proactive")
         item = planned.item
-        current_trigger, _ = decide(self._now(), settings,
-                                    events=self.engine.events(), schedule=candidates)
+        current_trigger, _ = decide(self._now(), settings, events=self.engine.events(),
+                                    schedule=candidates, policy=self._proactive_policy)
         return ProactiveNow(
             epoch=epoch, settings=settings, config=self.config_version,
             revision=gate.revision,
@@ -401,8 +436,8 @@ class Companion:
                              if event["type"] == "proactive.sent"}
             candidates = [item for item in candidates
                           if f"{item['kind']}:{item['id']}" not in used_triggers]
-            trigger, reason = decide(self._now(), settings,
-                                     events=self.engine.events(), schedule=candidates)
+            trigger, reason = decide(self._now(), settings, events=self.engine.events(),
+                                     schedule=candidates, policy=self._proactive_policy)
             if trigger is None:
                 return {"sent": False, "reason": reason}
             item = next((item for item in candidates
@@ -411,11 +446,16 @@ class Companion:
                 epoch=gate.epoch, settings=settings, config=self.config_version,
                 revision=snapshot[1] if snapshot else gate.revision,
                 item=item, trigger=trigger)
+            try:
+                affect_state = affect_model.compute_state(
+                    self._algorithms.emotion, self._algorithms.relationship,
+                    self.affect.list(), self._utc(), self.character)
+            except ExtensionError:
+                return {"sent": False, "reason": "generation_failed"}
             context = build_proactive_context(
                 now=self._now(), session_epoch=gate.epoch, character=self.character,
                 trigger=trigger, item=item, transcript=self.engine.transcript(),
-                affect_state=affect_model.compute(self.affect.list(), self._utc(),
-                                                  self.character))
+                affect_state=affect_state)
         try:
             reply = self.responder.generate(context)
             text = reply if isinstance(reply, str) else reply.text
@@ -555,7 +595,12 @@ class Companion:
                          redacted_seqs=redacted)
 
     def _c_state_get(self, _):
-        state = affect_model.compute(self.affect.list(), self._utc(), self.character)
+        try:
+            state = affect_model.compute_state(
+                self._algorithms.emotion, self._algorithms.relationship,
+                self.affect.list(), self._utc(), self.character)
+        except ExtensionError:
+            return _rejected("internal_error")
         return _response("state", affect=state, scenes=self.scenes.list(),
                          schedule=self.schedule.list(),
                          character={"id": self.character["id"],

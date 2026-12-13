@@ -76,6 +76,46 @@ class UsageMeter(Protocol):
     def summary(self) -> dict: ...
 
 
+class ExtensionError(Exception):
+    """교체된 알고리즘이나 사용자 단계가 실패했다. 이름만 남기고 원문·예외 본문은 남기지 않는다."""
+
+    def __init__(self, name):
+        super().__init__(name)
+        self.name = name
+
+
+# 교체 가능한 알고리즘. 아래 compute/select/assemble은 read_pool·후처리 스레드에서 동시에
+# 불리므로 입력을 바꾸지 않고 전역 상태를 쓰지 않는 순수 함수여야 한다.
+
+class EmotionModel(Protocol):
+    def compute(self, appraisals: list, now: str, character: dict) -> dict:
+        """character_mood·user_mood·history 키를 가진 dict."""
+
+
+class RelationshipModel(Protocol):
+    def compute(self, appraisals: list, now: str, character: dict) -> dict:
+        """relationship({trust, closeness}) 키만 가진 dict."""
+
+
+class ProactivePolicy(Protocol):
+    def select(self, now, settings: dict, events: list, schedule: list) -> tuple:
+        """(trigger | None, reason). trigger는 {id, kind, schedule_id} 모양이다."""
+
+
+class ContextAssembler(Protocol):
+    def assemble(self, facts) -> dict:
+        """pipeline.ContextFacts로 모델에 넘길 맥락 dict를 만든다."""
+
+
+class PromptBuilder(Protocol):
+    def __call__(self, context: dict) -> tuple[list[dict], str]:
+        """(chat, instruction). chat은 [{role, text}] 목록이다."""
+
+
+TurnStage = Callable[[dict], dict]
+ReplyStage = Callable[["Reply", dict], "Reply"]
+
+
 @dataclass(frozen=True)
 class RecallQuery:
     """회상 요청. events는 대화 로그 스냅샷(seq 순서)이다. 백엔드는 세션·revision을 모른다."""

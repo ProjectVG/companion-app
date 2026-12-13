@@ -19,6 +19,7 @@ import math
 from copy import deepcopy
 from datetime import datetime
 
+from .ports import ExtensionError
 from .store import dumps
 
 PARAMS = {
@@ -140,6 +141,59 @@ def compute(appraisals, now, character, params=PARAMS):
         "user_mood": observed,
         "history": history,
     }
+
+
+class DefaultEmotion:
+    """기본 감정 모델. compute를 감싸 감정 쪽 결과만 돌려준다(순수 함수)."""
+
+    def compute(self, appraisals, now, character):
+        full = compute(appraisals, now, character)
+        return {k: full[k] for k in ("character_mood", "user_mood", "history")}
+
+
+class DefaultRelationship:
+    """기본 관계 모델. compute를 감싸 관계 쪽 결과만 돌려준다(순수 함수)."""
+
+    def compute(self, appraisals, now, character):
+        return {"relationship": compute(appraisals, now, character)["relationship"]}
+
+
+def combine(emotion, relationship, params_version=PARAMS["version"]):
+    """감정·관계 결과를 compute와 같은 모양의 dict로 합친다."""
+    return {
+        "params_version": params_version,
+        "character_mood": emotion["character_mood"],
+        "relationship": relationship["relationship"],
+        "user_mood": emotion["user_mood"],
+        "history": emotion["history"],
+    }
+
+
+def compute_state(emotion, relationship, appraisals, now, character):
+    """감정·관계 모델로 현재 상태를 계산한다. 결과 모양은 compute와 같다.
+
+    둘 다 기본 구현이면 compute를 한 번만 부른다(같은 계산을 두 번 하지 않는다).
+    교체된 구현에는 입력 사본을 주고, 실패하거나 모양이 틀리면 ExtensionError를 낸다.
+    """
+    if type(emotion) is DefaultEmotion and type(relationship) is DefaultRelationship:
+        return compute(appraisals, now, character)
+    results = []
+    for name, model in (("emotion", emotion), ("relationship", relationship)):
+        try:
+            if type(model) in (DefaultEmotion, DefaultRelationship):
+                results.append(model.compute(appraisals, now, character))
+            else:
+                results.append(model.compute(deepcopy(appraisals), now, deepcopy(character)))
+        except Exception:  # noqa: BLE001 - 원문을 남기지 않고 이름만 알린다.
+            raise ExtensionError(name) from None
+    try:
+        state = combine(*results)
+        if not (isinstance(state["character_mood"], dict) and isinstance(state["history"], list)
+                and isinstance(state["relationship"], dict)):
+            raise TypeError
+        return state
+    except (KeyError, TypeError):
+        raise ExtensionError("emotion/relationship") from None
 
 
 class AffectStore:

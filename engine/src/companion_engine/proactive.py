@@ -9,6 +9,7 @@ import json
 from copy import deepcopy
 from datetime import datetime, time, timedelta
 
+from .conversation import TRIGGER_KINDS
 from .store import dumps
 
 DEFAULT_SETTINGS = {
@@ -71,15 +72,15 @@ def in_quiet_hours(local_now, settings):
     return now >= start or now < end  # 자정을 넘는 구간
 
 
-def decide(local_now, settings, *, events, schedule):
-    """보낼 계기를 고른다. (trigger, reason) — trigger가 None이면 reason이 이유다.
+def guard(local_now, settings, events):
+    """고정 안전 경계. 보내면 안 되는 이유 코드를 돌려주고, 통과하면 None.
 
-    local_now는 시간대가 있는 datetime이다. events는 대화 로그 전체다.
+    꺼짐·방해 금지 시간·하루 한도·최소 간격·답장 대기(INIT-06)는 교체할 수 없다.
     """
     if not settings["enabled"]:
-        return None, "disabled"
+        return "disabled"
     if in_quiet_hours(local_now, settings):
-        return None, "quiet_hours"
+        return "quiet_hours"
     sent = [e for e in events if e["type"] == "proactive.sent"]
     today = local_now.date()
     sent_today = [
@@ -87,38 +88,100 @@ def decide(local_now, settings, *, events, schedule):
         if datetime.fromisoformat(e["at"]).astimezone(local_now.tzinfo).date() == today
     ]
     if len(sent_today) >= settings["max_per_day"]:
-        return None, "daily_limit"
+        return "daily_limit"
     if sent:
         last_sent = datetime.fromisoformat(sent[-1]["at"])
         if local_now - last_sent < timedelta(minutes=settings["min_interval_minutes"]):
-            return None, "min_interval"
+            return "min_interval"
     for event in reversed(events):
         if event["type"] == "input.accepted":
             break
         if event["type"] == "proactive.sent":
-            return None, "awaiting_reply"  # INIT-06
-    due = sorted(
-        (item for item in schedule
-         if item["status"] == "pending"
-         and datetime.fromisoformat(item["due_at"]) <= local_now),
-        key=lambda item: (item["kind"] != "promise", item["due_at"], item["id"]),
-    )
-    if due:
-        item = due[0]
-        return {"id": f"{item['kind']}:{item['id']}", "kind": item["kind"],
-                "schedule_id": item["id"]}, "due"
-    if settings["check_in"]:
-        text_events = [e for e in events
-                       if e["type"] in ("input.accepted", "reply.completed",
-                                        "proactive.sent")]
-        if text_events:
-            last = text_events[-1]
-            gap = local_now - datetime.fromisoformat(last["at"])
-            if gap >= timedelta(hours=settings["long_gap_hours"]):
-                # 같은 침묵 구간에서는 한 번만(마지막 발화 seq로 회차를 구분).
-                return {"id": f"long_gap:{last['seq']}", "kind": "long_gap",
-                        "schedule_id": None}, "long_gap"
-    return None, "no_trigger"
+            return "awaiting_reply"  # INIT-06
+    return None
+
+
+class DefaultPolicy:
+    """기본 계기 선택: 기한이 된 일정 → 오랜 공백 안부. 순수 함수다."""
+
+    def select(self, local_now, settings, events, schedule):
+        due = sorted(
+            (item for item in schedule
+             if item["status"] == "pending"
+             and datetime.fromisoformat(item["due_at"]) <= local_now),
+            key=lambda item: (item["kind"] != "promise", item["due_at"], item["id"]),
+        )
+        if due:
+            item = due[0]
+            return {"id": f"{item['kind']}:{item['id']}", "kind": item["kind"],
+                    "schedule_id": item["id"]}, "due"
+        if settings["check_in"]:
+            text_events = [e for e in events
+                           if e["type"] in ("input.accepted", "reply.completed",
+                                            "proactive.sent")]
+            if text_events:
+                last = text_events[-1]
+                gap = local_now - datetime.fromisoformat(last["at"])
+                if gap >= timedelta(hours=settings["long_gap_hours"]):
+                    # 같은 침묵 구간에서는 한 번만(마지막 발화 seq로 회차를 구분).
+                    return {"id": f"long_gap:{last['seq']}", "kind": "long_gap",
+                            "schedule_id": None}, "long_gap"
+        return None, "no_trigger"
+
+
+def _valid_trigger(trigger, schedule, local_now):
+    """생성 전에 trigger를 거른다. 모양·kind·id뿐 아니라 일정 항목과의 일치도 본다.
+
+    일정 항목을 가리키면 항목이 있고(kind 일치), 대기(pending) 상태이며 이미 기한이 지났고,
+    id가 f"{kind}:{schedule_id}"여야 한다. 아니면 생성 비용을 쓰기 전에 거부한다.
+    """
+    if not (isinstance(trigger, dict) and set(trigger) == {"id", "kind", "schedule_id"}):
+        return False
+    trigger_id, kind = trigger["id"], trigger["kind"]
+    if not (isinstance(trigger_id, str) and trigger_id.strip() and len(trigger_id) <= 128
+            and isinstance(kind, str) and kind in TRIGGER_KINDS):
+        return False
+    schedule_id = trigger["schedule_id"]
+    if schedule_id is None:
+        return True
+    if not isinstance(schedule_id, str):
+        return False
+    item = next((i for i in schedule if i["id"] == schedule_id), None)
+    return (item is not None and item["kind"] == kind and item["status"] == "pending"
+            and trigger_id == f"{kind}:{schedule_id}"
+            and datetime.fromisoformat(item["due_at"]) <= local_now)
+
+
+def decide(local_now, settings, *, events, schedule, policy=None):
+    """보낼 계기를 고른다. (trigger, reason) — trigger가 None이면 reason이 이유다.
+
+    local_now는 시간대가 있는 datetime이다. events는 대화 로그 전체다. 먼저 고정 guard를
+    통과해야 하며, 그 뒤에만 policy.select(기본 DefaultPolicy)가 계기를 고른다. 교체된 정책이
+    예외를 내거나 모양이 틀린 결과를 주면 (None, "policy_error")다.
+    """
+    blocked = guard(local_now, settings, events)
+    if blocked is not None:
+        return None, blocked
+    if policy is None or type(policy) is DefaultPolicy:
+        return (policy or DEFAULT_POLICY).select(local_now, settings, events, schedule)
+    try:
+        # 교체된 정책이 호출자의 로그·일정·설정을 바꾸지 못하게 사본을 준다.
+        result = policy.select(local_now, deepcopy(settings), deepcopy(events),
+                               deepcopy(schedule))
+        trigger, reason = result
+        if not isinstance(reason, str) or not reason:
+            return None, "policy_error"
+        if trigger is None:
+            return None, reason
+        if not _valid_trigger(trigger, schedule, local_now):
+            return None, "policy_error"
+        return {"id": trigger["id"], "kind": trigger["kind"],
+                "schedule_id": trigger["schedule_id"]}, reason
+    except Exception:  # noqa: BLE001 - 정책 원문을 남기지 않는다.
+        return None, "policy_error"
+
+
+DEFAULT_POLICY = DefaultPolicy()
 
 
 class Schedule:
