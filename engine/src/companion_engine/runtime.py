@@ -417,13 +417,14 @@ class Companion:
         gate = self.gate
         # 기억 후보는 전역 lock 밖에서 읽는다(memory_lock → lock 순서). 잠금이 바쁘면
         # 이번 tick은 기억 후보 없이 진행하고 다음 tick에 다시 본다.
-        memory_candidates, snapshot = [], None
+        memory_candidates, snapshot, invalidated = [], None, {}
         if gate.memory_lock.acquire(timeout=1.0):
             try:
                 with gate.lock:
                     snapshot = gate.snapshot()
                     memory = self.memory
                 memory_candidates = memory.schedule_candidates(self._now())
+                invalidated = memory.invalidated_sources()
             finally:
                 gate.memory_lock.release()
         with gate.lock:
@@ -440,6 +441,9 @@ class Companion:
                                      schedule=candidates, policy=self._proactive_policy)
             if trigger is None:
                 return {"sent": False, "reason": reason}
+            if snapshot is None:
+                # 정정·삭제한 원문을 거를 수 없으면 생성하지 않고 다음 tick에 다시 본다.
+                return {"sent": False, "reason": "memory_busy"}
             item = next((item for item in candidates
                          if item["id"] == trigger["schedule_id"]), None)
             planned = PlannedProactive(
@@ -454,7 +458,10 @@ class Companion:
                 return {"sent": False, "reason": "generation_failed"}
             context = build_proactive_context(
                 now=self._now(), session_epoch=gate.epoch, character=self.character,
-                trigger=trigger, item=item, transcript=self.engine.transcript(),
+                trigger=trigger, item=item,
+                transcript=pipeline.mask_transcript(
+                    self.engine.transcript(),
+                    pipeline.invalidated_events(invalidated, self.engine.events())),
                 affect_state=affect_state)
         try:
             reply = self.responder.generate(context)
@@ -569,10 +576,14 @@ class Companion:
             return _rejected("invalid_request")
         try:
             with self._storage.atomic():
+                before = {m["id"] for m in self.memory.list()}
                 sources = self.memory.delete(request["memory_id"])
                 redacted = []
                 if request["redact_sources"]:
-                    for seq in sources:
+                    removed = before - {m["id"] for m in self.memory.list()}
+                    derived = pipeline.derived_seqs(
+                        self.engine.events(), sources, self.schedule.list(), removed)
+                    for seq in sorted(set(sources) | derived):
                         if self.engine.redact(seq):
                             redacted.append(seq)
         except BaseException:

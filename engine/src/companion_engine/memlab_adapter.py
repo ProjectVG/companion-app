@@ -327,6 +327,20 @@ class MemlabMemory:
         # 비가역 삭제의 원문·주장은 반환하지 않는다.
         return []
 
+    def invalidated_sources(self):
+        """정정된 기억의 근거 seq와, memlab이 원문을 지운(삭제) 메시지의 seq. 원문은 읽지 않는다.
+
+        삭제 로그(ops)에는 기억 ID만 남고 근거 메시지는 남지 않으므로, 삭제 때 memlab이
+        남기는 메시지의 redacted 표시를 쓴다.
+        """
+        result = {seq: "corrected" for memory in self.list() if memory["superseded"]
+                  for seq in memory["source_seqs"]}
+        rows = self.store.conn.execute(
+            "SELECT id FROM messages WHERE user_id=? AND redacted>0", (self.user_id,))
+        result.update({int(row[0].removeprefix("event-")): "deleted"
+                       for row in rows if row[0].startswith("event-")})
+        return result
+
     def add(self, **options):
         raise MemoryRuleError("use_memlab_extraction")
 

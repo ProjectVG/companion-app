@@ -36,6 +36,19 @@ def reply_messages(text):
     return parts
 
 
+CORRECTION_RULE = "사용자가 정정한 사실은 이전 대화의 내용보다 우선한다."
+CORRECTION_LABEL = "[사용자가 정정한 최신 사실] "
+
+
+def _memory_line(card):
+    """백엔드가 만든 날짜·근거 라벨 줄(rendered)을 쓰고, 사용자가 고친 값은 표시한다."""
+    line = card.get("rendered") or card["text"]
+    if card.get("evidence") != "user_edit":
+        return line
+    bullet = "- " if line.startswith("- ") else ""
+    return bullet + CORRECTION_LABEL + line.removeprefix(bullet)
+
+
 def default_prompt(context):
     """맥락을 모델 요청 (chat, instruction)으로 바꾼다. 교체 가능한 순수 함수다."""
     from datetime import datetime
@@ -52,11 +65,12 @@ def default_prompt(context):
     persona = context["character"].get("persona")
     if persona is None:
         raise ResponderError("persona_missing", retryable=False)
-    memory_text = "\n".join(card["text"] for card in context.get("memories", []))
+    memory_text = "\n".join(map(_memory_line, context.get("memories", [])))
     messages = build_messages(
         persona, memory_text, datetime.fromisoformat(context["time"]["now"]),
         history, current, anchor=True)
     instructions = [message["content"] for message in messages if message["role"] == "system"]
+    instructions.append(CORRECTION_RULE)
     instructions.append(
         "다음 상태는 함께 겪은 사건에서 계산한 현재 감정과 관계다. "
         "캐릭터 소개의 초기 관계보다 현재의 거리감과 의향에 우선해서 반영한다. "

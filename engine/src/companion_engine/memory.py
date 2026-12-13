@@ -14,6 +14,7 @@ KINDS = frozenset({"stated", "agreed", "observed", "roleplay", "guess"})
 SCOPES = frozenset({"user", "relationship", "character", "scene"})
 # 사용자에 관한 사실로 쓸 수 있는 근거 종류(MEM-04).
 FACT_KINDS = frozenset({"stated", "agreed", "observed"})
+DELETED_SOURCES_KEY = "deleted_memory_sources"
 
 
 class MemoryRuleError(ValueError):
@@ -119,6 +120,11 @@ class MemoryStore:
                 raise MemoryRuleError("unknown_memory")
             chain = self._chain(record)
             sources = sorted({s for r in chain for s in r["source_seqs"]})
+            # 지운 뒤에는 근거를 알 수 없으므로 seq만 남긴다(원문 없음). 기존 meta 표를 쓴다.
+            conn.execute(
+                "INSERT OR REPLACE INTO meta VALUES (?, ?)",
+                (DELETED_SOURCES_KEY, dumps(sorted(self._deleted_sources() | set(sources)))),
+            )
             now = self._clock()
             for r in chain:
                 conn.execute("DELETE FROM memories WHERE id=?", (r["id"],))
@@ -127,6 +133,17 @@ class MemoryStore:
                     (r["id"], now),
                 )
         return sources
+
+    def invalidated_sources(self):
+        """정정 이전 판과 삭제한 기억의 근거 seq. 삭제가 정정보다 우선한다."""
+        result = {seq: "corrected" for record in self.list()
+                  if record["status"] == "superseded" for seq in record["source_seqs"]}
+        result.update({seq: "deleted" for seq in self._deleted_sources()})
+        return result
+
+    def _deleted_sources(self):
+        rows = self.db.execute("SELECT value FROM meta WHERE key=?", (DELETED_SOURCES_KEY,))
+        return set(json.loads(rows[0][0])) if rows else set()
 
     # 열람과 검색
 

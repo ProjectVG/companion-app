@@ -74,6 +74,93 @@ def begin_turn(gate, engine, storage, now):
         return TurnStart(turn, epoch, t0, queue_ms, storage.jobs_any_running(), revision)
 
 
+# ---------------------------------------------------------------- 무효화된 원문
+
+# 정정·삭제한 기억의 원문은 로그에는 남고, 모델에 보내는 사본에서만 뺀다.
+CORRECTED_NOTE = "(이 발화의 일부 내용은 사용자가 나중에 정정했다)"
+DELETED_NOTE = "(사용자가 삭제한 내용)"
+
+
+def answered_inputs(events):
+    """{reply.completed의 seq: 그 답변이 받은 입력 seq 집합}.
+
+    실패한 턴에서 넘어온 입력(carried_over)도 다음 답변이 받은 것으로 본다(turn_inputs와 같은 규칙).
+    """
+    seq_of = {e["message_id"]: e["seq"] for e in events if e["type"] == "input.accepted"}
+    reply_to, carried, result = {}, {}, {}
+    for event in events:
+        kind = event["type"]
+        if kind == "turn.started":
+            reply_to[event["turn_id"]] = event["reply_to"]
+        elif kind == "turn.failed":
+            carried[event["turn_id"]] = reply_to.get(event["turn_id"], [])
+        elif kind == "reply.completed":
+            ids = [i for turn, items in carried.items() if turn != event["turn_id"] for i in items]
+            ids += event.get("reply_to") or []
+            result[event["seq"]] = {seq_of[i] for i in ids if i in seq_of}
+            carried = {}
+    return result
+
+
+def invalidated_events(invalidated, events):
+    """무효화 출처에 더해, 그 발화에 바로 답한 캐릭터 답변도 같은 사유로 넣는다."""
+    result = dict(invalidated)
+    if not invalidated:
+        return result
+    for reply_seq, inputs in answered_inputs(events).items():
+        reasons = {invalidated[seq] for seq in inputs if seq in invalidated}
+        if reasons and result.get(reply_seq) != "deleted":
+            result[reply_seq] = "deleted" if "deleted" in reasons else "corrected"
+    return result
+
+
+def derived_seqs(events, sources, schedule, removed_memory_ids):
+    """삭제 원문에서 파생된 캐릭터 발화. 문자열 비교 없이 응답 관계와 계기로만 판정한다.
+
+    sources에 답한 reply.completed와, 계기가 그 기억(또는 그 원문의 일정)인 proactive.sent다.
+    """
+    sources = set(sources)
+    derived = {seq for seq, inputs in answered_inputs(events).items() if inputs & sources}
+    triggers = {f"{item['kind']}:{item['id']}" for item in schedule
+                if item["source_seq"] in sources}
+    for event in events:
+        if event["type"] != "proactive.sent":
+            continue
+        trigger = event["trigger"]["id"]
+        if trigger in triggers or (":memory:" in trigger
+                                   and trigger.rsplit(":", 1)[1] in removed_memory_ids):
+            derived.add(event["seq"])
+    return derived
+
+
+def mask_transcript(transcript, reasons):
+    """삭제 출처는 빼고 정정 출처는 주석으로 바꾼 새 목록. 입력은 바꾸지 않는다."""
+    result = []
+    for event in transcript:
+        reason = reasons.get(event["seq"])
+        if reason is None:
+            result.append(event)
+        elif reason == "corrected":
+            masked = {k: v for k, v in event.items() if k != "messages"}
+            result.append({**masked, "text": CORRECTED_NOTE})
+    return result
+
+
+def _mask_inputs(inputs, reasons):
+    """답해야 할 입력은 목록에서 빼지 않고 원문만 바꾼다."""
+    notes = {"corrected": CORRECTED_NOTE, "deleted": DELETED_NOTE}
+    return {name: [{**e, "text": notes[reasons[e["seq"]]]}
+                   if e["seq"] in reasons and e.get("text") else e for e in items]
+            for name, items in inputs.items()}
+
+
+def _current_cards(cards, reasons):
+    """무효화된 원문을 그대로 담는 evidence 카드는 버린다. 기억 카드는 백엔드가 거른다."""
+    stale = {f"event-{seq}" for seq in reasons}
+    return [card for card in cards
+            if card.get("type") != "evidence" or not stale.intersection(card.get("sources", ()))]
+
+
 # ---------------------------------------------------------------- 맥락 준비
 
 
@@ -223,7 +310,8 @@ def prepare_context(deps, turn, *, details=None, algorithms=None):
                 raise RuntimeError("stale context")
             result = deps.memory.recall(recall_query)
             details.update(result.timings)
-            return result
+            # 회상(동기화 포함) 뒤에 읽어야 방금 반영한 redaction도 들어간다.
+            return result, timed("invalidated", deps.memory.invalidated_sources)
 
     recall_future = deps.read_pool.submit(recall)
     affect_future = deps.read_pool.submit(
@@ -232,7 +320,7 @@ def prepare_context(deps, turn, *, details=None, algorithms=None):
                                            appraisals, now_utc, deps.character))
     safety = timed("safety", lambda: assess(query))
     try:
-        recalled = recall_future.result()
+        recalled, invalidated = recall_future.result()
         state = affect_future.result()
     finally:
         # 실패해도 다른 작업이 다음 저장소 생명주기로 넘어가지 않는다.
@@ -244,10 +332,13 @@ def prepare_context(deps, turn, *, details=None, algorithms=None):
         instructions.append("confirm_user_mood_before_asserting")
     gap = ((now - datetime.fromisoformat(earlier[-1]["at"])).total_seconds()
            if earlier else None)
+    reasons = invalidated_events(invalidated, events)
     facts = ContextFacts(
         now=now, character=deps.character,
         turn={"turn_id": turn["turn_id"], "attempt": turn["attempt"]},
-        inputs=inputs, transcript=earlier[-TRANSCRIPT_WINDOW:], memories=recalled.cards,
+        inputs=_mask_inputs(inputs, reasons),
+        transcript=mask_transcript(earlier, reasons)[-TRANSCRIPT_WINDOW:],
+        memories=_current_cards(recalled.cards, reasons),
         scene=recalled.scene, resumable_scene=recalled.resumable_scene,
         affect={k: state[k] for k in ("character_mood", "relationship", "user_mood")},
         recent_affect_changes=state["history"][-5:], open_promises=promises,

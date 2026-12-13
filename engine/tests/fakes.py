@@ -417,6 +417,7 @@ class KeywordMemory:
         self._clock = clock or (lambda: "1970-01-01T00:00:00+00:00")
         self.records = []
         self._deleted = []
+        self._deleted_seqs = set()
         self._seen = set()
         self.candidates = []
         self.block = []
@@ -507,10 +508,17 @@ class KeywordMemory:
         record = self._find(memory_id)
         self.records.remove(record)
         self._deleted.append(memory_id)
+        self._deleted_seqs.update(record["source_seqs"])
         return list(record["source_seqs"])
 
     def tombstones(self):
         return list(self._deleted)
+
+    def invalidated_sources(self):
+        result = {seq: "corrected" for r in self.records if r["status"] == "superseded"
+                  for seq in r["source_seqs"]}
+        result.update({seq: "deleted" for seq in self._deleted_seqs})
+        return result
 
     def export(self):
         return {"memories": deepcopy(self.records)}
@@ -518,6 +526,7 @@ class KeywordMemory:
     def wipe(self):
         self.records.clear()
         self._deleted.clear()
+        self._deleted_seqs.clear()
         self._seen.clear()
 
     def close(self):

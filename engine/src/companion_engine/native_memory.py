@@ -94,6 +94,9 @@ class NativeMemory:
     def tombstones(self):
         return self.store.tombstones()
 
+    def invalidated_sources(self):
+        return self.store.invalidated_sources()
+
     def export(self):
         return None
 
