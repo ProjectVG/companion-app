@@ -3,7 +3,7 @@ import type { Endpoint } from '../supervisor/process'
 
 /** 엔진 HTTP 호출. 토큰이 필요하므로 main 프로세스만 쓴다. */
 export class EngineClient {
-  constructor(private readonly endpoint: Endpoint, private readonly timeoutMs = 10_000) {}
+  constructor(private readonly endpoint: Endpoint, private readonly timeoutMs = 30_000) {}
 
   get baseUrl(): string {
     return `http://127.0.0.1:${this.endpoint.port}`
@@ -20,6 +20,14 @@ export class EngineClient {
     })
     if (!response.ok) throw new Error(`health_${response.status}`)
     return (await response.json()) as EngineHealth
+  }
+
+  async metrics(): Promise<unknown> {
+    const response = await fetch(`${this.baseUrl}/v1/metrics`, {
+      headers: this.headers, signal: AbortSignal.timeout(this.timeoutMs),
+    })
+    if (!response.ok) throw new Error(`metrics_${response.status}`)
+    return response.json()
   }
 
   conversation(request: Record<string, unknown>): Promise<Record<string, unknown>> {

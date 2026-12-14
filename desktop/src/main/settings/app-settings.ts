@@ -10,13 +10,14 @@ const schema = z.object({
   version: z.literal(1).default(1),
   onboarded: z.boolean().default(false),
   /** 실제 응답에 쓰는 OpenAI 모델 ID. 비어 있으면 모델을 연결하지 않는다. */
-  model: z.string().max(100).default(''),
-  dailyCallLimit: z.int().min(0).max(100_000).default(200),
+  model: z.string().regex(/^[\w.:-]{0,100}$/).default('gpt-6.2-sol'),
   notificationPreview: z.boolean().default(false),
   doNotDisturb: z.boolean().default(false),
   theme: z.enum(['system', 'light', 'dark']).default('system'),
   packDir: z.string().max(1000).nullable().default(null),
   draft: z.string().max(4000).default(''),
+  /** 마지막으로 알린 서하 말의 시각. */
+  notifiedAt: z.string().max(40).default(''),
 })
 
 export type AppSettings = z.infer<typeof schema>

@@ -3,6 +3,7 @@ import type { z } from 'zod'
 import { CHANNEL, type AppError, type OverlayConfig, type Result } from '../../shared/ipc'
 import type { EventHub } from '../hub/events'
 import type { ModelPreparer } from '../models/prepare'
+import type { Study } from '../study/study'
 import type { SettingsStore } from '../settings/app-settings'
 import type { Store } from '../state/store'
 import type { WindowManager } from '../windows/manager'
@@ -13,7 +14,7 @@ const refused: AppError = { code: 'internal', retryable: false, userMessage: 'ì²
 type Args<C extends RequestChannel> = z.infer<(typeof requests)[C]['args']>
 
 export function registerHandlers(deps: {
-  windows: WindowManager; store: Store; hub: EventHub; models: ModelPreparer; settings: SettingsStore; overlayConfig: OverlayConfig
+  windows: WindowManager; store: Store; hub: EventHub; models: ModelPreparer; settings: SettingsStore; study: Study; seen: () => void; overlayConfig: OverlayConfig
 }): void {
   const { windows, store, hub } = deps
 
@@ -39,8 +40,10 @@ export function registerHandlers(deps: {
     if (text !== undefined) deps.settings.update({ draft: text })
     return { ok: true, data: deps.settings.current.draft }
   })
+  handle(CHANNEL.study, (request) => deps.study.handle(request))
   handle(CHANNEL.convSeen, () => {
     hub.seen()
+    deps.seen()
     return { ok: true, data: null }
   })
   handle(CHANNEL.modelsPrepare, () => {

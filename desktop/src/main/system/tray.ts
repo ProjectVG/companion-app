@@ -13,17 +13,26 @@ function placeholderIcon() {
   return nativeImage.createFromBitmap(pixels, { width: size, height: size })
 }
 
-export function createTray(windows: WindowManager, quit: () => void): Tray {
+export interface TrayActions {
+  dnd: () => boolean
+  setDnd: (on: boolean) => void
+  quit: () => void
+}
+
+export function createTray(windows: WindowManager, actions: TrayActions): { tray: Tray; refresh: (unread: number) => void } {
   const tray = new Tray(placeholderIcon())
-  tray.setToolTip('서하')
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '서하 열기', click: () => windows.open('app') },
+  const menu = () => Menu.buildFromTemplate([
+    { label: '열기', click: () => windows.open('app') },
     { label: '같이 있기', click: () => windows.toggle('overlay') },
-    { label: '통화 창(시험)', click: () => windows.toggle('call') },
-    { label: '수신 창(시험)', click: () => windows.toggle('ringing') },
+    { label: '방해 금지', type: 'checkbox', checked: actions.dnd(), click: (item) => actions.setDnd(item.checked) },
     { type: 'separator' },
-    { label: '끝내기', click: quit },
-  ]))
+    { label: '끝내기', click: actions.quit },
+  ])
+  const refresh = (unread: number) => {
+    tray.setToolTip(unread ? `서하 · 안 읽은 메시지 ${unread}개` : '서하')
+    tray.setContextMenu(menu())
+  }
+  refresh(0)
   tray.on('click', () => windows.open('app'))
-  return tray
+  return { tray, refresh }
 }

@@ -59,6 +59,20 @@ describe('IPC 계약', () => {
   })
 })
 
+describe('서재 요청 계약', () => {
+  const { args } = requests[CHANNEL.study]
+
+  it('정해진 모양만 받는다', () => {
+    expect(args.safeParse({ op: 'memory.list' }).success).toBe(true)
+    expect(args.safeParse({ op: 'engine.update', changes: { proactive: { enabled: false } } }).success).toBe(true)
+    expect(args.safeParse({ op: 'key.save', key: 'sk-test-not-real' }).success).toBe(true)
+    for (const bad of [{ op: 'data.wipe' }, { op: 'key.save', key: 'has space in it' }, { op: 'engine.raw' },
+      { op: 'engine.update', changes: { proactive: { quiet_start: '25:00' } } }]) {
+      expect(args.safeParse(bad).success).toBe(false)
+    }
+  })
+})
+
 describe('Store', () => {
   it('바뀐 키만 rev를 올려 알린다', () => {
     const patches: Patch[] = []
