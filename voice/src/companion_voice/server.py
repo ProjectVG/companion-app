@@ -1,0 +1,234 @@
+"""루프백 HTTP 서버. 접근 보호는 엔진(E1)과 같다: 루프백 Host, 같은 출처 Origin, 토큰, JSON 본문.
+
+- GET  /v1/health
+- POST /v1/tts         {stream_id, text} → 프레임 조각 전송(frames.py)
+- POST /v1/tts/cancel  {stream_id} 또는 {all: true}
+
+GPU 생성은 한 번에 하나만 돌린다(CUDA 그래프와 캐시는 공유 상태다).
+운영 기록에 말한 글을 남기지 않는다.
+"""
+
+import hmac
+import json
+import logging
+import re
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import frames
+from .tts import SAMPLE_RATE
+
+MAX_BODY = 8192
+MAX_TEXT = 120
+_LOOPBACK_HOST = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", re.IGNORECASE)
+_STREAM_ID = re.compile(r"[\w.:-]{1,80}")
+log = logging.getLogger("companion_voice.server")
+
+
+def max_bytes(text):
+    """말이 끝나지 않는 체크포인트 대비: 글자 수 × 250ms + 2s."""
+    return int(SAMPLE_RATE * (len(text) * 0.25 + 2.0)) * 2
+
+
+class VoiceState:
+    """한 서버의 상태. 로드는 밖(__main__)에서 하고 결과만 반영한다."""
+
+    def __init__(self, tts, *, tier="voice", free_mb=None):
+        self.tts = tts
+        self.tier = tier
+        self.free_mb = free_mb
+        self.phase = "loading"
+        self.detail = None
+        self.gpu_lock = threading.Lock()
+        self._cancel_lock = threading.Lock()
+        self._active = set()
+        self._cancelled = set()
+
+    def health(self):
+        body = {"phase": self.phase, "tier": self.tier,
+                "tts": {"speaker": self.tts.speaker, "sr": SAMPLE_RATE}, "stt": None,
+                "gpu": {"vram_free_mb": self.free_mb}}
+        if self.detail:
+            body["detail"] = self.detail
+        return body
+
+    def begin(self, stream_id):
+        with self._cancel_lock:
+            if stream_id in self._active:
+                return False
+            self._active.add(stream_id)
+            return True
+
+    def finish(self, stream_id):
+        with self._cancel_lock:
+            self._active.discard(stream_id)
+            self._cancelled.discard(stream_id)
+
+    def cancel(self, stream_id=None):
+        with self._cancel_lock:
+            targets = set(self._active) if stream_id is None else {stream_id} & self._active
+            self._cancelled |= targets
+            return sorted(targets)
+
+    def cancelled(self, stream_id):
+        with self._cancel_lock:
+            return stream_id in self._cancelled
+
+    def speak(self, stream_id, text, write):
+        """생성 결과를 프레임으로 write에 넘긴다. 연결이 끊기면 OSError가 올라온다."""
+        sent, limit, truncated = 0, max_bytes(text), False
+        with self.gpu_lock:
+            stream = self.tts.stream(text)
+            try:
+                for chunk in stream:
+                    if self.cancelled(stream_id):
+                        truncated = True
+                        break
+                    if sent + len(chunk) > limit:
+                        chunk, truncated = chunk[:limit - sent], True
+                    sent += len(chunk)
+                    write(frames.pcm(chunk))
+                    if truncated:
+                        break
+            finally:
+                close = getattr(stream, "close", None)
+                if close:
+                    close()
+        write(frames.end(chars=len(text), audio_ms=sent * 500 // SAMPLE_RATE, truncated=truncated))
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server_version = "CompanionVoice/0.1"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, status, payload):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _reject(self, status, code):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        # 본문을 남긴 채 닫으면 Windows에서 응답 대신 연결 재설정이 갈 수 있다.
+        if 0 < length <= MAX_BODY:
+            self.rfile.read(length)
+        self._send(status, {"code": code})
+
+    def _guard(self):
+        hosts = self.headers.get_all("Host", [])
+        if len(hosts) != 1 or not _LOOPBACK_HOST.fullmatch(hosts[0]):
+            return 403, "forbidden_host"
+        origins = self.headers.get_all("Origin", [])
+        if origins and (len(origins) != 1 or origins[0].lower() != "http://" + hosts[0].lower()):
+            return 403, "forbidden_origin"
+        token = self.server.token
+        if token is not None:
+            scheme, _, value = self.headers.get("Authorization", "").partition(" ")
+            if scheme.lower() != "bearer" or not hmac.compare_digest(
+                    value.strip().encode("utf-8"), token.encode("utf-8")):
+                return 401, "unauthorized"
+        return None
+
+    def do_GET(self):  # noqa: N802
+        refused = self._guard()
+        if refused:
+            return self._reject(*refused)
+        if self.path != "/v1/health":
+            return self._reject(404, "not_found")
+        self._send(200, self.server.state.health())
+
+    def do_POST(self):  # noqa: N802
+        refused = self._guard()
+        if refused:
+            return self._reject(*refused)
+        if self.path not in ("/v1/tts", "/v1/tts/cancel"):
+            return self._reject(404, "not_found")
+        if self.headers.get_content_type() != "application/json":
+            return self._reject(415, "unsupported_media_type")
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = -1
+        if not 0 < length <= MAX_BODY:
+            return self._reject(400, "invalid_request")
+        try:
+            body = json.loads(self.rfile.read(length))
+        except (ValueError, UnicodeDecodeError):
+            return self._send(400, {"code": "invalid_request"})
+        if not isinstance(body, dict):
+            return self._send(400, {"code": "invalid_request"})
+        if self.path == "/v1/tts/cancel":
+            return self._cancel(body)
+        self._tts(body)
+
+    def _cancel(self, body):
+        state = self.server.state
+        if body == {"all": True}:
+            return self._send(200, {"cancelled": state.cancel()})
+        stream_id = body.get("stream_id")
+        if set(body) != {"stream_id"} or not isinstance(stream_id, str):
+            return self._send(400, {"code": "invalid_request"})
+        self._send(200, {"cancelled": state.cancel(stream_id)})
+
+    def _tts(self, body):
+        state = self.server.state
+        stream_id, text = body.get("stream_id"), body.get("text")
+        if not (set(body) == {"stream_id", "text"} and isinstance(stream_id, str)
+                and _STREAM_ID.fullmatch(stream_id) and isinstance(text, str)
+                and 0 < len(text.strip()) <= MAX_TEXT):
+            return self._send(400, {"code": "invalid_request"})
+        if state.phase != "ready":
+            return self._send(503, {"code": "not_ready"})
+        if not state.begin(stream_id):
+            return self._send(409, {"code": "duplicate_stream"})
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Connection", "close")   # 길이를 모른 채 보내고 닫아서 끝을 알린다.
+            self.end_headers()
+            self.close_connection = True
+
+            def write(frame):
+                self.wfile.write(frame)
+                self.wfile.flush()
+
+            try:
+                state.speak(stream_id, text.strip(), write)
+            except OSError:
+                pass   # 앱이 연결을 끊었다.
+            except Exception as error:  # noqa: BLE001 - 글은 남기지 않는다.
+                log.warning("tts failed (%s)", type(error).__name__)
+                try:
+                    write(frames.error("tts_failed"))
+                except OSError:
+                    pass
+        finally:
+            state.finish(stream_id)
+
+
+class VoiceServer:
+    def __init__(self, state, *, port=0, token=None):
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", port), _Handler)
+        self.httpd.daemon_threads = True
+        self.httpd.state = state
+        self.httpd.token = token
+        self._thread = threading.Thread(target=self.httpd.serve_forever, daemon=True, name="voice-http")
+
+    @property
+    def port(self):
+        return self.httpd.server_address[1]
+
+    def start(self):
+        self._thread.start()
+
+    def close(self):
+        self.httpd.state.cancel()
+        self.httpd.shutdown()
+        self.httpd.server_close()
