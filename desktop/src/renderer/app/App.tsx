@@ -1,14 +1,18 @@
 /** 앱 뼈대(screens.md 1절): 왼쪽 레일, 머리글(서하가 지금 하는 일), 선택한 화면. */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import type { Scene, Scenes } from '../../shared/visit'
 import { useMainState } from '../shared/useCompanion'
 import { ChatScreen } from './chat/ChatScreen'
 import { Onboarding } from './Onboarding'
 import { StudyScreen, type StudyTab } from './study/StudyScreen'
+import { SceneView } from './visit/SceneView'
+import { VisitScreen } from './visit/VisitScreen'
 
-type Screen = 'chat' | 'study'
+type Screen = 'chat' | 'visit' | 'study'
 
 const SCREENS: { id: Screen; label: string; key: string }[] = [
   { id: 'chat', label: '메시지', key: '1' },
+  { id: 'visit', label: '놀러 가기', key: '4' },
   { id: 'study', label: '서재', key: '5' },
 ]
 
@@ -19,19 +23,38 @@ export function App() {
   const [focusSeq, setFocusSeq] = useState<number | null>(null)
   const [jump, setJump] = useState<{ date: string } | null>(null)
 
+  // 팩에 장면이 없으면 놀러 가기 메뉴를 감춘다.
+  const [scenes, setScenes] = useState<Scenes | null>(null)
+  const [visiting, setVisiting] = useState<{ scene: Scene; sessionId: string; base: number } | null>(null)
+  const [leaving, setLeaving] = useState(false)
+  useEffect(() => {
+    void window.companion.visit!.request({ op: 'scenes' }).then((result) => result.ok && setScenes(result.data))
+  }, [])
+  const left = useCallback(() => {
+    setVisiting(null)
+    setLeaving(false)
+    setScreen('chat')
+  }, [])
+  const hasScenes = !!scenes?.scenes.length
+
   // 알림을 눌러 연 경우 메시지 화면을 보여 준다.
   const openChat = state?.app.openChat ?? 0
-  useEffect(() => { if (openChat) setScreen('chat') }, [openChat])
+  useEffect(() => {
+    if (!openChat) return
+    setScreen('chat')
+    setLeaving(true) // 장면에 있었으면 인사하고 나온다. 아니면 다음에 들어갈 때 지운다.
+  }, [openChat])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const found = event.ctrlKey && SCREENS.find((entry) => entry.key === event.key)
-      if (!found) return
+      // 장면 안에서는 나가기(Esc)로만 옮긴다.
+      if (!found || visiting || (found.id === 'visit' && !hasScenes)) return
       event.preventDefault()
       setScreen(found.id)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [visiting, hasScenes])
 
   if (!state) return <main className="loading">불러오는 중…</main>
   if (!state.app.onboarded) return <Onboarding state={state} />
@@ -40,7 +63,7 @@ export function App() {
     <div className="app" data-connected={state.conversation.connected}>
       <nav className="rail" aria-label="화면">
         <div className="profile" aria-hidden="true">서</div>
-        {SCREENS.map((entry) => (
+        {SCREENS.filter((entry) => entry.id !== 'visit' || hasScenes).map((entry) => (
           <button key={entry.id} type="button" className="quiet" aria-current={screen === entry.id ? 'page' : undefined}
             title={`${entry.label} (Ctrl+${entry.key})`} onClick={() => setScreen(entry.id)}>
             {entry.label}
@@ -50,8 +73,8 @@ export function App() {
       </nav>
       <main>
         <header>
-          <h1>{screen === 'chat' ? '서하' : '서재'}</h1>
-          {screen === 'chat' && <p className="presence" data-testid="presence">{state.presence.current?.label ?? ''}</p>}
+          <h1>{screen === 'chat' ? '서하' : screen === 'visit' ? '놀러 가기' : '서재'}</h1>
+          {screen !== 'study' && <p className="presence" data-testid="presence">{state.presence.current?.label ?? ''}</p>}
         </header>
         {/* 화면을 바꿔도 대화는 그대로 둔다. */}
         <div className="screen" hidden={screen !== 'chat'}>
@@ -59,6 +82,12 @@ export function App() {
             onMemory={(seq) => { setFocusSeq(seq); setTab('memory'); setScreen('study') }}
             onSettings={() => { setTab('settings'); setScreen('study') }} />
         </div>
+        {screen === 'visit' && scenes && (
+          <div className="screen">
+            <VisitScreen scenes={scenes} state={state}
+              onEnter={(scene, sessionId, base) => { setLeaving(false); setVisiting({ scene, sessionId, base }) }} />
+          </div>
+        )}
         {screen === 'study' && (
           <div className="screen">
             <StudyScreen state={state} tab={tab} onTab={setTab} focusSeq={focusSeq} onClearFocus={() => setFocusSeq(null)}
@@ -66,6 +95,11 @@ export function App() {
           </div>
         )}
       </main>
+      {visiting && scenes && (
+        <SceneView scene={visiting.scene} faces={scenes.faces} sessionId={visiting.sessionId} base={visiting.base}
+          state={state}
+          leaving={leaving} onLeave={left} />
+      )}
     </div>
   )
 }

@@ -5,5 +5,6 @@ import '../shared/tokens.css'
 import '../shared/ui/ui.css'
 import './app.css'
 import './chat/chat.css'
+import './visit/visit.css'
 
 mount(<App />)

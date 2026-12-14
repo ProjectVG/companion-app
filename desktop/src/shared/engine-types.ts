@@ -27,6 +27,11 @@ export interface EngineEvent {
   truncated?: boolean
   /** proactive.sent */
   trigger?: { id: string; kind: string }
+  /** input.accepted의 화면 상황. 방문이면 place. */
+  context?: { place?: string }
+  /** 방문 중 서하의 말과 visit.* 사건의 장소. */
+  place?: string
+  session_id?: string
 }
 
 /** 서하가 지금 하는 일(세계 모델). SSE presence 프레임과 presence.get이 준다. */

@@ -14,13 +14,14 @@ const ROW_ESTIMATE = 48
 /** 끝의 몇 줄만 나타나는 움직임을 준다. 스크롤해 다시 그리는 옛 줄은 움직이지 않는다. */
 const ANIMATED_TAIL = 4
 
-export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight }: {
+export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight, onToggle }: {
   rows: Row[]
   hasMore: boolean
   onOlder: () => void
   onRetry: (outgoing: OutgoingMessage) => void
   onMenu: (message: ChatMessage, event: MouseEvent) => void
   highlight: number | null
+  onToggle: (key: string) => void
 }) {
   const list = useRef<HTMLDivElement>(null)
   const sizer = useRef<HTMLDivElement>(null)
@@ -51,7 +52,7 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
     if (highlight === null) return
     const index = rows.findIndex((row) => row.kind === 'message' && row.message.seq === highlight)
     if (index >= 0) virtualizer.scrollToIndex(index, { align: 'center' })
-  }, [highlight]) // eslint-disable-line react-hooks/exhaustive-deps -- 고를 때 한 번만 옮긴다.
+  }, [highlight, rows.length]) // eslint-disable-line react-hooks/exhaustive-deps -- 고를 때 한 번만 옮긴다.
 
   function onScroll() {
     if (list.current!.scrollTop === 0 && hasMore) onOlder()
@@ -65,7 +66,7 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
           <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} className="row-slot"
             style={{ transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)` }}>
             <Line row={rows[item.index]!} fresh={item.index >= rows.length - ANIMATED_TAIL} highlight={highlight}
-              onRetry={onRetry} onMenu={onMenu} />
+              onRetry={onRetry} onMenu={onMenu} onToggle={onToggle} />
           </div>
         ))}
       </div>
@@ -73,13 +74,24 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
   )
 }
 
-function Line({ row, fresh, highlight, onRetry, onMenu }: {
+function Line({ row, fresh, highlight, onRetry, onMenu, onToggle }: {
   row: Row
   fresh: boolean
   highlight: number | null
   onRetry: (outgoing: OutgoingMessage) => void
   onMenu: (message: ChatMessage, event: MouseEvent) => void
+  onToggle: (key: string) => void
 }) {
+  if (row.kind === 'bundle') {
+    return (
+      <div className="bundle">
+        <button type="button" className="quiet" aria-expanded={row.open} data-testid="visit-bundle"
+          onClick={() => onToggle(row.key)}>
+          {row.place === 'home' ? '서하네에서' : '가게에서'} · {clock(row.at)} · {row.open ? '접기' : '펼쳐 보기'}
+        </button>
+      </div>
+    )
+  }
   if (row.kind === 'date') return <div className="date">{dateFormat.format(new Date(row.at))}</div>
   const still = fresh ? '' : ' still'
   if (row.kind === 'typing') {

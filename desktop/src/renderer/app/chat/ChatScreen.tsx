@@ -40,6 +40,7 @@ export function ChatScreen({ state, jump, onMemory, onSettings }: {
   const [searching, setSearching] = useState(false)
   const [menu, setMenu] = useState<{ message: ChatMessage; x: number; y: number } | null>(null)
   const [removing, setRemoving] = useState<ChatMessage | null>(null)
+  const [openBundles, setOpenBundles] = useState<ReadonlySet<string>>(new Set())
   const loadingOlder = useRef(false)
   const eventsNow = useRef(events)
   eventsNow.current = events
@@ -81,8 +82,19 @@ export function ChatScreen({ state, jump, onMemory, onSettings }: {
   useEffect(() => {
     setOutgoing((list) => (list.some((entry) => accepted.has(entry.id)) ? list.filter((entry) => !accepted.has(entry.id)) : list))
   }, [accepted])
-  const rows = useMemo(() => buildRows(visible, pending, status.running || revealing),
-    [visible, pending.length, pending.map((entry) => entry.failed).join(), status.running, revealing]) // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = useMemo(() => buildRows(visible, pending, status.running || revealing, openBundles),
+    [visible, pending.length, pending.map((entry) => entry.failed).join(), status.running, revealing, openBundles]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 찾기로 온 말이 접힌 방문 묶음 안에 있으면 연다.
+  useEffect(() => {
+    if (highlight === null) return
+    const found = rows.find((row) => row.kind === 'bundle' && !row.open && row.seqs.includes(highlight))
+    if (found) setOpenBundles((open) => new Set(open).add(found.key))
+  }, [highlight, rows])
+  const toggleBundle = useCallback((key: string) => setOpenBundles((open) => {
+    const next = new Set(open)
+    if (!next.delete(key)) next.add(key)
+    return next
+  }), [])
   const lastSeoha = [...visible].reverse().find((message) => message.from === 'seoha')
 
   async function deliver(entry: OutgoingMessage) {
@@ -194,7 +206,7 @@ export function ChatScreen({ state, jump, onMemory, onSettings }: {
         <SearchBar onJump={jumpTo} onDate={jumpToDate} onClose={() => { setSearching(false); setHighlight(null) }} />
       )}
       <MessageList rows={rows} hasMore={hasMore} onOlder={() => void older()} onRetry={(entry) => void deliver(entry)}
-        onMenu={openMenu} highlight={highlight} />
+        onMenu={openMenu} highlight={highlight} onToggle={toggleBundle} />
       <div className="visually-hidden" aria-live="polite">{lastSeoha && liveAfter !== null && lastSeoha.seq > liveAfter ? lastSeoha.text : ''}</div>
       <Composer draft={draft} onDraft={changeDraft} onSend={send} />
       {menu && (

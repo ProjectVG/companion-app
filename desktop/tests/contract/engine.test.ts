@@ -9,8 +9,11 @@ import { EngineClient } from '../../src/main/clients/engine'
 import { EventHub } from '../../src/main/hub/events'
 import { Store } from '../../src/main/state/store'
 import { engineLaunch } from '../../src/main/supervisor/engine'
+import { loadScenes } from '../../src/main/pack/scenes'
+import { Visit } from '../../src/main/visit/visit'
 import { ProcessSupervisor } from '../../src/main/supervisor/process'
 import type { EngineEvent } from '../../src/shared/engine-types'
+import type { PlacesState, VisitResults } from '../../src/shared/visit'
 
 const source = fileURLToPath(new URL('../../../engine/src', import.meta.url))
 const python = process.env.COMPANION_PYTHON || 'python'
@@ -85,5 +88,52 @@ describe('엔진 관리 실행과 SSE', () => {
       expect(recent()).toHaveLength(total)
     }, wait)
     expect(received.length).toBe(count + total)
+  })
+})
+
+describe('놀러 가기 왕복(L9)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'contract-visit-'))
+  const pack = fileURLToPath(new URL('../fixtures/scene-pack', import.meta.url))
+  const received: EngineEvent[] = []
+  const supervisor = new ProcessSupervisor({
+    launch: () => engineLaunch({ python, source, dataDir: dir, packDir: pack }, { kind: 'echo' }, '0.0.0-test'),
+  })
+  const store = new Store(() => {})
+  const hub = new EventHub(supervisor, store, { events: (events) => received.push(...events), delta: () => {} })
+  const visit = new Visit(hub, () => loadScenes(pack))
+
+  beforeAll(async () => {
+    supervisor.start()
+    await vi.waitFor(() => expect(store.current.conversation.connected).toBe(true), wait)
+  })
+
+  afterAll(async () => {
+    hub.close()
+    await supervisor.stop()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('들어가서 인사를 받고, 물건을 누르고, 말을 걸고, 나온다', async () => {
+    const places = await visit.handle({ op: 'places' })
+    if (!places.ok) throw new Error(places.error.detail)
+    const shop = (places.data as PlacesState).places.find((item) => item.place === 'shop')!
+    // 실제 시계를 쓰므로 가게가 닫힌 시각이면 닫힘만 확인한다(열림 규칙의 시험은 엔진의 가짜 시계가 맡는다).
+    const entered = await visit.handle({ op: 'enter', place: 'shop' })
+    if (!shop.open) {
+      expect(!entered.ok && entered.error.userMessage).toBe('가게는 문을 닫았어요.')
+      return
+    }
+    if (!entered.ok) throw new Error(entered.error.detail)
+    const { sessionId } = entered.data as VisitResults['enter']
+    const lines = () => received.filter((event) => event.type === 'proactive.sent' && event.channel === 'visit')
+    await vi.waitFor(() => expect(lines()).toHaveLength(1), wait)
+    const acted = await visit.handle({ op: 'act', sessionId, object: 'dust', verb: 'pet' })
+    expect(acted.ok && acted.data).toEqual({ reacts: true })
+    await vi.waitFor(() => expect(lines()).toHaveLength(2), wait)
+    await visit.handle({ op: 'say', place: 'shop', text: '먼지 귀엽다', messageId: randomUUID() })
+    await vi.waitFor(() => expect(received.some((e) => e.type === 'reply.completed' && e.channel === 'visit')).toBe(true), wait)
+    const left = await visit.handle({ op: 'leave', sessionId })
+    expect(left.ok && left.data).toEqual({ farewell: '또 와' })
+    await vi.waitFor(() => expect(received.map((e) => e.type)).toContain('visit.ended'), wait)
   })
 })

@@ -13,6 +13,7 @@ import { handlePackProtocol, registerPackScheme } from './pack/protocol'
 import { SettingsStore } from './settings/app-settings'
 import { SecretStore } from './settings/secrets'
 import { Store } from './state/store'
+import { loadScenes } from './pack/scenes'
 import { exportDiagnostics } from './study/diagnostics'
 import { Study } from './study/study'
 import { engineLaunch, modelsDir, modelsLaunch, type Responder } from './supervisor/engine'
@@ -20,6 +21,7 @@ import { cleanupOrphan, recordEngine } from './supervisor/orphan'
 import { ProcessSupervisor } from './supervisor/process'
 import { fullscreenDetector } from './system/fullscreen'
 import { createTray } from './system/tray'
+import { Visit } from './visit/visit'
 import { WindowManager } from './windows/manager'
 
 const ALL: WindowKind[] = ['app', 'overlay', 'call', 'ringing']
@@ -52,7 +54,8 @@ async function main(): Promise<void> {
     callback(permission === 'clipboard-sanitized-write'))
   handlePackProtocol(config.packDir)
 
-  const paths = { python: config.python, source: config.engineSource, dataDir: join(config.userData, 'engine') }
+  const paths = { python: config.python, source: config.engineSource, dataDir: join(config.userData, 'engine'),
+    packDir: config.packDir }
   const settings = new SettingsStore(join(config.userData, 'app-settings.json'))
   const secrets = new SecretStore(join(config.userData, 'secrets.bin'), safeStorage)
 
@@ -226,8 +229,11 @@ async function main(): Promise<void> {
     return result.canceled ? null : result.filePath
   }
 
+  const visit = new Visit(hub, () => loadScenes(config.packDir, 'default',
+    (detail) => logger.warn('pack.invalid', { detail })))
+
   registerHandlers({
-    windows, store, hub, models, settings, study, seen: () => notifier.seen(),
+    windows, store, hub, models, settings, study, visit, seen: () => notifier.seen(),
     overlayConfig: { modelUrl: config.packDir && config.model ? packUrl(config.model) : null },
   })
 

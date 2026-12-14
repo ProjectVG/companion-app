@@ -13,6 +13,10 @@ export interface ChatMessage {
   /** 서하가 아직 읽지 않은 내 말(amber 1). */
   unread: boolean
   redacted: boolean
+  /** 놀러 가서 나눈 말이면 'visit'. 메시지 화면은 묶음으로 접는다. */
+  channel?: string
+  /** 방문 장소(shop, home). 모르면 없다. */
+  place?: string
 }
 
 /** 아직 엔진의 input.accepted를 받지 못했거나 보내지 못한 내 말. */
@@ -28,6 +32,8 @@ export type Row =
   | { kind: 'message'; key: string; message: ChatMessage; first: boolean; last: boolean }
   | { kind: 'outgoing'; key: string; outgoing: OutgoingMessage; first: boolean; last: boolean }
   | { kind: 'typing'; key: string; first: boolean }
+  /** 놀러 가서 나눈 말 묶음(screens.md 2절). 열면 그 아래에 말 줄이 이어진다. */
+  | { kind: 'bundle'; key: string; at: string; place?: string; seqs: number[]; open: boolean }
 
 export interface TurnStatus {
   /** 서하가 답을 만드는 중. */
@@ -38,6 +44,8 @@ export interface TurnStatus {
 
 const MESSAGE_TYPES = new Set(['input.accepted', 'reply.completed', 'proactive.sent'])
 const GROUP_MS = 60_000
+/** 이만큼 떨어진 방문의 말은 다른 묶음이다. */
+const BUNDLE_MS = 10 * 60_000
 
 export function mergeEvents(previous: EngineEvent[], fresh: EngineEvent[]): EngineEvent[] {
   const bySeq = new Map(previous.map((event) => [event.seq, event]))
@@ -74,7 +82,9 @@ export function toMessages(events: EngineEvent[]): ChatMessage[] {
   for (const event of events) {
     if (!MESSAGE_TYPES.has(event.type)) continue
     const from = event.type === 'input.accepted' ? 'you' : 'seoha'
-    const base = { seq: event.seq, at: event.at, from, redacted: event.redacted ?? false } as const
+    const place = event.place ?? event.context?.place
+    const base = { seq: event.seq, at: event.at, from, redacted: event.redacted ?? false,
+      ...(event.channel === 'visit' ? { channel: 'visit', ...(place ? { place } : {}) } : {}) } as const
     const id = event.message_id ?? ''
     const unread = from === 'you' && event.channel === 'messenger' && !read.has(id) && !answered.has(id)
     const parts = !base.redacted && event.messages ? event.messages.map((part) => part.text) : [event.text ?? '']
@@ -101,18 +111,34 @@ export function turnStatus(events: EngineEvent[]): TurnStatus {
   return status
 }
 
-export function buildRows(messages: ChatMessage[], outgoing: OutgoingMessage[], typing: boolean): Row[] {
+export function buildRows(messages: ChatMessage[], outgoing: OutgoingMessage[], typing: boolean,
+  opened: ReadonlySet<string> = new Set()): Row[] {
   type Item = { at: string; from: 'you' | 'seoha' } & ({ message: ChatMessage } | { outgoing: OutgoingMessage })
   const items: Item[] = [
     ...messages.map((message) => ({ at: message.at, from: message.from, message })),
     ...outgoing.map((entry) => ({ at: entry.at, from: 'you' as const, outgoing: entry })),
   ]
-  const joined = (a: Item | undefined, b: Item | undefined) => !!a && !!b && a.from === b.from
+  const visit = (item: Item | undefined) => !!item && 'message' in item && item.message.channel === 'visit'
+  const joined = (a: Item | undefined, b: Item | undefined) => !!a && !!b && a.from === b.from && visit(a) === visit(b)
     && Math.abs(Date.parse(b.at) - Date.parse(a.at)) < GROUP_MS && day(a.at) === day(b.at)
+  const sameVisit = (a: Item | undefined, b: Item | undefined) => visit(a) && visit(b)
+    && Math.abs(Date.parse(b!.at) - Date.parse(a!.at)) < BUNDLE_MS && day(a!.at) === day(b!.at)
   const rows: Row[] = []
+  let folded = false
   items.forEach((item, index) => {
     const before = items[index - 1]
     if (!before || day(before.at) !== day(item.at)) rows.push({ kind: 'date', key: `date:${day(item.at)}`, at: item.at })
+    if (visit(item) && !sameVisit(before, item)) {
+      const group = [(item as { message: ChatMessage }).message]
+      for (let next = index + 1; sameVisit(items[next - 1], items[next]); next += 1) {
+        group.push((items[next] as { message: ChatMessage }).message)
+      }
+      const key = `visit:${group[0]!.key}`
+      folded = !opened.has(key)
+      rows.push({ kind: 'bundle', key, at: item.at, place: group.find((m) => m.place)?.place,
+        seqs: group.map((m) => m.seq), open: !folded })
+    }
+    if (visit(item) && folded) return
     const first = !joined(before, item)
     const last = !joined(item, items[index + 1])
     rows.push('message' in item

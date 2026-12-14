@@ -163,6 +163,15 @@
 - 엔진 시작 때 열린 세션은 마지막 활동 시각으로 닫는다(앱이 죽은 경우). 실행 중에는 10분 무활동이면 스스로 닫는다.
 - 세션 중 `data.wipe`는 `session_active`로 거부(E9).
 
+#### 방문 구현 보충 (R6, 2026-12-15)
+
+- `visit.places{}` → `{places:[{place, open, locked, present, asleep, light, morning, label, where}], session, weather}`. 가게는 서하의 일과가 가게일 때만 `open`, 집은 친밀도 0.5 미만이면 `locked`. `light`는 배경 키(`day|late|evening|night`).
+- `session.start{kind:"visit"}` 거부: `place_closed`, `place_locked`, `world_off`(일과 없음). 응답 `session.started{session_id, ended_session_id, greeting}`.
+- 인사와 물건 반응은 요청 안에서 만들지 않는다. 작업자가 만들어 `proactive.sent{channel:"visit", place, trigger:{kind:"visit_greeting"|"visit_action"|"visit_farewell"}}`로 남긴다. 연달아 누르면 마지막 것만 만든다. 이 말은 먼저 연락의 횟수·답장 대기에 세지 않는다.
+- `session.action`의 `verb`는 `look|pet`. 팩이 있으면 그 장면의 물건과 동작만 받는다(`unknown_object`).
+- `session.end`의 응답은 `session.ack`다. 방문이면 서하가 있고 깨어 있을 때 `"또 와"`를 남기고 `farewell`로 함께 돌려준다(모델 호출 없음).
+- 10분 무활동 자동 종료는 방문에만 적용했다. 통화·초대의 시한은 R3·R4가 정한다. 시작할 때는 모든 세션을 닫는다.
+
 ## 6. 시험
 
 - 각 E·L 변경은 기존 엔진 시험 방식(가짜 시계·가짜 모델, `tests/`)으로 단위 시험을 더한다. **기존 시험은 바꾸지 않고 통과해야 한다**(channel 없는 입력 = direct).
