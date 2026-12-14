@@ -85,15 +85,21 @@ async function main(): Promise<void> {
     reconnectWanted = true
     if (reconnecting || quitting || store.current.conversation.typing) return
     reconnecting = true
-    while (reconnectWanted && !quitting) {
-      reconnectWanted = false
-      const next = await chooseResponder()
-      if (JSON.stringify(next) === JSON.stringify(responder)) continue
-      responder = next
-      await supervisor.stop()
-      if (!quitting) supervisor.start()
+    try {
+      while (reconnectWanted && !quitting) {
+        reconnectWanted = false
+        const next = await chooseResponder()
+        if (JSON.stringify(next) === JSON.stringify(responder)) continue
+        await supervisor.stop()
+        // 멈춘 뒤에 바꾼다. 멈추지 못했으면 다음 요청에서 다시 시도한다.
+        responder = next
+        if (!quitting) supervisor.start()
+      }
+    } catch (error) {
+      logger.warn('engine.reconnect.failed', { detail: error instanceof Error ? error.name : 'unknown' })
+    } finally {
+      reconnecting = false
     }
-    reconnecting = false
   }
 
   let tray: ReturnType<typeof createTray> | null = null
@@ -167,7 +173,7 @@ async function main(): Promise<void> {
   }
   powerMonitor.on('lock-screen', () => setLocked(true))
   powerMonitor.on('unlock-screen', () => setLocked(false))
-  setInterval(() => {
+  const systemPoll = setInterval(() => {
     const connected = net.isOnline()
     if (connected && !online) void hub.networkRestored()
     online = connected
@@ -192,6 +198,7 @@ async function main(): Promise<void> {
   const study = new Study({
     hub, settings, secrets,
     appChanged: () => void appChanged(),
+    wiped: () => notifier.seen(),
     reconnect: () => void reconnect(),
     saveJson: async (name, data) => {
       const target = await askSavePath(name)
@@ -230,6 +237,7 @@ async function main(): Promise<void> {
     event.preventDefault()
     quitting = true
     windows.quitting = true
+    clearInterval(systemPoll)
     hub.close()
     // 무엇이 걸리든 앱은 끝난다. 남은 엔진은 다음 시작에 정리한다.
     let timer: NodeJS.Timeout | undefined

@@ -11,6 +11,8 @@ export interface StudyDeps {
   secrets: SecretStore
   /** 앱 설정이 바뀌면 상태와 알림·테마에 반영한다. */
   appChanged(): void
+  /** 전체 삭제 뒤. 메모리에 들고 있는 대화 글(미뤄 둔 알림)을 버린다. */
+  wiped(): void
   /** 키나 모델이 바뀌면 엔진을 다시 띄운다. */
   reconnect(): void
   /** 저장 위치를 물어 data를 쓴다. 닫으면 false. */
@@ -81,6 +83,7 @@ export class Study {
       case 'data.wipe': {
         const result = await hub.control({ type: 'data.wipe', confirm: 'DELETE_ALL' }, 'data.wiped')
         if (!result.ok) return result
+        this.deps.wiped()
         settings.update({ draft: '', notifiedAt: '' })
         if (request.clearKey) {
           secrets.clear()

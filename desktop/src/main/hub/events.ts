@@ -69,7 +69,11 @@ export class EventHub {
     let events = result.data.events as EngineEvent[]
     // 첫 화면에는 진행 중·실패한 턴도 필요하다. 그것은 SSE로 받은 최근 이벤트에 있다.
     if (!beforeAt) {
-      const bySeq = new Map([...events, ...this.recent].map((event) => [event.seq, event]))
+      const bySeq = new Map(events.map((event) => [event.seq, event]))
+      for (const event of this.recent) {
+        // 지운 원문은 되살리지 않는다. 지움 표식이 SSE로 오기 전에는 recent에 원본이 남아 있다.
+        if (!bySeq.get(event.seq)?.redacted) bySeq.set(event.seq, event)
+      }
       events = [...bySeq.values()].sort((a, b) => a.seq - b.seq)
     }
     return { ok: true, data: { events, has_more: result.data.has_more as boolean } }
@@ -170,7 +174,11 @@ export class EventHub {
   }
 
   private accept(events: EngineEvent[]): void {
-    this.recent = [...this.recent, ...events].slice(-RECENT_LIMIT)
+    const erased = new Set(events.filter((event) => event.type === 'history.redacted').map((event) => event.target_seq))
+    // 창에 남은 원본도 지운다. SSE는 고친 원본을 다시 보내지 않는다.
+    this.recent = [...this.recent, ...events].slice(-RECENT_LIMIT).map((event) => (erased.has(event.seq)
+      ? { ...event, text: undefined, messages: undefined, redacted: true }
+      : event))
     let { typing, unread } = this.store.current.conversation
     const watching = this.outbox.watching?.() ?? true
     for (const event of events) {

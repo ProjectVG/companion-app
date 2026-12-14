@@ -26,7 +26,7 @@ describe('서재 요청과 모델 연결', () => {
       decryptStringAsync: async (data) => ({ result: Buffer.from(data).reverse().toString(), shouldReEncrypt: false }),
     })
     control.mockReset().mockResolvedValue({ ok: true, data: { type: 'data.wiped' } })
-    deps = { hub: { control } as unknown as EventHub, settings, secrets, appChanged: vi.fn(), reconnect: vi.fn(),
+    deps = { hub: { control } as unknown as EventHub, settings, secrets, appChanged: vi.fn(), wiped: vi.fn(), reconnect: vi.fn(),
       saveJson: vi.fn(), saveDiagnostics: vi.fn(), openDataFolder: vi.fn() }
   })
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
@@ -43,8 +43,15 @@ describe('서재 요청과 모델 연결', () => {
     settings.update({ onboarded: true, draft: '쓰던 말' })
     await new Study(deps).handle({ op: 'data.wipe', clearKey: true })
     expect(control).toHaveBeenCalledWith({ type: 'data.wipe', confirm: 'DELETE_ALL' }, 'data.wiped')
+    expect(deps.wiped).toHaveBeenCalled()
     expect(secrets.exists).toBe(false)
     expect(settings.current).toMatchObject({ onboarded: false, draft: '' })
+  })
+
+  it('전체 삭제가 실패하면 미뤄 둔 알림을 그대로 둔다', async () => {
+    control.mockResolvedValue({ ok: false, error: { code: 'engine_unavailable' } })
+    await new Study(deps).handle({ op: 'data.wipe', clearKey: false })
+    expect(deps.wiped).not.toHaveBeenCalled()
   })
 
   it('연결 확인은 모델 조회 한 번이고 원인을 나눈다', async () => {
