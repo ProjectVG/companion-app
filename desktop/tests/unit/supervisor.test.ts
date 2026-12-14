@@ -1,8 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { cleanupOrphan, recordEngine } from '../../src/main/supervisor/orphan'
 import { ProcessSupervisor, type Status, type SupervisorOptions } from '../../src/main/supervisor/process'
 
 const FAKE = fileURLToPath(new URL('../fixtures/fake-engine.mjs', import.meta.url))
@@ -82,6 +84,30 @@ describe('ProcessSupervisor', () => {
     expect(() => process.kill(pid, 0)).toThrow()
   })
 
+  it('강제 종료도 안 들으면 stuck을 알리고 끝내기를 마친다', async () => {
+    const forced: string[] = []
+    let survivor = 0
+    const { supervisor, until } = make('stubborn', {
+      stopTimeoutMs: 100, kill: (pid) => { survivor = pid }, onForcedStop: (path) => forced.push(path),
+    })
+    supervisor.start()
+    await until('ready')
+    await supervisor.stop()
+    expect(forced).toEqual(['stuck'])
+    expect(supervisor.status.phase).toBe('stopped')
+    expect(supervisor.pid).toBeUndefined()
+    process.kill(survivor, 'SIGKILL')
+  }, 15_000)
+
+  it('하위 프로세스가 파이프를 물고 있어도 엔진이 끝나면 끝낸다', async () => {
+    const { supervisor, until } = make('pipe-holder', { stopTimeoutMs: 2000 })
+    supervisor.start()
+    await until('ready')
+    const started = Date.now()
+    await supervisor.stop()
+    expect(Date.now() - started).toBeLessThan(2000)
+  })
+
   it('실행 파일이 없으면 failed', async () => {
     const supervisor = new ProcessSupervisor({
       launch: () => ({ command: join(dir, 'no-such.exe'), args: [] }),
@@ -92,5 +118,46 @@ describe('ProcessSupervisor', () => {
       supervisor.on('status', (status) => status.phase === 'failed' && resolve(status)))
     supervisor.start()
     expect((await failed).detail).toBe('spawn_failed')
+  })
+})
+
+describe('남은 엔진 정리', () => {
+  /** 지난 실행이 남긴 것처럼, 종료 요청을 무시하는 프로세스를 띄우고 기록한다. */
+  async function leftover(dataDir: string) {
+    const child = spawn(process.execPath, [FAKE, 'companion_engine', 'serve', '--data-dir', dataDir],
+      { env: { ...process.env, MODE: 'stubborn' }, stdio: 'pipe' })
+    await new Promise((resolve) => child.stdout.once('data', resolve))
+    const file = join(dir, 'engine-process.json')
+    recordEngine(file, { pid: child.pid!, port: 1 })
+    return { child, file }
+  }
+
+  it('앱 시작 때 남아 있는 우리 엔진을 끝낸다', async () => {
+    const dataDir = join(dir, 'engine')
+    const { child, file } = await leftover(dataDir)
+    const exited = new Promise((resolve) => child.once('exit', resolve))
+    expect(await cleanupOrphan(file, dataDir)).toEqual({ found: 'killed', pid: child.pid, listening: false })
+    await exited
+    expect(existsSync(file)).toBe(false)
+  }, 30_000)
+
+  it('PID가 다른 프로그램의 것이면 건드리지 않는다', async () => {
+    const { child, file } = await leftover(join(dir, 'someone-else'))
+    try {
+      expect(await cleanupOrphan(file, join(dir, 'engine'))).toEqual({ found: 'other', pid: child.pid })
+      expect(() => process.kill(child.pid!, 0)).not.toThrow()
+    } finally {
+      child.kill('SIGKILL')
+    }
+  }, 30_000)
+
+  it('기록이 없거나 이미 끝난 PID면 할 일이 없다', async () => {
+    const file = join(dir, 'engine-process.json')
+    expect(await cleanupOrphan(file, dir)).toEqual({ found: 'none' })
+    const done = spawn(process.execPath, ['-e', ''])
+    await new Promise((resolve) => done.once('exit', resolve))
+    recordEngine(file, { pid: done.pid! })
+    expect(await cleanupOrphan(file, dir)).toEqual({ found: 'none' })
+    expect(existsSync(file)).toBe(false)
   })
 })

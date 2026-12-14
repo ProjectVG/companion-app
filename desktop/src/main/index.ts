@@ -16,6 +16,7 @@ import { Store } from './state/store'
 import { exportDiagnostics } from './study/diagnostics'
 import { Study } from './study/study'
 import { engineLaunch, modelsDir, modelsLaunch, type Responder } from './supervisor/engine'
+import { cleanupOrphan, recordEngine } from './supervisor/orphan'
 import { ProcessSupervisor } from './supervisor/process'
 import { fullscreenDetector } from './system/fullscreen'
 import { createTray } from './system/tray'
@@ -55,6 +56,11 @@ async function main(): Promise<void> {
   const settings = new SettingsStore(join(config.userData, 'app-settings.json'))
   const secrets = new SecretStore(join(config.userData, 'secrets.bin'), safeStorage)
 
+  // 화면과 엔진을 띄우기 전에 지난번에 남은 엔진을 정리한다(데이터 폴더 잠금을 풀기 위해).
+  const pidFile = join(config.userData, 'engine-process.json')
+  const orphan = await cleanupOrphan(pidFile, paths.dataDir)
+  if (orphan.found !== 'none') logger.warn('engine.orphan', { ...orphan })
+
   /** 키·모델·검색 모델이 모두 있어야 실제 모델을 붙인다. */
   async function chooseResponder(): Promise<Responder> {
     if (config.responder !== 'auto') return { kind: config.responder }
@@ -67,6 +73,8 @@ async function main(): Promise<void> {
   const supervisor = new ProcessSupervisor({
     launch: () => engineLaunch(paths, responder, app.getVersion()),
     onStderr: (line) => logger.engineStderr(line),
+    onProcess: (info) => recordEngine(pidFile, info),
+    onForcedStop: (path, pid) => logger.warn('engine.stop.forced', { path, pid }),
   })
   supervisor.on('status', (status) => logger.info('engine.phase', { phase: status.phase, detail: status.detail }))
 
@@ -223,7 +231,17 @@ async function main(): Promise<void> {
     quitting = true
     windows.quitting = true
     hub.close()
-    void Promise.all([models.cancel(), supervisor.stop()]).finally(() => {
+    // 무엇이 걸리든 앱은 끝난다. 남은 엔진은 다음 시작에 정리한다.
+    let timer: NodeJS.Timeout | undefined
+    const deadline = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        logger.warn('app.exit.deadline')
+        resolve()
+      }, 15_000)
+    })
+    const stopped = Promise.all([models.cancel(), supervisor.stop()])
+    void Promise.race([stopped, deadline]).finally(() => {
+      clearTimeout(timer)
       logger.info('app.exit')
       app.exit(0)
     })

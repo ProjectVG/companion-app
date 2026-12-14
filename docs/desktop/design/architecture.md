@@ -143,6 +143,8 @@ type MainState = {
 2. stdout 첫 줄 JSON `{"event":"listening","port":N}` → 포트 확보. 이후 `{"event":"ready"}` 또는 health 폴링(250ms)으로 준비 확인([엔진 API](engine-api.md) E3). 시한 60초(엔진). 음성은 진행 줄(`{"event":"loading","stage":...}`)마다 시한을 새로 잡아 240초 동안 줄이 없으면 실패, 전체 상한 600초. 음성 서버는 앱 시작 때 뒤에서 미리 올린다([R0 결정](r0-decisions.md) 6).
 3. 비정상 종료 → 1s, 4s, 15s 간격 3번 재시작. 그래도 죽으면 `failed` + 진단 버튼. `ready`로 60초 넘게 있었으면 횟수를 0으로 되돌린다.
 4. 앱 종료 → stdin 닫기 → 5초 기다림 → 강제 종료(`taskkill /T /F`).
+   - 강제 종료 뒤에도 남으면 로그(`engine.stop.forced`, path=`stuck`)를 남기고 끝낸다. 종료 전체에도 15초 시한이 있다.
+5. 남은 엔진 정리: 띄울 때 `engine-process.json`에 PID와 포트를 적고, 앱 시작 때 그 PID의 명령줄에 `companion_engine serve`와 이 데이터 폴더가 있을 때만 끝낸다. 포트 응답 여부는 로그에만 남긴다(멈춘 엔진은 응답하지 않는다).
 
 ### 5.2 엔진 상태 기계
 
