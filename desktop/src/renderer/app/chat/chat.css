@@ -1,7 +1,11 @@
 .chat { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.messages { flex: 1; overflow-y: auto; padding: var(--s-4) var(--s-5); display: flex; flex-direction: column; gap: 2px; }
+.messages { flex: 1; overflow-y: auto; padding: var(--s-4) var(--s-5); display: flex; flex-direction: column;
+  overflow-anchor: none; }
 .messages > :first-child { margin-top: auto; }
-.messages .older { align-self: center; }
+.messages .older { align-self: center; flex: none; }
+.rows { position: relative; flex: none; }
+.row-slot { position: absolute; top: 0; left: 0; width: 100%; display: flex; flex-direction: column; padding-bottom: 2px; }
+.bubble.still { animation: none; }
 .date { align-self: center; font: var(--t-caption); color: var(--ink-soft); margin: var(--s-4) 0 var(--s-2); }
 
 .line { display: flex; align-items: flex-end; gap: var(--s-2); }
