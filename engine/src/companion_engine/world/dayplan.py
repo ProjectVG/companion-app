@@ -14,6 +14,10 @@ from .routine import BUSY_ASLEEP, day_set
 
 CATCH_UP_DAYS = 7           # 이보다 오래 비우면 그 앞의 날은 만들지 않는다.
 MAX_TEXT = 80
+MAX_CAPTION = 200
+MAX_POSTS = 2               # 하루. 따라잡기는 지난 날 전체에 CATCH_UP_POSTS개까지다.
+CATCH_UP_POSTS = 3
+ACCOUNTS = ("shop", "personal")
 SKIES = ("clear", "cloudy", "rain", "snow")
 _MONTH_TEMP = (-2, 1, 7, 13, 18, 23, 26, 27, 22, 15, 8, 1)
 _USER_TALK = re.compile(r"사용자|네가|너의|너는|너도|너랑|너한테")
@@ -73,10 +77,11 @@ def _templates(character):
 
 
 def template_day(character, routine, day, tz, *, recent=(), happenings=2, message=None,
-                 message_time=None):
+                 message_time=None, post=None):
     """문장 목록에서 그날의 계획을 고른다. message=None이면 가끔, True면 반드시 1개.
 
     message_time(HH:MM)이 있으면 그 조건을 만족하는 시각에만 말을 둔다.
+    post=None이면 가끔 게시물 1개를 넣는다.
     """
     rng = random.Random("day:" + day.isoformat())
     templates = _templates(character)
@@ -93,7 +98,7 @@ def template_day(character, routine, day, tz, *, recent=(), happenings=2, messag
                 ({"at": rng.choice(times[t["activity"]]), "text": t["text"],
                   "tags": list(t.get("tags", []))} for t in chosen),
                 key=lambda item: _order(routine, item["at"]))),
-            "messages": []}
+            "messages": [], "posts": []}
     sendable = {activity: [at for at in found if message_time is None or message_time(at)]
                 for activity, found in times.items()}
     pool = [t for t in templates.get("messages", []) if sendable.get(t.get("activity"))]
@@ -103,6 +108,16 @@ def template_day(character, routine, day, tz, *, recent=(), happenings=2, messag
         plan["messages"] = [{"at": rng.choice(sendable[picked["activity"]]), "text": picked["text"],
                              "photo_tag": picked.get("photo_tag"),
                              "min_closeness": picked.get("min_closeness", 0)}]
+    posts = [t for t in templates.get("posts", []) if t.get("activity") in times]
+    posts = [t for t in posts if t["caption"] not in recent] or posts
+    if posts and (post or (post is None and rng.random() < 0.6)):
+        picked = rng.choice(posts)
+        at = rng.choice(times[picked["activity"]])
+        later = (minutes(at) + 30) % (24 * 60)
+        plan["posts"] = [{"id": "p1", "at": at, "account": picked["account"],
+                          "photo_tag": picked.get("photo_tag"), "caption": picked["caption"],
+                          "npc_comments": [{"at": f"{later // 60:02d}:{later % 60:02d}", **comment}
+                                           for comment in picked.get("npc_comments", [])]}]
     return plan
 
 
@@ -126,8 +141,8 @@ def validate_day(raw, routine, day, tz, *, people, tags, min_happenings=2, max_h
         raise ValueError("not an object")
     awake = {hhmm[:2] for hhmm, _ in awake_slots(routine, day, tz)}
 
-    def text(value):
-        if not (isinstance(value, str) and value.strip() and len(value) <= MAX_TEXT):
+    def text(value, limit=MAX_TEXT):
+        if not (isinstance(value, str) and value.strip() and len(value) <= limit):
             raise ValueError("bad text")
         return value.strip()
 
@@ -163,9 +178,31 @@ def validate_day(raw, routine, day, tz, *, people, tags, min_happenings=2, max_h
         tag = item.get("photo_tag")
         messages.append({"at": at(item.get("at")), "text": line,
                          "photo_tag": tag if tag in tags else None, "min_closeness": closeness})
+    posts = []
+    raw_posts = raw.get("posts") or []
+    if not isinstance(raw_posts, list):
+        raise ValueError("bad posts")
+    for index, item in enumerate(raw_posts[:MAX_POSTS], 1):
+        caption = text(item.get("caption"), MAX_CAPTION)
+        if item.get("account") not in ACCOUNTS:
+            raise ValueError("unknown account")
+        comments = []
+        for comment in (item.get("npc_comments") or [])[:3]:
+            author = comment.get("author")
+            if author not in people:
+                raise ValueError("unknown person")
+            comments.append({"at": at(comment.get("at")), "author": author,
+                             "text": text(comment.get("text"))})
+        if any(_USER_TALK.search(line) or _YEAR.search(line)
+               for line in (caption, *(c["text"] for c in comments))):
+            raise ValueError("forbidden content")
+        tag = item.get("photo_tag")
+        posts.append({"id": f"p{index}", "at": at(item.get("at")), "account": item["account"],
+                      "photo_tag": tag if tag in tags else None, "caption": caption,
+                      "npc_comments": comments})
     happenings.sort(key=lambda item: _order(routine, item["at"]))
     return {"date": day.isoformat(), "weather": weather_for(day), "source": "model",
-            "happenings": _numbered(happenings), "messages": messages}
+            "happenings": _numbered(happenings), "messages": messages, "posts": posts}
 
 
 INSTRUCTION = """너는 캐릭터의 하루를 적는 기록자다. 입력의 days에 있는 날마다 그 하루를 만든다.
@@ -173,11 +210,17 @@ INSTRUCTION = """너는 캐릭터의 하루를 적는 기록자다. 입력의 da
   시각 at(HH:MM)은 그날 awake 목록의 활동에 맞춘다. text는 한 문장(60자 안팎), 캐릭터 시점의 사실 서술.
 - messages: 친구에게 먼저 보낼 만한 가벼운 말 0~1개. 캐릭터 말투의 text, photo_tag는 입력의 photo_tags 중 하나 또는 null,
   min_closeness는 0~1(친한 사이에만 할 말일수록 크게).
+- posts: 그날 SNS에 올릴 글 0~max_posts개(대부분의 날은 0~1개). account는 가게 계정 "shop" 또는 개인 계정 "personal",
+  caption은 캐릭터 말투의 짧은 글, photo_tag는 photo_tags 중 하나 또는 null. 그날의 happenings와 어긋나지 않는다.
+  npc_comments는 0~2개이고 author는 people에 있는 이름만, at은 글보다 뒤의 깨어 있는 시각이다.
+- days가 여러 날이면 posts는 모두 합쳐 max_posts_total개까지다.
 - 새 사람, 새 장소 이름, 연도를 만들지 않는다. people에는 입력의 people에 있는 이름만 쓴다.
 - 말을 받는 사람에 대해 아무것도 추측하지 않는다.
 - recent에 있는 일과 겹치거나 비슷한 일을 반복하지 않는다. 극적인 사건을 만들지 않는다.
 JSON만 반환한다: {"days": [{"date": "YYYY-MM-DD", "happenings": [{"at": "15:20", "text": "...", "people": [], "tags": []}],
-"messages": [{"at": "13:05", "text": "...", "photo_tag": "lunch", "min_closeness": 0.2}]}]}"""
+"messages": [{"at": "13:05", "text": "...", "photo_tag": "lunch", "min_closeness": 0.2}],
+"posts": [{"at": "12:10", "account": "shop", "caption": "...", "photo_tag": "new_books",
+"npc_comments": [{"at": "12:40", "author": "지은", "text": "..."}]}]}]}"""
 
 
 def build_brief(character, routine, days, tz, *, recent, tags, catch_up):
@@ -190,6 +233,8 @@ def build_brief(character, routine, days, tz, *, recent, tags, catch_up):
         "recent": list(recent),
         "min_happenings": 1 if catch_up else 2,
         "max_happenings": 2 if catch_up else 5,
+        "max_posts": MAX_POSTS,
+        "max_posts_total": CATCH_UP_POSTS if catch_up else MAX_POSTS,
         "days": [{"date": day.isoformat(), "weekday": "월화수목금토일"[day.weekday()],
                   "weather": weather_for(day),
                   "awake": _compact(awake_slots(routine, day, tz, step=60))} for day in days],

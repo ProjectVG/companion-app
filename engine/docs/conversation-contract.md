@@ -166,7 +166,7 @@ reply.delta는 turn_id, attempt, messages(해당 시도의 최신 초안 문자�
 
 | 이벤트·필드 | 내용 |
 |---|---|
-| `life.day_planned` | `life_day`, `weather{sky,temp_c}`, `happening_count`, `post_count`(R3까지 0), `backfilled_days?` |
+| `life.day_planned` | `life_day`, `weather{sky,temp_c}`, `happening_count`, `post_count`(그날 계획의 게시물 수), `backfilled_days?` |
 | `life.happened` | `happening_id`(`날짜:h번호`), `text`, `at`(그 일이 난 시각), `backfilled?`. 대화 이력(`history.page`)에는 없다 |
 | `state.get` | `world: {life_day, weather, happened[]}` 또는 `null`. 아직 안 지난 일은 주지 않는다 |
 | `presence` | `weather`가 하루 계획의 값으로 채워진다 |
