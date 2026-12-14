@@ -134,6 +134,19 @@ class FailureTest(MessengerCase):
         self.assertEqual(self.turn()["attempt"], 2)
         self.assertEqual(len(self.events("message.read")), 1)
 
+    def test_network_restored_retries_at_once(self):
+        self.fail("provider_unreachable")
+        self.responder.fail_with = None
+        self.assertIsNone(self.app.process_next_turn())
+        restored = {"v": 1, "type": "network.restored"}
+        self.assertTrue(self.app.control(restored)["retried"])
+        self.assertEqual(self.turn()["attempt"], 2)
+        self.assertFalse(self.app.control(restored)["retried"])
+
+    def test_network_restored_keeps_rate_limit_wait(self):
+        self.fail("rate_limited")
+        self.assertFalse(self.app.control({"v": 1, "type": "network.restored"})["retried"])
+
     def test_retry_delay_grows(self):
         self.fail("timeout")
         delays = []
@@ -216,6 +229,17 @@ class HistoryControlTest(MessengerCase):
         self.assertIn("김밥", hits[0]["snippet"])
         days = self.control("history.days")["days"]
         self.assertEqual(days, [{"date": "2026-12-01", "messages": 2, "calls": 0, "visits": 0}])
+
+    def test_delete_preview_treats_every_correction_as_the_same_memory(self):
+        self.analyzer.push(lambda context: {"memories": [{
+            "text": "김밥을 좋아한다", "kind": "stated", "scope": "user",
+            "source_seqs": [context["inputs"]["reply_to"][0]["seq"]]}]})
+        self.converse("나 김밥 좋아해")
+        first = self.control("memory.list")["memories"][0]
+        second = self.control("memory.correct", memory_id=first["id"], text="라면을 좋아한다")["memory"]
+        third = self.control("memory.correct", memory_id=second["id"], text="김밥을 좋아한다")["memory"]
+        preview = self.control("memory.delete_preview", memory_id=third["id"])
+        self.assertEqual(preview["sibling_memory_ids"], [])
 
     def test_redact_removes_text_and_the_memory_that_came_from_it(self):
         self.analyzer.push(lambda context: {"memories": [{

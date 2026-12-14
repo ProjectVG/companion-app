@@ -4,8 +4,11 @@
  */
 import koffi from 'koffi'
 
-/** QUNS_BUSY(전체 화면 앱), QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE */
-const FULLSCREEN_STATES = new Set([2, 3, 4])
+/**
+ * 알림을 미룰 상태: NOT_PRESENT(1, 자리 비움·화면 보호기), BUSY(2, 전체 화면 앱),
+ * RUNNING_D3D_FULL_SCREEN(3), PRESENTATION_MODE(4), QUIET_TIME(6, Windows 조용한 시간).
+ */
+const FULLSCREEN_STATES = new Set([1, 2, 3, 4, 6])
 
 export function fullscreenDetector(): () => boolean {
   if (process.platform !== 'win32') return () => false

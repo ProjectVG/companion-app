@@ -43,6 +43,8 @@ export interface AppInfo {
   doNotDisturb: boolean
   theme: 'system' | 'light' | 'dark'
   version: string
+  /** 알림을 누를 때마다 늘어난다. 메시지 화면으로 옮긴다. */
+  openChat: number
 }
 
 /** 엔진이 가진 대화 설정(settings.get). */

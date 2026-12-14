@@ -110,6 +110,11 @@ export class EventHub {
     this.tellAvailability()
   }
 
+  /** 인터넷이 돌아왔다. 일시 실패로 밀린 답을 바로 다시 시도하게 한다. */
+  async networkRestored(): Promise<void> {
+    await this.client?.control({ type: 'network.restored' }).catch(() => {})
+  }
+
   close(): void {
     this.client = null
     this.port = null

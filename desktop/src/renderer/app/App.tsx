@@ -19,6 +19,9 @@ export function App() {
   const [focusSeq, setFocusSeq] = useState<number | null>(null)
   const [jump, setJump] = useState<{ date: string } | null>(null)
 
+  // 알림을 눌러 연 경우 메시지 화면을 보여 준다.
+  const openChat = state?.app.openChat ?? 0
+  useEffect(() => { if (openChat) setScreen('chat') }, [openChat])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const found = event.ctrlKey && SCREENS.find((entry) => entry.key === event.key)

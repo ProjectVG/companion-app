@@ -1,4 +1,4 @@
-import { app, dialog, nativeTheme, Notification, powerMonitor, safeStorage, session, shell } from 'electron'
+import { app, dialog, nativeTheme, net, Notification, powerMonitor, safeStorage, session, shell } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CHANNEL, type WindowKind } from '../shared/ipc'
@@ -100,6 +100,8 @@ async function main(): Promise<void> {
   const detectFullscreen = fullscreenDetector()
   let locked = false
   let fullscreen = false
+  let online = net.isOnline()
+  let openChat = 0
   const watching = () => {
     const window = windows.get('app')
     return !!window && window.isVisible() && window.isFocused()
@@ -108,13 +110,20 @@ async function main(): Promise<void> {
     show: (title, body) => {
       if (!Notification.isSupported()) return
       const notification = new Notification({ title, body })
-      notification.on('click', () => windows.open('app'))
+      notification.on('click', () => {
+        logger.info('notify.clicked')
+        // 서재를 보다 숨긴 창이어도 대화를 보여 준다.
+        openChat += 1
+        void appChanged()
+        windows.open('app')
+      })
       notification.on('show', () => logger.info('notify.shown'))
       notification.on('failed', () => logger.warn('notify.failed'))
       notification.show()
     },
     watching,
-    blocked: () => locked || fullscreen || settings.current.doNotDisturb,
+    // 알리기 직전에 한 번 더 묻는다. 5초 주기 확인 사이에 전체 화면이 될 수 있다.
+    blocked: () => locked || detectFullscreen() || settings.current.doNotDisturb,
     enabled: () => settings.current.onboarded,
     preview: () => settings.current.notificationPreview,
     lastNotified: () => settings.current.notifiedAt,
@@ -136,7 +145,7 @@ async function main(): Promise<void> {
     store.replace('app', {
       onboarded: current.onboarded, hasKey: secrets.exists, model: current.model,
       notificationPreview: current.notificationPreview, doNotDisturb: current.doNotDisturb, theme: current.theme,
-      version: app.getVersion(),
+      version: app.getVersion(), openChat,
     })
     hub.setAvailability({ dnd: current.doNotDisturb })
     tray?.refresh(store.current.conversation.unread)
@@ -151,6 +160,9 @@ async function main(): Promise<void> {
   powerMonitor.on('lock-screen', () => setLocked(true))
   powerMonitor.on('unlock-screen', () => setLocked(false))
   setInterval(() => {
+    const connected = net.isOnline()
+    if (connected && !online) void hub.networkRestored()
+    online = connected
     const next = detectFullscreen()
     if (next === fullscreen) return
     fullscreen = next
