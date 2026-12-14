@@ -2,6 +2,9 @@ import { ipcMain } from 'electron'
 import type { z } from 'zod'
 import { CHANNEL, type AppError, type OverlayConfig, type Result } from '../../shared/ipc'
 import type { EventHub } from '../hub/events'
+import type { ModelPreparer } from '../models/prepare'
+import type { Study } from '../study/study'
+import type { SettingsStore } from '../settings/app-settings'
 import type { Store } from '../state/store'
 import type { WindowManager } from '../windows/manager'
 import { allowed, requests, type RequestChannel } from './contract'
@@ -11,7 +14,7 @@ const refused: AppError = { code: 'internal', retryable: false, userMessage: 'ì²
 type Args<C extends RequestChannel> = z.infer<(typeof requests)[C]['args']>
 
 export function registerHandlers(deps: {
-  windows: WindowManager; store: Store; hub: EventHub; overlayConfig: OverlayConfig
+  windows: WindowManager; store: Store; hub: EventHub; models: ModelPreparer; settings: SettingsStore; study: Study; seen: () => void; overlayConfig: OverlayConfig
 }): void {
   const { windows, store, hub } = deps
 
@@ -28,8 +31,29 @@ export function registerHandlers(deps: {
   }
 
   handle(CHANNEL.stateSnapshot, () => ({ ok: true, data: store.snapshot() }))
-  handle(CHANNEL.convSend, ({ text }) => hub.send(text))
-  handle(CHANNEL.convPage, ({ limit }) => ({ ok: true, data: hub.page(limit) }))
+  handle(CHANNEL.convSend, ({ text, messageId }) => hub.send(text, messageId))
+  handle(CHANNEL.convPage, ({ limit, beforeAt }) => hub.page(limit, beforeAt))
+  handle(CHANNEL.convRetry, ({ turnId, attempt }) => hub.retry(turnId, attempt))
+  handle(CHANNEL.convSearch, ({ query }) => hub.search(query))
+  handle(CHANNEL.convDelete, ({ seq }) => hub.remove(seq))
+  handle(CHANNEL.convDraft, ({ text }) => {
+    if (text !== undefined) deps.settings.update({ draft: text })
+    return { ok: true, data: deps.settings.current.draft }
+  })
+  handle(CHANNEL.study, (request) => deps.study.handle(request))
+  handle(CHANNEL.convSeen, () => {
+    hub.seen()
+    deps.seen()
+    return { ok: true, data: null }
+  })
+  handle(CHANNEL.modelsPrepare, () => {
+    deps.models.start()
+    return { ok: true, data: null }
+  })
+  handle(CHANNEL.modelsCancel, async () => {
+    await deps.models.cancel()
+    return { ok: true, data: null }
+  })
   handle(CHANNEL.overlayConfig, () => ({ ok: true, data: deps.overlayConfig }))
   handle(CHANNEL.overlaySetIgnoreMouse, ({ ignore }) => {
     windows.get('overlay')?.setIgnoreMouseEvents(ignore, { forward: true })

@@ -795,6 +795,7 @@ class Companion:
         "history.days": set(),
         "presence.get": set(),
         "availability.set": set(_AVAILABILITY_FIELDS),
+        "network.restored": set(),
     }
 
     def control(self, request):
@@ -918,9 +919,14 @@ class Companion:
         if target is None:
             raise MemoryRuleError("unknown_memory")
         sources = set(target["source_seqs"])
-        derived = pipeline.derived_seqs(self.engine.events(), sources, self.schedule.list(),
-                                        {target["id"]})
-        chain = {target["id"], target.get("supersedes"), target.get("superseded_by")}
+        # 지울 때처럼 정정 앞뒤 판 전부를 한 기억으로 본다.
+        chain, grown = {target["id"]}, True
+        while grown:
+            linked = {other for m in memories if m["id"] in chain
+                      for other in (m.get("supersedes"), m.get("superseded_by")) if other}
+            grown = not linked <= chain
+            chain |= linked
+        derived = pipeline.derived_seqs(self.engine.events(), sources, self.schedule.list(), chain)
         siblings = [m["id"] for m in memories
                     if m["id"] not in chain and sources.intersection(m.get("source_seqs", ()))]
         return _response("memory.delete_preview", memory_id=target["id"],
@@ -975,6 +981,9 @@ class Companion:
             return _rejected("invalid_request")
         self.availability = {name: request[name] for name in _AVAILABILITY_FIELDS}
         return _response("availability.ack", ok=True)
+
+    def _c_network_restored(self, _):
+        return _response("network.ack", retried=self.engine.hurry_auto_retry(self._now()))
 
     def _c_state_get(self, _):
         try:

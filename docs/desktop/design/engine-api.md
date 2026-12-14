@@ -113,6 +113,7 @@
 - 입력 접수 뒤 `turn.scheduled{turn_id, not_before}` 이벤트. `not_before` = 읽기까지 지연 + 쓰기 시작까지 지연(세계 모델 5절).
 - **읽음은 답이 성공한 뒤에 확정한다**: 턴이 `reply.completed`로 끝나면 그 직전에 `message.read{message_ids, at}`을 내며, `at`은 "읽었어야 할 시각"(접수 + 읽기 지연, 단 지금보다 과거)이다. 턴이 실패하면 읽음을 내지 않는다(읽고 답 안 하는 모습 방지).
 - 실패 처리: 설정으로 풀리는 실패(`auth_failed`, `daily_call_limit_reached`, `quota_exceeded`)는 지금처럼 앱 띠 + 재시도. 일시적 실패(`network`, `timeout`, `rate_limited`)는 메신저 채널에 한해 엔진이 **자동 재예약**한다(1, 5, 15분, 이후 엔진이 다시 온라인을 확인할 때마다). 재예약 중에는 읽음·쓰는 중 표시가 없다.
+  - 온라인 확인은 앱이 한다(엔진은 PC 상태를 보지 않는다). 인터넷이 돌아오면 앱이 `network.restored{}`를 보내고, 엔진은 재예약을 기다리는 턴을 바로 시도하게 당긴다 → `network.ack{retried}`. `rate_limited`로 밀린 턴은 당기지 않는다.
 - 쓰는 중은 별도 이벤트가 없다. 앱이 `turn.started`부터 표시하고, `reply.completed`의 메시지를 하나씩 "쓰는 중(글자 수 × 120ms, 0.8~4초) → 말풍선" 순서로 풀어 보인다.
 - 설정 `world.reply_pace`. 대기 중 입력은 재시작 뒤에도 `not_before`를 지킨다(표에 저장). 앱이 오래 꺼져 있던 동안 쌓인 입력은 따라잡기(세계 모델 4절)가 처리한다.
 

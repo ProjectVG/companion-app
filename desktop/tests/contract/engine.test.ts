@@ -1,4 +1,5 @@
 /** 실제 엔진(echo 응답기)을 관리 실행으로 띄워 main의 연결 계층과 왕복을 확인한다. 모델 호출 없음. */
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,7 +20,7 @@ describe('엔진 관리 실행과 SSE', () => {
   const dir = mkdtempSync(join(tmpdir(), 'contract-'))
   const received: EngineEvent[] = []
   const supervisor = new ProcessSupervisor({
-    launch: () => engineLaunch({ python, source, dataDir: dir }, 'echo', '0.0.0-test'),
+    launch: () => engineLaunch({ python, source, dataDir: dir }, { kind: 'echo' }, '0.0.0-test'),
     restartDelaysMs: [50],
   })
   const store = new Store(() => {})
@@ -27,6 +28,8 @@ describe('엔진 관리 실행과 SSE', () => {
     { backoffMs: [50] })
   const client = () => new EngineClient(supervisor.status.endpoint!)
   const types = () => received.map((event) => event.type)
+  /** main이 SSE로 받아 쥐고 있는 최근 이벤트. */
+  const recent = () => (hub as unknown as { recent: EngineEvent[] }).recent
 
   beforeAll(async () => {
     supervisor.start()
@@ -40,14 +43,19 @@ describe('엔진 관리 실행과 SSE', () => {
   })
 
   it('보낸 말의 답이 SSE로 온다', async () => {
-    const result = await hub.send('계약 시험')
+    // 사람 속도를 끄고 왕복만 본다.
+    await client().control({ type: 'settings.update', changes: { world: { reply_pace: 'fast' } } })
+    const result = await hub.send('계약 시험', randomUUID())
     expect(result.ok).toBe(true)
     await vi.waitFor(() => expect(types()).toContain('reply.completed'), wait)
     // 관리 실행은 대화가 없으면 서하의 첫 인사를 먼저 남긴다.
     expect(types().slice(0, 2)).toEqual(['proactive.sent', 'input.accepted'])
     expect(store.current.conversation.lastSeq).toBe(received.at(-1)!.seq)
     expect(store.current.engine.sessionEpoch).toMatch(/^[0-9a-f]{32}$/)
-    expect(hub.page(1)).toEqual({ events: [received.at(-1)], has_more: true })
+    const page = await hub.page(10)
+    expect(page.ok && page.data.events.map((event) => event.seq)).toEqual(received.map((event) => event.seq))
+    const found = await hub.search('계약')
+    expect(found.ok && found.data.length).toBeGreaterThan(0)
   })
 
   it('wipe 뒤에는 reset하고 새 epoch를 쓴다', async () => {
@@ -55,7 +63,7 @@ describe('엔진 관리 실행과 SSE', () => {
     await client().control({ type: 'data.wipe', confirm: 'DELETE_ALL' })
     await vi.waitFor(() => {
       // 지난 대화는 없고 첫 인사만 새로 남는다.
-      expect(hub.page(10).events.map((event) => [event.seq, event.type])).toEqual([[1, 'proactive.sent']])
+      expect(recent().map((event) => [event.seq, event.type])).toEqual([[1, 'proactive.sent']])
       expect(store.current.conversation.lastSeq).toBe(1)
       expect(store.current.engine.sessionEpoch).not.toBe(before)
       expect(store.current.conversation.connected).toBe(true)
@@ -64,16 +72,17 @@ describe('엔진 관리 실행과 SSE', () => {
 
   it('엔진이 죽으면 다시 띄우고 epoch가 달라 처음부터 다시 읽는다', async () => {
     received.length = 0
-    await hub.send('재시작 전')
+    await client().control({ type: 'settings.update', changes: { world: { reply_pace: 'fast' } } })
+    await hub.send('재시작 전', randomUUID())
     await vi.waitFor(() => expect(types()).toContain('reply.completed'), wait)
     const before = store.current.engine.sessionEpoch
     const count = received.length
-    const total = hub.page(50).events.length
+    const total = recent().length
     process.kill(supervisor.pid!)
     await vi.waitFor(() => {
       expect(store.current.engine.sessionEpoch).not.toBe(before)
       expect(store.current.conversation.connected).toBe(true)
-      expect(hub.page(50).events).toHaveLength(total)
+      expect(recent()).toHaveLength(total)
     }, wait)
     expect(received.length).toBe(count + total)
   })

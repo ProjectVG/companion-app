@@ -214,6 +214,23 @@ class ConversationEngine:
                     and scheduled.get("attempt") == turn["attempt"] + 1
                     and now >= datetime.fromisoformat(scheduled["not_before"]))
 
+    def hurry_auto_retry(self, now):
+        """자동 재예약을 기다리는 턴을 지금으로 당긴다. 호출 제한(rate_limited)은 그대로 둔다."""
+        turn = self._latest_turn()
+        if not turn or turn["state"] != "failed" or not turn["retryable"]:
+            return False
+        scheduled = self.scheduled(turn["turn_id"])
+        if not (scheduled and scheduled.get("auto_retry")
+                and scheduled.get("attempt") == turn["attempt"] + 1
+                and datetime.fromisoformat(scheduled["not_before"]) > now):
+            return False
+        failed = next(e for e in reversed(self._events) if e["type"] == "turn.failed")
+        if failed.get("detail_code") == "rate_limited":
+            return False
+        kept = {key: scheduled[key] for key in ("read_at", "channel", "auto_retry", "attempt")}
+        self.schedule_turn(turn["turn_id"], not_before=now.isoformat(), **kept)
+        return True
+
     def next_turn_id(self):
         started = {e["turn_id"] for e in self._events if e["type"] == "turn.started"}
         return f"turn-{len(started) + 1}"

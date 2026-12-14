@@ -2,13 +2,60 @@
 import { z } from 'zod'
 import { CHANNEL, type WindowKind } from '../../shared/ipc'
 
+const id = z.string().min(1).max(100)
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+
+export const studyRequest = z.discriminatedUnion('op', [
+  z.strictObject({ op: z.literal('memory.list') }),
+  z.strictObject({ op: z.literal('memory.correct'), memoryId: id, text: z.string().min(1).max(500) }),
+  z.strictObject({ op: z.enum(['memory.archive', 'memory.restore', 'memory.deletePreview']), memoryId: id }),
+  z.strictObject({ op: z.literal('memory.delete'), memoryId: id, redactSources: z.boolean() }),
+  z.strictObject({ op: z.literal('history.days') }),
+  z.strictObject({ op: z.literal('engine.settings') }),
+  z.strictObject({
+    op: z.literal('engine.update'),
+    changes: z.strictObject({
+      proactive: z.strictObject({ enabled: z.boolean(), max_per_day: z.int().min(0).max(24),
+        quiet_start: hhmm, quiet_end: hhmm }).partial(),
+      usage: z.strictObject({ daily_call_limit: z.int().min(0).max(100_000) }),
+      world: z.strictObject({ reply_pace: z.enum(['realistic', 'fast']) }),
+      calls: z.strictObject({ enabled: z.boolean(), from: hhmm, to: hhmm, video: z.boolean() }).partial(),
+    }).partial(),
+  }),
+  z.strictObject({
+    op: z.literal('app.update'),
+    changes: z.strictObject({ onboarded: z.boolean(), notificationPreview: z.boolean(), doNotDisturb: z.boolean(),
+      theme: z.enum(['system', 'light', 'dark']), model: z.string().regex(/^[\w.:-]{1,100}$/) }).partial(),
+  }),
+  z.strictObject({ op: z.literal('key.save'), key: z.string().min(8).max(500).regex(/^\S+$/) }),
+  z.strictObject({ op: z.literal('data.wipe'), clearKey: z.boolean() }),
+  z.strictObject({ op: z.enum(['key.clear', 'model.check', 'data.export', 'diagnostics.export', 'folder.open']) }),
+])
+
 export const requests = {
+  [CHANNEL.study]: { windows: ['app'], args: studyRequest },
   [CHANNEL.stateSnapshot]: { windows: ['app', 'overlay', 'call', 'ringing'], args: z.undefined() },
   [CHANNEL.convSend]: {
     windows: ['app', 'overlay', 'call'],
-    args: z.strictObject({ text: z.string().max(4000).refine((text) => text.trim().length > 0) }),
+    args: z.strictObject({
+      text: z.string().max(4000).refine((text) => text.trim().length > 0),
+      messageId: z.uuid(),
+    }),
   },
-  [CHANNEL.convPage]: { windows: ['app'], args: z.strictObject({ limit: z.int().min(1).max(200) }) },
+  [CHANNEL.convPage]: {
+    windows: ['app'],
+    args: z.strictObject({ limit: z.int().min(1).max(200), beforeAt: z.string().max(40).optional() }),
+  },
+  [CHANNEL.convRetry]: {
+    windows: ['app'],
+    args: z.strictObject({ turnId: z.string().min(1).max(100), attempt: z.int().min(1) }),
+  },
+  [CHANNEL.convSearch]: { windows: ['app'], args: z.strictObject({ query: z.string().min(1).max(200) }) },
+  [CHANNEL.convDelete]: { windows: ['app'], args: z.strictObject({ seq: z.int().min(1) }) },
+  [CHANNEL.convDraft]: { windows: ['app'], args: z.strictObject({ text: z.string().max(4000).optional() }) },
+  [CHANNEL.convSeen]: { windows: ['app'], args: z.undefined() },
+  [CHANNEL.modelsPrepare]: { windows: ['app'], args: z.undefined() },
+  [CHANNEL.modelsCancel]: { windows: ['app'], args: z.undefined() },
   [CHANNEL.overlayConfig]: { windows: ['overlay'], args: z.undefined() },
   [CHANNEL.overlaySetIgnoreMouse]: { windows: ['overlay'], args: z.strictObject({ ignore: z.boolean() }) },
 } satisfies Record<string, { windows: WindowKind[]; args: z.ZodType }>

@@ -1,5 +1,5 @@
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
-import { CHANNEL, type ConvApi, type OverlayApi, type StateApi } from '../shared/ipc'
+import { CHANNEL, type ConvApi, type ModelsApi, type OverlayApi, type StateApi, type StudyApi } from '../shared/ipc'
 
 function on<T>(channel: string, listener: (payload: T) => void): () => void {
   const wrapped = (_: IpcRendererEvent, payload: T) => listener(payload)
@@ -15,10 +15,24 @@ export const state: StateApi = {
 }
 
 export const conv: ConvApi = {
-  send: (text) => ipcRenderer.invoke(CHANNEL.convSend, { text }),
-  page: (limit) => ipcRenderer.invoke(CHANNEL.convPage, { limit }),
+  send: (text, messageId) => ipcRenderer.invoke(CHANNEL.convSend, { text, messageId }),
+  page: (limit, beforeAt) => ipcRenderer.invoke(CHANNEL.convPage, { limit, beforeAt }),
+  retry: (turnId, attempt) => ipcRenderer.invoke(CHANNEL.convRetry, { turnId, attempt }),
+  search: (query) => ipcRenderer.invoke(CHANNEL.convSearch, { query }),
+  remove: (seq) => ipcRenderer.invoke(CHANNEL.convDelete, { seq }),
+  draft: (text) => ipcRenderer.invoke(CHANNEL.convDraft, { text }),
+  seen: () => ipcRenderer.invoke(CHANNEL.convSeen),
   onEvents: (listener) => on(CHANNEL.convEvents, listener),
   onDelta: (listener) => on(CHANNEL.convDelta, listener),
+}
+
+export const models: ModelsApi = {
+  prepare: () => ipcRenderer.invoke(CHANNEL.modelsPrepare),
+  cancel: () => ipcRenderer.invoke(CHANNEL.modelsCancel),
+}
+
+export const study: StudyApi = {
+  request: (request) => ipcRenderer.invoke(CHANNEL.study, request),
 }
 
 export const overlay: OverlayApi = {

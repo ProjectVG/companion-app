@@ -1,0 +1,53 @@
+/**
+ * 앱이 소유하는 설정(architecture.md 8절). 대화 규칙(먼저 연락, 조용한 시간 등)은 엔진이 소유한다.
+ * 쓰기는 임시 파일에 쓴 뒤 이름을 바꾼다. 읽을 수 없으면 기본값으로 시작하고 원본은 옆에 남긴다.
+ */
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { z } from 'zod'
+
+const schema = z.object({
+  version: z.literal(1).default(1),
+  onboarded: z.boolean().default(false),
+  /** 실제 응답에 쓰는 OpenAI 모델 ID. 비어 있으면 모델을 연결하지 않는다. */
+  model: z.string().regex(/^[\w.:-]{0,100}$/).default('gpt-6.2-sol'),
+  notificationPreview: z.boolean().default(false),
+  doNotDisturb: z.boolean().default(false),
+  theme: z.enum(['system', 'light', 'dark']).default('system'),
+  packDir: z.string().max(1000).nullable().default(null),
+  draft: z.string().max(4000).default(''),
+  /** 마지막으로 알린 서하 말의 시각. */
+  notifiedAt: z.string().max(40).default(''),
+})
+
+export type AppSettings = z.infer<typeof schema>
+
+export class SettingsStore {
+  private value: AppSettings
+
+  constructor(private readonly path: string) {
+    this.value = read(path)
+  }
+
+  get current(): Readonly<AppSettings> {
+    return this.value
+  }
+
+  update(change: Partial<AppSettings>): AppSettings {
+    this.value = schema.parse({ ...this.value, ...change })
+    mkdirSync(dirname(this.path), { recursive: true })
+    writeFileSync(`${this.path}.tmp`, JSON.stringify(this.value, null, 2), 'utf8')
+    renameSync(`${this.path}.tmp`, this.path)
+    return this.value
+  }
+}
+
+function read(path: string): AppSettings {
+  if (!existsSync(path)) return schema.parse({})
+  try {
+    return schema.parse(JSON.parse(readFileSync(path, 'utf8')))
+  } catch {
+    copyFileSync(path, `${path}.broken`)
+    return schema.parse({})
+  }
+}

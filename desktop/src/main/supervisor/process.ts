@@ -15,6 +15,24 @@ export interface LaunchSpec {
   cwd?: string
 }
 
+export interface ProcessInfo {
+  pid: number
+  port?: number
+}
+
+/** 하위 프로세스까지 끝낸다. */
+export function killTree(pid: number): void {
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/T', '/F', '/PID', String(pid)], { windowsHide: true, timeout: 5000 })
+  } else {
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {
+      // 이미 끝났다.
+    }
+  }
+}
+
 export interface SupervisorOptions {
   /** 실행마다 부른다. */
   launch: () => LaunchSpec
@@ -24,6 +42,12 @@ export interface SupervisorOptions {
   /** 이 시간 이상 ready로 있었으면 재시작 횟수를 다시 센다. */
   stableAfterMs?: number
   onStderr?: (line: string) => void
+  /** 뜬 프로세스를 알린다. 끝난 것을 확인하면 null. */
+  onProcess?: (info: ProcessInfo | null) => void
+  /** stdin을 닫는 것만으로 끝나지 않았을 때. stuck은 강제 종료 뒤에도 남은 것. */
+  onForcedStop?: (path: 'killed' | 'stuck', pid: number) => void
+  /** 강제 종료 방법(시험용). */
+  kill?: (pid: number) => void
 }
 
 export interface Endpoint {
@@ -70,11 +94,25 @@ export class ProcessSupervisor extends EventEmitter<{ status: [Status] }> {
     const child = this.child
     if (child) {
       this.set({ phase: 'stopping', endpoint: null })
-      const exited = new Promise<void>((resolve) => child.once('close', () => resolve()))
+      // close는 하위 프로세스가 파이프를 물고 있으면 오지 않으므로 exit를 본다. 어느 단계든 시한이 있다.
+      const exited = new Promise<boolean>((resolve) => {
+        if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) resolve(true)
+        child.once('exit', () => resolve(true))
+        child.once('error', () => resolve(true))
+      })
+      const within = (ms: number) => {
+        let timer: NodeJS.Timeout | undefined
+        const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), ms) })
+        return Promise.race([exited, late]).finally(() => clearTimeout(timer))
+      }
       child.stdin.end()
-      const timer = setTimeout(() => this.kill(child), this.options.stopTimeoutMs ?? 5000)
-      await exited
-      clearTimeout(timer)
+      if (!(await within(this.options.stopTimeoutMs ?? 5000))) {
+        this.kill(child)
+        const gone = await within(3000)
+        this.options.onForcedStop?.(gone ? 'killed' : 'stuck', child.pid!)
+      }
+      // 남은 프로세스가 있어도 앱 종료와 다음 실행을 막지 않는다. 기록이 남아 다음 시작에 정리한다.
+      if (this.child === child) this.child = null
     }
     this.set({ phase: 'stopped', endpoint: null })
     this.stopping = false
@@ -93,6 +131,12 @@ export class ProcessSupervisor extends EventEmitter<{ status: [Status] }> {
       windowsHide: true,
     })
     this.child = child
+    const pid = child.pid
+    if (pid !== undefined) this.options.onProcess?.({ pid })
+    child.once('exit', () => {
+      // 새 프로세스가 이미 떴으면 그 기록을 지우지 않는다.
+      if (this.child === child || this.child === null) this.options.onProcess?.(null)
+    })
 
     const timeout = this.timer(() => {
       this.current = { ...this.current, detail: 'start_timeout' }
@@ -103,6 +147,7 @@ export class ProcessSupervisor extends EventEmitter<{ status: [Status] }> {
       if (this.child !== child || this.stopping) return
       const message = parseLine(line)
       if (message?.event === 'listening' && typeof message.port === 'number') {
+        if (pid !== undefined) this.options.onProcess?.({ pid, port: message.port })
         this.set({ phase: 'warming', endpoint: { port: message.port, token } })
       } else if (message?.event === 'ready' && this.current.endpoint) {
         this.clear(timeout)
@@ -141,12 +186,7 @@ export class ProcessSupervisor extends EventEmitter<{ status: [Status] }> {
 
   private kill(child: ChildProcessWithoutNullStreams): void {
     if (child.exitCode !== null || child.pid === undefined) return
-    // 하위 프로세스까지 끝낸다.
-    if (process.platform === 'win32') {
-      spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true })
-    } else {
-      child.kill('SIGKILL')
-    }
+    ;(this.options.kill ?? killTree)(child.pid)
   }
 
   private set(next: Status): void {

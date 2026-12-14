@@ -1,0 +1,123 @@
+/**
+ * 대화 줄 목록(screens.md 2절). 보이는 줄만 그리는 가상 목록이다(build-and-test: 메시지 1만 개).
+ * 바닥을 보고 있을 때만 새 말을 따라 내려가고, 위에 옛 말을 붙여도 보던 자리를 지킨다(anchorTo: 'end').
+ */
+import { useVirtualizer } from '@tanstack/react-virtual'
+import { useCallback, useLayoutEffect, useRef, type MouseEvent } from 'react'
+import type { ChatMessage, OutgoingMessage, Row } from './timeline'
+
+const dateFormat = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' })
+const timeFormat = new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const clock = (at: string) => timeFormat.format(new Date(at))
+const BOTTOM_SLACK = 80
+const ROW_ESTIMATE = 48
+/** 끝의 몇 줄만 나타나는 움직임을 준다. 스크롤해 다시 그리는 옛 줄은 움직이지 않는다. */
+const ANIMATED_TAIL = 4
+
+export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight }: {
+  rows: Row[]
+  hasMore: boolean
+  onOlder: () => void
+  onRetry: (outgoing: OutgoingMessage) => void
+  onMenu: (message: ChatMessage, event: MouseEvent) => void
+  highlight: number | null
+}) {
+  const list = useRef<HTMLDivElement>(null)
+  const sizer = useRef<HTMLDivElement>(null)
+  const started = useRef(false)
+  // 함수가 바뀌면 전체 높이를 다시 계산하므로(1만 줄) 줄이 바뀔 때만 새로 만든다.
+  const getItemKey = useCallback((index: number) => rows[index]!.key, [rows])
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => list.current,
+    getItemKey,
+    estimateSize: () => ROW_ESTIMATE,
+    scrollMargin: sizer.current?.offsetTop ?? 0,
+    anchorTo: 'end',
+    followOnAppend: true,
+    scrollEndThreshold: BOTTOM_SLACK,
+    overscan: 8,
+    // 서재를 보는 동안(화면 숨김)에는 높이가 0으로 재진다. 그 값은 쓰지 않는다.
+    measureElement: (element) => (element as HTMLElement).offsetHeight || ROW_ESTIMATE,
+  })
+
+  useLayoutEffect(() => {
+    if (started.current || rows.length === 0) return
+    started.current = true
+    virtualizer.scrollToEnd()
+  }, [rows.length, virtualizer])
+
+  useLayoutEffect(() => {
+    if (highlight === null) return
+    const index = rows.findIndex((row) => row.kind === 'message' && row.message.seq === highlight)
+    if (index >= 0) virtualizer.scrollToIndex(index, { align: 'center' })
+  }, [highlight]) // eslint-disable-line react-hooks/exhaustive-deps -- 고를 때 한 번만 옮긴다.
+
+  function onScroll() {
+    if (list.current!.scrollTop === 0 && hasMore) onOlder()
+  }
+
+  return (
+    <div className="messages" ref={list} onScroll={onScroll} tabIndex={0} aria-label="서하와 나눈 메시지">
+      {hasMore && <button type="button" className="quiet older" onClick={onOlder}>이전 메시지 보기</button>}
+      <div className="rows" ref={sizer} style={{ height: virtualizer.getTotalSize() }}>
+        {virtualizer.getVirtualItems().map((item) => (
+          <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} className="row-slot"
+            style={{ transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)` }}>
+            <Line row={rows[item.index]!} fresh={item.index >= rows.length - ANIMATED_TAIL} highlight={highlight}
+              onRetry={onRetry} onMenu={onMenu} />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function Line({ row, fresh, highlight, onRetry, onMenu }: {
+  row: Row
+  fresh: boolean
+  highlight: number | null
+  onRetry: (outgoing: OutgoingMessage) => void
+  onMenu: (message: ChatMessage, event: MouseEvent) => void
+}) {
+  if (row.kind === 'date') return <div className="date">{dateFormat.format(new Date(row.at))}</div>
+  const still = fresh ? '' : ' still'
+  if (row.kind === 'typing') {
+    return (
+      <div className={`line seoha${row.first ? ' first' : ''}`}>
+        <span className="face" aria-hidden="true">{row.first ? '서' : ''}</span>
+        <div className="bubble typing" role="status" data-testid="typing">쓰는 중</div>
+      </div>
+    )
+  }
+  if (row.kind === 'outgoing') {
+    return (
+      <div className={`line you${row.first ? ' first' : ''}`}>
+        {row.outgoing.failed && (
+          <button type="button" className="quiet failed" onClick={() => onRetry(row.outgoing)}>
+            <span className="dot" aria-hidden="true" />보내지 못했어요 · 다시 보내기
+          </button>
+        )}
+        <div className={`bubble${still}${row.outgoing.failed ? '' : ' sending'}`}>{row.outgoing.text}</div>
+      </div>
+    )
+  }
+  const { message } = row
+  const you = message.from === 'you'
+  return (
+    <div data-seq={message.seq}
+      className={`line ${message.from}${row.first ? ' first' : ''}${highlight === message.seq ? ' found' : ''}`}>
+      {!you && <span className="face" aria-hidden="true">{row.first ? '서' : ''}</span>}
+      {you && (
+        <span className="meta">
+          {message.unread && <span className="unread" aria-label="서하가 아직 안 읽음" data-testid="unread">1</span>}
+          {row.last && <time dateTime={message.at}>{clock(message.at)}</time>}
+        </span>
+      )}
+      <div className={`bubble${still}${message.redacted ? ' removed' : ''}`} onContextMenu={(event) => onMenu(message, event)}>
+        {message.redacted ? '지운 메시지' : message.text}
+      </div>
+      {!you && row.last && <span className="meta"><time dateTime={message.at}>{clock(message.at)}</time></span>}
+    </div>
+  )
+}

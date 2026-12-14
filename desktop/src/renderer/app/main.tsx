@@ -1,4 +1,9 @@
 import { mount } from '../shared/mount'
-import { Diagnostics } from './Diagnostics'
+import { App } from './App'
+import '../shared/fonts.css'
+import '../shared/tokens.css'
+import '../shared/ui/ui.css'
+import './app.css'
+import './chat/chat.css'
 
-mount(<Diagnostics />)
+mount(<App />)

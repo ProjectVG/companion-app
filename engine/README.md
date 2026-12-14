@@ -38,7 +38,11 @@ python -B -m unittest discover -s engine/tests -v
 | `onnx-mixed`(기본) | 임베딩은 8비트, 재정렬은 정밀도 그대로 |
 | `onnx-int8` | ONNX Runtime, 8비트. 메모리가 가장 작지만 품질 관문을 넘지 못했다(관련 없는 기억을 더 자주 꺼냄) |
 
-`onnx-*`는 먼저 모델을 변환해야 한다. 위치는 `--search-models-dir`(또는 `COMPANION_SEARCH_MODELS`), 기본은 `<data-dir>/models`다. 변환 파일은 커밋하지 않는다.
+`onnx-*`는 먼저 모델을 변환해야 한다. 앱이 쓰는 `onnx-mixed` 구성은 다음 명령으로 만든다(데스크톱 앱이 부르는 것과 같다). HuggingFace 캐시에 원본이 없으면 `--download`를 줘야 내려받고(약 4.6GB), 변환 뒤 지운다. 진행은 stdout JSON 줄로 낸다.
+
+    python -m companion_engine fetch-models --dest <data-dir>/models [--download]
+
+ 위치는 `--search-models-dir`(또는 `COMPANION_SEARCH_MODELS`), 기본은 `<data-dir>/models`다. 변환 파일은 커밋하지 않는다.
 
     python engine/scripts/convert_search_models.py --out DIR --precision int8
     python engine/scripts/convert_search_models.py --out DIR --precision fp32

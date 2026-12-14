@@ -1,0 +1,115 @@
+/** 서재와 첫 실행의 요청을 처리한다. electron 대화상자 같은 것은 밖에서 받는다. */
+import type { AppError, Result, StudyRequest } from '../../shared/ipc'
+import type { EventHub } from '../hub/events'
+import type { SettingsStore } from '../settings/app-settings'
+import type { SecretStore } from '../settings/secrets'
+import { checkModel } from '../settings/model-check'
+
+export interface StudyDeps {
+  hub: EventHub
+  settings: SettingsStore
+  secrets: SecretStore
+  /** 앱 설정이 바뀌면 상태와 알림·테마에 반영한다. */
+  appChanged(): void
+  /** 전체 삭제 뒤. 메모리에 들고 있는 대화 글(미뤄 둔 알림)을 버린다. */
+  wiped(): void
+  /** 키나 모델이 바뀌면 엔진을 다시 띄운다. */
+  reconnect(): void
+  /** 저장 위치를 물어 data를 쓴다. 닫으면 false. */
+  saveJson(name: string, data: unknown): Promise<boolean>
+  saveDiagnostics(): Promise<boolean>
+  openDataFolder(): Promise<void>
+  check?: typeof checkModel
+}
+
+const ok = <T>(data: T): Result<T> => ({ ok: true, data })
+
+export class Study {
+  constructor(private readonly deps: StudyDeps) {}
+
+  async handle(request: StudyRequest): Promise<Result<unknown>> {
+    const { hub, settings, secrets } = this.deps
+    switch (request.op) {
+      case 'memory.list':
+        return pick(await hub.control({ type: 'memory.list' }, 'memory.list'), 'memories')
+      case 'memory.correct':
+        return pick(await hub.control({ type: request.op, memory_id: request.memoryId, text: request.text },
+          'memory.updated'), 'memory')
+      case 'memory.archive':
+      case 'memory.restore':
+        return empty(await hub.control({ type: request.op, memory_id: request.memoryId }, 'memory.updated'))
+      case 'memory.deletePreview':
+        return hub.control({ type: 'memory.delete_preview', memory_id: request.memoryId }, 'memory.delete_preview')
+      case 'memory.delete':
+        return empty(await hub.control({ type: request.op, memory_id: request.memoryId,
+          redact_sources: request.redactSources }, 'memory.deleted'))
+      case 'history.days':
+        return pick(await hub.control({ type: 'history.days' }, 'history.days'), 'days')
+      case 'engine.settings':
+        return hub.control({ type: 'settings.get' }, 'settings.state')
+      case 'engine.update':
+        return hub.control({ type: 'settings.update', changes: request.changes }, 'settings.state')
+      case 'app.update': {
+        const modelChanged = request.changes.model !== undefined && request.changes.model !== settings.current.model
+        settings.update(request.changes)
+        this.deps.appChanged()
+        if (modelChanged) this.deps.reconnect()
+        return ok(null)
+      }
+      case 'key.save':
+        try {
+          await secrets.save(request.key)
+        } catch {
+          return failure('API 키를 저장하지 못했어요.')
+        }
+        this.deps.appChanged()
+        this.deps.reconnect()
+        return ok(null)
+      case 'key.clear':
+        secrets.clear()
+        this.deps.appChanged()
+        this.deps.reconnect()
+        return ok(null)
+      case 'model.check': {
+        const key = await secrets.load()
+        if (!key) return ok('auth_failed')
+        return ok(await (this.deps.check ?? checkModel)(key, settings.current.model))
+      }
+      case 'data.export': {
+        const result = await hub.control({ type: 'data.export' }, 'data.export')
+        if (!result.ok) return result
+        return ok(await this.deps.saveJson(`seoha-data-${new Date().toISOString().slice(0, 10)}.json`, result.data))
+      }
+      case 'data.wipe': {
+        const result = await hub.control({ type: 'data.wipe', confirm: 'DELETE_ALL' }, 'data.wiped')
+        if (!result.ok) return result
+        this.deps.wiped()
+        settings.update({ draft: '', notifiedAt: '' })
+        if (request.clearKey) {
+          secrets.clear()
+          settings.update({ onboarded: false })
+          this.deps.reconnect()
+        }
+        this.deps.appChanged()
+        return ok(null)
+      }
+      case 'diagnostics.export':
+        try {
+          return ok(await this.deps.saveDiagnostics())
+        } catch {
+          return failure('진단 파일을 만들지 못했어요.')
+        }
+      case 'folder.open':
+        await this.deps.openDataFolder()
+        return ok(null)
+    }
+  }
+}
+
+const pick = (result: Result<Record<string, unknown>>, key: string): Result<unknown> =>
+  result.ok ? ok(result.data[key]) : result
+const empty = (result: Result<unknown>): Result<null> => (result.ok ? ok(null) : result)
+
+function failure(userMessage: string): { ok: false; error: AppError } {
+  return { ok: false, error: { code: 'internal', retryable: true, userMessage, action: 'retry' } }
+}
