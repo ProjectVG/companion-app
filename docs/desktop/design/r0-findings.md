@@ -78,7 +78,7 @@ bge-m3(임베딩)와 bge-reranker-v2-m3(재정렬) 두 개를 따로 띄운 프�
 
 ### 검색 모델 ONNX 적용과 품질 관문 (2026-12-14)
 
-`serve --search-backend`로 `torch`(기본), `onnx-fp32`, `onnx-mixed`(임베딩 int8 + 재정렬 fp32), `onnx-int8`을 고를 수 있게 했다. 기본값은 바꾸지 않았다.
+`serve --search-backend`로 `torch`, `onnx-fp32`, `onnx-mixed`(임베딩 int8 + 재정렬 fp32), `onnx-int8`을 고를 수 있게 했다. 측정 뒤 설계 승인을 받아 기본값을 `onnx-mixed`로 바꿨고(엔진 예산 2.5GB), 변환한 모델이 없으면 `torch`로 내려간다.
 
 관문: memory-lab test 세트(24개 시나리오, 탐침 402개)를 저장된 LLM 응답만으로 다시 돌렸다(API 호출 없음, 추출 실패 0). `engine/eval/search_backend_gate.py`. 문턱 `rerank_floor`는 -9.3 그대로다.
 

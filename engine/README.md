@@ -29,17 +29,18 @@ python -B -m unittest discover -s engine/tests -v
 
 ### 검색 모델 실행 방식
 
-`serve --search-backend`(또는 환경변수 `COMPANION_SEARCH_BACKEND`)로 고른다.
+`serve --search-backend`(또는 환경변수 `COMPANION_SEARCH_BACKEND`)로 고른다. 고르지 않으면 `onnx-mixed`이고, 변환한 모델이 없으면 로그를 한 줄 남기고 `torch`로 돈다. 직접 고른 `onnx-*`의 파일이 없으면 시작하지 않는다.
 
 | 값 | 내용 |
 |---|---|
-| `torch`(기본) | PyTorch. 로컬 모델 캐시를 그대로 쓴다 |
+| `torch` | PyTorch. 로컬 모델 캐시를 그대로 쓴다 |
 | `onnx-fp32` | ONNX Runtime, 정밀도 그대로 |
-| `onnx-mixed` | 임베딩은 8비트, 재정렬은 정밀도 그대로 |
+| `onnx-mixed`(기본) | 임베딩은 8비트, 재정렬은 정밀도 그대로 |
 | `onnx-int8` | ONNX Runtime, 8비트. 메모리가 가장 작지만 품질 관문을 넘지 못했다(관련 없는 기억을 더 자주 꺼냄) |
 
 `onnx-*`는 먼저 모델을 변환해야 한다. 위치는 `--search-models-dir`(또는 `COMPANION_SEARCH_MODELS`), 기본은 `<data-dir>/models`다. 변환 파일은 커밋하지 않는다.
 
+    python engine/scripts/convert_search_models.py --out DIR --precision int8
     python engine/scripts/convert_search_models.py --out DIR --precision fp32
 
 품질 관문은 `python engine/eval/search_backend_gate.py --help`, 결과는 [R0 실측 결과](../docs/desktop/design/r0-findings.md)에 있다.

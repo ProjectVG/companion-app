@@ -1,10 +1,15 @@
-"""검색 모델(임베딩·재정렬) 구성. 백엔드는 torch(PyTorch, 기본), onnx-int8, onnx-fp32, onnx-mixed."""
+"""검색 모델(임베딩·재정렬) 구성. 백엔드는 onnx-mixed(기본), torch(PyTorch), onnx-int8, onnx-fp32."""
 
+import logging
+from importlib.util import find_spec
 from pathlib import Path
+
+log = logging.getLogger("companion_engine.search")
 
 # ONNX 백엔드의 (임베딩, 재정렬) 정밀도
 PRECISIONS = {"onnx-int8": ("int8", "int8"), "onnx-fp32": ("fp32", "fp32"), "onnx-mixed": ("int8", "fp32")}
 BACKENDS = ("torch", *PRECISIONS)
+DEFAULT_BACKEND = "onnx-mixed"
 
 
 def missing_models(backend: str, models_dir: Path) -> list[str]:
@@ -15,6 +20,18 @@ def missing_models(backend: str, models_dir: Path) -> list[str]:
              for name, precision in zip((EMBEDDER, RERANKER), PRECISIONS[backend])
              for part in ("model.onnx", "tokenizer.json"))
     return [f"{path.parent.name}/{path.name}" for path in files if not path.is_file()]
+
+
+def resolve_backend(requested: str | None, models_dir: Path) -> str:
+    """고른 백엔드는 그대로 쓴다. 고르지 않았으면 기본값을 쓰되, 준비가 안 됐으면 torch로 내려간다."""
+    if requested:
+        return requested
+    missing = [name for name in ("onnxruntime", "tokenizers") if find_spec(name) is None]
+    missing = missing or missing_models(DEFAULT_BACKEND, models_dir)
+    if not missing:
+        return DEFAULT_BACKEND
+    log.warning("%s 준비 안 됨(%s), torch로 실행", DEFAULT_BACKEND, ", ".join(missing))
+    return "torch"
 
 
 def build_search_models(backend: str, cache_dir: Path, models_dir: Path):
