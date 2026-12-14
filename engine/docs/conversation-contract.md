@@ -161,3 +161,18 @@ reply.delta는 turn_id, attempt, messages(해당 시도의 최신 초안 문자�
 | SSE `presence` | 캐릭터의 지금 상태. id가 없고 로그에 남지 않는다 |
 
 제어 API에 `memory.delete_preview`, `history.redact`, `history.search`, `history.days`, `presence.get`, `availability.set`과 `settings.update`의 `usage`·`world`·`calls` 키를 더했다. `serve --managed`는 시작할 수 없으면 `{"event":"fatal","code":"data_locked"|"schema_too_new"}`를 내고 종료 코드 3·4로 끝난다.
+
+## 11. 데스크톱 추가분 (M2 R2)
+
+| 이벤트·필드 | 내용 |
+|---|---|
+| `life.day_planned` | `life_day`, `weather{sky,temp_c}`, `happening_count`, `post_count`(R3까지 0), `backfilled_days?` |
+| `life.happened` | `happening_id`(`날짜:h번호`), `text`, `at`(그 일이 난 시각), `backfilled?`. 대화 이력(`history.page`)에는 없다 |
+| `state.get` | `world: {life_day, weather, happened[]}` 또는 `null`. 아직 안 지난 일은 주지 않는다 |
+| `presence` | `weather`가 하루 계획의 값으로 채워진다 |
+| `proactive.sent` | 선택 `attachments:[{type:"photo", photo_id}]`, `backfilled`. 하루 계획의 말은 `trigger.kind="character_life"`, `id="plan:날짜"` |
+| `reply.completed` | 꺼져 있어 답할 때를 놓친 메신저 답은 `at`이 원래 `not_before`이고 `backfilled` |
+| `serve --pack DIR` | `pack.json`, `photos/photos.json`만 읽는다 |
+
+`backfilled` 이벤트는 `seq`가 지금 순서이고 `at`이 과거다. 화면은 `at`으로 정렬한다.
+연달아 먼저 말하지 않는 규칙(7절)은 따라잡기에도 그대로 적용한다.
