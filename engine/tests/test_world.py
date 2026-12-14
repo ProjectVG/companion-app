@@ -83,7 +83,7 @@ class PacingTest(unittest.TestCase):
         self.assertLessEqual(max(values), high)
 
     def test_delay_ranges_follow_busyness(self):
-        for moment, read, write in ((at(15, 21), (2, 20), (0, 0)),        # 한가
+        for moment, read, write in ((at(15, 22), (2, 20), (0, 0)),        # 한가
                                     (at(15, 15), (10, 180), (0, 20)),     # 보통
                                     (at(15, 11), (120, 900), (0, 60))):   # 바쁨
             reads, writes, _ = self.delays(moment)

@@ -31,11 +31,12 @@ engine/src/companion_engine/world/
 "life": {
   "wake": "08:00",
   "weekly": [
-    {"days": "tue-sun", "from": "08:00", "to": "10:00", "activity": "morning", "place": "home",  "outfit": "home",  "busy": 1},
-    {"days": "tue-sun", "from": "10:00", "to": "13:00", "activity": "open_shop", "place": "shop", "outfit": "shop", "busy": 2},
+    {"days": "tue-sun", "from": "08:00", "to": "11:00", "activity": "morning", "place": "home",  "outfit": "home",  "busy": 1},
+    {"days": "tue-sun", "from": "11:00", "to": "12:00", "activity": "open_shop", "place": "shop", "outfit": "shop", "busy": 2},
+    {"days": "tue-sun", "from": "12:00", "to": "13:00", "activity": "shop",    "place": "shop",  "outfit": "shop",  "busy": 1},
     {"days": "tue-sun", "from": "13:00", "to": "14:00", "activity": "lunch",   "place": "shop",  "outfit": "shop",  "busy": 1},
-    {"days": "tue-sun", "from": "14:00", "to": "19:00", "activity": "shop",    "place": "shop",  "outfit": "shop",  "busy": 1},
-    {"days": "tue-sun", "from": "19:00", "to": "20:00", "activity": "closing", "place": "shop",  "outfit": "shop",  "busy": 2},
+    {"days": "tue-sun", "from": "14:00", "to": "21:00", "activity": "shop",    "place": "shop",  "outfit": "shop",  "busy": 1},
+    {"days": "tue-sun", "from": "21:00", "to": "22:00", "activity": "closing", "place": "shop",  "outfit": "shop",  "busy": 2},
     {"days": "*",       "from": "20:00", "to": "23:30", "activity": "evening", "place": "home",  "outfit": "home",  "busy": 0},
     {"days": "*",       "from": "23:30", "to": "08:00", "activity": "sleep",   "place": "home",  "outfit": "home",  "busy": 3},
     {"days": "mon",     "from": "08:00", "to": "10:00", "activity": "sleep_in", "place": "home", "outfit": "home",  "busy": 3},
