@@ -5,21 +5,29 @@
 - GET  /v1/health       : 상태
 - GET  /v1/events       : 확정 이벤트·휘발성 초안 SSE
 - GET  /v1/metrics      : 원문 없는 최근 지연 지표
-- GET  /                : 검증용 최소 화면(M2 GUI가 아님)
+- GET  /                : 검증용 최소 화면(M2 GUI가 아님). 토큰을 쓰면 끈다.
+
+루프백에 묶어도 사용자가 연 웹페이지는 이 주소로 요청을 보낼 수 있으므로 모든 GET·POST를
+검사한다. Host는 루프백 이름이어야 하고(DNS 리바인딩), Origin이 있으면 같은 출처여야 하며,
+POST 본문은 application/json만 받는다(사전 요청 없는 교차 출처 POST 차단). token을 주면
+Authorization: Bearer가 일치해야 한다.
 
 배경 작업자가 대기 중인 턴을 처리하고 주기적으로 먼저 말 걸기 정책을 확인한다.
 창(브라우저)이 닫혀 있어도 서버가 실행 중이면 먼저 온 메시지가 로그에 남는다.
 운영 기록에는 메서드·경로·상태 코드만 남긴다(NFR-07).
 """
 
+import hmac
 import json
 import logging
+import re
 import threading
 import time
 from urllib.parse import urlsplit, parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MAX_BODY = 1_000_000
+_LOOPBACK_HOST = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", re.IGNORECASE)
 log = logging.getLogger("companion_engine.server")
 
 PAGE = """<!doctype html><html lang="ko"><meta charset="utf-8">
@@ -73,8 +81,38 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         log.info("%s %s %d", self.command, self.path.split("?")[0], status)
 
+    def _refusal(self):
+        """요청을 거부할 (상태, 코드). 통과하면 None. 헤더 값은 기록하지 않는다."""
+        hosts = self.headers.get_all("Host", [])
+        if len(hosts) != 1 or not _LOOPBACK_HOST.fullmatch(hosts[0]):
+            return 403, "forbidden_host"
+        origins = self.headers.get_all("Origin", [])
+        if origins and (len(origins) != 1
+                        or origins[0].lower() != "http://" + hosts[0].lower()):
+            return 403, "forbidden_origin"
+        token = self.server.token
+        if token is not None:
+            scheme, _, value = self.headers.get("Authorization", "").partition(" ")
+            if scheme.lower() != "bearer" or not hmac.compare_digest(
+                    value.strip().encode("utf-8"), token.encode("utf-8")):
+                return 401, "unauthorized"
+        return None
+
+    def _reject(self, status, code):
+        # 본문을 남긴 채 닫으면 Windows에서 응답 대신 연결 재설정이 갈 수 있어 읽고 버린다.
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if 0 < length <= MAX_BODY:
+            self.rfile.read(length)
+        self._send(status, {"v": 1, "type": "rejected", "code": code})
+
     def do_GET(self):
-        if self.path == "/":
+        refusal = self._refusal()
+        if refusal:
+            return self._reject(*refusal)
+        if self.path == "/" and self.server.token is None:
             self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
         elif urlsplit(self.path).path == "/v1/events":
             self._stream_events()
@@ -126,11 +164,16 @@ class _Handler(BaseHTTPRequestHandler):
             stream.close()
 
     def do_POST(self):
+        refusal = self._refusal()
+        if refusal:
+            return self._reject(*refusal)
         routes = {"/v1/conversation": self.server.companion.handle,
                   "/v1/control": self.server.companion.control}
         route = routes.get(self.path)
         if route is None:
-            return self._send(404, {"v": 1, "type": "rejected", "code": "not_found"})
+            return self._reject(404, "not_found")
+        if self.headers.get_content_type() != "application/json":
+            return self._reject(415, "unsupported_media_type")
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
@@ -155,12 +198,14 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class CompanionServer:
-    def __init__(self, companion, *, host="127.0.0.1", port=8765, tick_seconds=30.0):
+    def __init__(self, companion, *, host="127.0.0.1", port=8765, tick_seconds=30.0,
+                 token=None):
         if host not in ("127.0.0.1", "localhost", "::1"):
             raise ValueError("local loopback only")
         self.companion = companion
         self.httpd = ThreadingHTTPServer((host, port), _Handler)
         self.httpd.companion = companion
+        self.httpd.token = token or None
         self.httpd.wake = threading.Event()
         self.tick_seconds = tick_seconds
         self._stop = threading.Event()

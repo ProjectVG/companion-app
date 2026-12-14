@@ -91,6 +91,13 @@ OpenAI Responses API, `gpt-6.2-sol`, 추론 강도 미지정(모델 기본값), 
 - 정정한 옛값이 "최근 네 답의 첫마디"를 거쳐 한 번 더 모델에 갈 수 있다(B-3). 삭제한 답변에서 추출된 캐릭터 기억은 남는다.
 - torch가 CPU 빌드라 검색 모델이 GPU를 쓰지 않는다.
 
+## 서버 접근 보호 (2026-12-14)
+
+M2 설계 중 확인한 문제를 Claude Sonnet 5.5가 고쳤다. 실제 API는 부르지 않았다.
+
+- 서버가 출처를 검사하지 않아 `text/plain`으로 보낸 `data.wipe`·`data.export`가 받아들여졌다. `Host`·`Origin`·`Content-Type`·토큰 검사를 추가했다([조건](../README.md#로컬-서버-접근-조건), `test_server_access`).
+- echo 서버의 검증 화면에서 전송과 응답을 확인했다.
+
 ## LLM 외 경계 리팩토링 (기억·저장소·대화 단계·전송)
 
 2026-12-03 검증. Claude Opus 5.5가 설계하고 Claude Sonnet 5.5가 구현했다. Windows에서 기존 회귀 검사와 신규 교체 검사를 포함해 전체 178개가 통과했다.

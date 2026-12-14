@@ -1,6 +1,7 @@
 """실행: python -m companion_engine serve [--data-dir DIR] [--port N] [--responder none|echo]
 
 PYTHONPATH에 engine/src를 넣거나 engine/src에서 실행한다.
+환경변수 COMPANION_TOKEN이 있으면 모든 요청에 Authorization: Bearer가 필요하고 검증 화면은 끈다.
 """
 
 import argparse
@@ -87,9 +88,13 @@ def main(argv=None):
                           memory_factory=memory_factory, usage_meter=usage_meter)
     if warmup is not None:
         companion.start_warmup(warmup)
-    server = CompanionServer(companion, port=args.port, tick_seconds=args.tick_seconds)
+    token = os.environ.get("COMPANION_TOKEN") or None
+    server = CompanionServer(companion, port=args.port, tick_seconds=args.tick_seconds,
+                             token=token)
     server.start()
     print(f"서버 실행 중: {server.address}  (응답 생성기: {responder.name}, Ctrl+C로 종료)")
+    if token:
+        print("COMPANION_TOKEN 사용: 요청에 Authorization 헤더가 필요하고 검증 화면은 꺼집니다.")
     if args.responder == "echo":
         print("주의: 모의 응답입니다. 대화 품질 평가에 쓰지 마세요.")
     try:
