@@ -50,10 +50,12 @@ class QwenTts:
         self._model = None
 
     def load(self, progress):
-        progress("tts")
+        # 진행 줄 사이가 무진행 시한(240초)을 넘지 않게 나눈다. 디스크 캐시가 식으면 라이브러리 읽기만으로도 오래 걸린다.
+        progress("import")
         import torch
         from faster_qwen3_tts import FasterQwen3TTS
 
+        progress("tts")
         self._model = FasterQwen3TTS.from_pretrained(
             self.model_dir, device="cuda", dtype=torch.bfloat16, attn_implementation="sdpa", max_seq_len=2048)
         progress("warmup")
