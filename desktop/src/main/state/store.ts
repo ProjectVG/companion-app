@@ -4,6 +4,7 @@ import type { MainState, Patch, Snapshot } from '../../shared/ipc'
 export const initialState = (): MainState => ({
   engine: { phase: 'stopped', memoryReady: false, sessionEpoch: null },
   conversation: { lastSeq: 0, connected: false, typing: false },
+  models: { phase: 'missing' },
 })
 
 export class Store {
@@ -20,8 +21,16 @@ export class Store {
     return { rev: this.rev, state: structuredClone(this.state) }
   }
 
+  /** 이전 값의 필드가 남으면 안 되는 상태(models)는 통째로 바꾼다. */
+  replace<K extends keyof MainState>(key: K, value: MainState[K]): void {
+    this.publishKey(key, value)
+  }
+
   update<K extends keyof MainState>(key: K, change: Partial<MainState[K]>): void {
-    const next = { ...this.state[key], ...change }
+    this.publishKey(key, { ...this.state[key], ...change })
+  }
+
+  private publishKey<K extends keyof MainState>(key: K, next: MainState[K]): void {
     if (JSON.stringify(next) === JSON.stringify(this.state[key])) return
     this.state = { ...this.state, [key]: next }
     this.rev += 1

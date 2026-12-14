@@ -8,6 +8,10 @@ PYTHONPATH에 engine/src를 넣거나 engine/src에서 실행한다.
   다른 출력은 모두 stderr로 보낸다.
 - stdin이 닫히면(EOF) 진행 중인 쓰기를 마치고 종료 코드 0으로 끝난다. 앱이 죽어도 파이프가
   닫히므로 엔진이 고아로 남지 않는다.
+
+fetch-models --dest DIR [--download]는 검색 모델을 준비한다(E10, model_fetch).
+stdout JSON 줄: {"event":"progress",...}, {"event":"done"} 또는 {"event":"fatal","code":...}.
+--managed면 stdin이 닫힐 때 바로 끝낸다(변환 중인 임시 폴더는 다음 실행이 지운다).
 """
 
 import argparse
@@ -91,6 +95,45 @@ def _fatal(protocol, code):
     return FATAL_EXIT[code]
 
 
+FETCH_FAILED_EXIT = 5
+
+
+def _fetch_models(args):
+    protocol, sys.stdout = sys.stdout, sys.stderr
+    lock = threading.Lock()
+
+    def emit(payload):
+        with lock:
+            _emit(protocol, payload)
+
+    if args.managed:
+        def watch():
+            _wait_stdin_eof()
+            os._exit(FETCH_FAILED_EXIT)     # torch 내보내기는 중간에 멈출 방법이 없다.
+
+        threading.Thread(target=watch, daemon=True, name="stdin-watch").start()
+    # huggingface_hub를 import하기 전에 정한다.
+    if not args.download:
+        os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+    os.environ["HF_HUB_DISABLE_XET"] = "1"   # 받는 중인 파일 크기로 진행을 센다.
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""
+    from .model_fetch import FetchError, fetch
+    try:
+        fetch(Path(args.dest), args.download, emit)
+    except FetchError as error:
+        emit({"event": "fatal", "code": error.code})
+        return FETCH_FAILED_EXIT
+    except Exception:
+        logging.getLogger("companion_engine.models").exception("fetch_failed")
+        emit({"event": "fatal", "code": "failed"})
+        return FETCH_FAILED_EXIT
+    finally:
+        sys.stdout = protocol
+    emit({"event": "done"})
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="companion_engine")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -121,7 +164,13 @@ def main(argv=None):
     serve.add_argument("--search-models-dir",
                        default=os.environ.get("COMPANION_SEARCH_MODELS"),
                        help="변환한 ONNX 모델 폴더(기본 <data-dir>/models)")
+    models = sub.add_parser("fetch-models", help="검색 모델 준비")
+    models.add_argument("--dest", required=True)
+    models.add_argument("--download", action="store_true", help="캐시에 없는 원본(약 4.6GB)을 내려받는다")
+    models.add_argument("--managed", action="store_true", help="stdin이 닫히면 종료")
     args = parser.parse_args(argv)
+    if args.command == "fetch-models":
+        return _fetch_models(args)
     if args.search_backend not in (None, *BACKENDS):  # 환경 변수로 들어온 기본값은 choices가 거르지 않는다
         parser.error("COMPANION_SEARCH_BACKEND는 " + ", ".join(BACKENDS) + " 중 하나여야 합니다")
     prices = None
@@ -178,7 +227,7 @@ def main(argv=None):
         backend = resolve_backend(args.search_backend, models_dir)
         if backend != "torch" and (missing := missing_models(backend, models_dir)):
             parser.error(f"검색 모델이 없습니다({', '.join(missing)}). "
-                         "engine/scripts/convert_search_models.py로 먼저 만드세요")
+                         "python -m companion_engine fetch-models로 먼저 만드세요")
         embedder, reranker, warmup = build_search_models(
             backend, Path(args.data_dir) / "memlab-cache", models_dir)
 

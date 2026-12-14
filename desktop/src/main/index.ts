@@ -5,11 +5,12 @@ import { loadConfig } from './config/env'
 import { EventHub } from './hub/events'
 import { registerHandlers } from './ipc/handlers'
 import { Logger } from './log/logger'
+import { ModelPreparer } from './models/prepare'
 import { packUrl } from './pack/path'
 import { handlePackProtocol, registerPackScheme } from './pack/protocol'
 import { Store } from './state/store'
 import { createTray } from './system/tray'
-import { engineLaunch } from './supervisor/engine'
+import { engineLaunch, modelsDir, modelsLaunch } from './supervisor/engine'
 import { ProcessSupervisor } from './supervisor/process'
 import { WindowManager } from './windows/manager'
 
@@ -40,10 +41,9 @@ async function main(): Promise<void> {
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   handlePackProtocol(config.packDir)
 
+  const paths = { python: config.python, source: config.engineSource, dataDir: join(config.userData, 'engine') }
   const supervisor = new ProcessSupervisor({
-    launch: () => engineLaunch(
-      { python: config.python, source: config.engineSource, dataDir: join(config.userData, 'engine') },
-      config.responder, app.getVersion()),
+    launch: () => engineLaunch(paths, config.responder, app.getVersion()),
     onStderr: (line) => logger.engineStderr(line),
   })
   supervisor.on('status', (status) => logger.info('engine.phase', { phase: status.phase, detail: status.detail }))
@@ -53,8 +53,17 @@ async function main(): Promise<void> {
     events: (events) => windows.send(CONVERSATION, CHANNEL.convEvents, events),
     delta: (delta) => windows.send(CONVERSATION, CHANNEL.convDelta, delta),
   })
+  const models = new ModelPreparer({
+    dir: modelsDir(paths),
+    launch: () => modelsLaunch(paths),
+    publish: (state) => {
+      store.replace('models', state)
+      if (state.phase !== 'preparing' || state.done === undefined) logger.info('models.phase', { phase: state.phase, code: state.code })
+    },
+    onStderr: (line) => logger.engineStderr(line),
+  })
   registerHandlers({
-    windows, store, hub,
+    windows, store, hub, models,
     overlayConfig: { modelUrl: config.packDir && config.model ? packUrl(config.model) : null },
   })
 
@@ -65,7 +74,7 @@ async function main(): Promise<void> {
     quitting = true
     windows.quitting = true
     hub.close()
-    void supervisor.stop().finally(() => {
+    void Promise.all([models.cancel(), supervisor.stop()]).finally(() => {
       logger.info('app.exit')
       app.exit(0)
     })

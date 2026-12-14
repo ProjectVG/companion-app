@@ -22,6 +22,10 @@ Python은 PATH의 `python`을 쓰고 엔진 소스는 `../engine/src`다. 응답
 
 Cubism Core와 모델은 커밋하지 않는다(`vendor/`는 git 제외).
 
+## 검색 모델
+
+실제 응답기가 쓰는 검색 모델(`onnx-mixed`)은 `<데이터 폴더>/engine/models`에 둔다. 앱의 "검색 모델 받기"가 엔진의 `fetch-models`를 띄운다. HuggingFace 캐시에 원본이 있으면 그대로 변환하고, 없으면 약 4.6GB를 받아 변환한 뒤 지운다. 변환에는 파이썬 패키지 torch, transformers, onnx, onnxruntime이 필요하다.
+
 ## 시험
 
     npm run typecheck
