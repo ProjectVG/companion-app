@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CHANNEL, type WindowKind } from '../shared/ipc'
 import { loadConfig } from './config/env'
+import { Feed } from './feed/feed'
 import { EventHub } from './hub/events'
 import { registerHandlers } from './ipc/handlers'
 import { Logger } from './log/logger'
@@ -169,10 +170,23 @@ async function main(): Promise<void> {
     events: (events) => {
       windows.send(CONVERSATION, CHANNEL.convEvents, events)
       notifier.accept(events)
+      feed.accept(events)
     },
     delta: (delta) => windows.send(CONVERSATION, CHANNEL.convDelta, delta),
     watching,
   }, {}, () => seenAtStart)
+
+  const feed: Feed = new Feed({
+    hub, settings, store, packDir: config.packDir, watching,
+    blocked: () => locked || detectFullscreen() || settings.current.doNotDisturb,
+    notify: () => {
+      if (!Notification.isSupported()) return
+      const notification = new Notification({ title: '서하', body: '새 글이 올라왔어요' })
+      notification.on('click', () => windows.open('app'))
+      notification.show()
+    },
+  })
+  store.update('feed', { unlockSeen: settings.current.feedUnlockSeen })
 
   async function appChanged(): Promise<void> {
     const current = settings.current
@@ -180,7 +194,7 @@ async function main(): Promise<void> {
     store.replace('app', {
       onboarded: current.onboarded, hasKey: secrets.exists, model: current.model,
       notificationPreview: current.notificationPreview, doNotDisturb: current.doNotDisturb, theme: current.theme,
-      version: app.getVersion(), openChat,
+      version: app.getVersion(), openChat, feedNotification: current.feedNotification,
     })
     hub.setAvailability({ dnd: current.doNotDisturb })
     tray?.refresh(store.current.conversation.unread)
@@ -219,7 +233,10 @@ async function main(): Promise<void> {
   const study = new Study({
     hub, settings, secrets,
     appChanged: () => void appChanged(),
-    wiped: () => notifier.seen(),
+    wiped: () => {
+      notifier.seen()
+      feed.reset()
+    },
     reconnect: () => void reconnect(),
     saveJson: async (name, data) => {
       const target = await askSavePath(name)
@@ -249,7 +266,7 @@ async function main(): Promise<void> {
 
   registerHandlers({
     restartEngine: () => supervisor.start(),
-    windows, store, hub, models, settings, study, seen: () => notifier.seen(),
+    windows, store, hub, models, settings, study, feed, seen: () => notifier.seen(),
     overlayConfig: { modelUrl: config.packDir && config.model ? packUrl(config.model) : null },
   })
 

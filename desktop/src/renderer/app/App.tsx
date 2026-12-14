@@ -3,13 +3,15 @@ import { useEffect, useState } from 'react'
 import { presenceLine } from '../../shared/engine-types'
 import { useMainState } from '../shared/useCompanion'
 import { ChatScreen } from './chat/ChatScreen'
+import { FeedScreen } from './feed/FeedScreen'
 import { Onboarding } from './Onboarding'
 import { StudyScreen, type StudyTab } from './study/StudyScreen'
 
-type Screen = 'chat' | 'study'
+type Screen = 'chat' | 'feed' | 'study'
 
 const SCREENS: { id: Screen; label: string; key: string }[] = [
   { id: 'chat', label: '메시지', key: '1' },
+  { id: 'feed', label: '피드', key: '3' },
   { id: 'study', label: '서재', key: '5' },
 ]
 
@@ -46,12 +48,13 @@ export function App() {
             title={`${entry.label} (Ctrl+${entry.key})`} onClick={() => setScreen(entry.id)}>
             {entry.label}
             {entry.id === 'chat' && unread > 0 && <span className="badge" aria-label={`안 읽은 말 ${unread}개`}>{unread}</span>}
+            {entry.id === 'feed' && state.feed.unseen && <span className="dot" role="img" aria-label="새 글" />}
           </button>
         ))}
       </nav>
       <main>
         <header>
-          <h1>{screen === 'chat' ? '서하' : '서재'}</h1>
+          <h1>{screen === 'chat' ? '서하' : screen === 'feed' ? '피드' : '서재'}</h1>
           {screen === 'chat' && <p className="presence" data-testid="presence">{presenceLine(state.presence.current)}</p>}
         </header>
         {/* 화면을 바꿔도 대화는 그대로 둔다. */}
@@ -60,6 +63,11 @@ export function App() {
             onMemory={(seq) => { setFocusSeq(seq); setTab('memory'); setScreen('study') }}
             onSettings={() => { setTab('settings'); setScreen('study') }} />
         </div>
+        {screen === 'feed' && (
+          <div className="screen">
+            <FeedScreen state={state} />
+          </div>
+        )}
         {screen === 'study' && (
           <div className="screen">
             <StudyScreen state={state} tab={tab} onTab={setTab} focusSeq={focusSeq} onClearFocus={() => setFocusSeq(null)}

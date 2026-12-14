@@ -1,5 +1,6 @@
 /** main ↔ renderer 계약의 유일한 원본. 채널 이름은 `영역:동작`. */
 import type { EngineDelta, EngineEvent, Presence, SearchHit } from './engine-types'
+import type { FeedRequest, FeedResults } from './feed'
 
 export const CHANNEL = {
   stateSnapshot: 'state:snapshot',
@@ -19,6 +20,7 @@ export const CHANNEL = {
   modelsCancel: 'models:cancel',
   overlayConfig: 'overlay:config',
   overlaySetIgnoreMouse: 'overlay:setIgnoreMouse',
+  feed: 'feed:request',
 } as const
 
 export type WindowKind = 'app' | 'overlay' | 'call' | 'ringing'
@@ -46,6 +48,8 @@ export interface AppInfo {
   version: string
   /** 알림을 누를 때마다 늘어난다. 메시지 화면으로 옮긴다. */
   openChat: number
+  /** 서하의 새 글을 PC 알림으로도 알린다(기본 끔). */
+  feedNotification: boolean
 }
 
 /** 엔진이 가진 대화 설정(settings.get). */
@@ -93,7 +97,7 @@ export type StudyRequest =
   | { op: 'history.days' }
   | { op: 'engine.settings' }
   | { op: 'engine.update'; changes: Partial<{ [K in keyof EngineSettings]: Partial<EngineSettings[K]> }> }
-  | { op: 'app.update'; changes: Partial<Pick<AppInfo, 'onboarded' | 'notificationPreview' | 'doNotDisturb' | 'theme' | 'model'>> }
+  | { op: 'app.update'; changes: Partial<Pick<AppInfo, 'onboarded' | 'notificationPreview' | 'doNotDisturb' | 'theme' | 'model' | 'feedNotification'>> }
   | { op: 'key.save'; key: string }
   | { op: 'key.clear' }
   | { op: 'model.check' }
@@ -134,6 +138,8 @@ export interface MainState {
   /** unread는 창을 보지 않는 동안 온 서하의 말 수. */
   conversation: { lastSeq: number; connected: boolean; typing: boolean; unread: number }
   presence: { current: Presence | null }
+  /** unseen은 안 본 새 글, unlockSeen은 개인 계정이 열렸다는 띠를 닫았는가. */
+  feed: { unseen: boolean; unlockSeen: boolean }
   /** 팩 사진(id → 주소). 팩이 없으면 비어 있다. */
   pack: { photos: Record<string, PackPhoto> }
 }
@@ -218,6 +224,10 @@ export interface OverlayApi {
   setIgnoreMouse(ignore: boolean): Promise<Result<null>>
 }
 
+export interface FeedApi {
+  request<R extends FeedRequest>(request: R): Promise<Result<FeedResults[R['op']]>>
+}
+
 /** 창마다 필요한 영역만 노출한다. */
 export interface CompanionApi {
   state: StateApi
@@ -225,4 +235,5 @@ export interface CompanionApi {
   models?: ModelsApi
   study?: StudyApi
   overlay?: OverlayApi
+  feed?: FeedApi
 }

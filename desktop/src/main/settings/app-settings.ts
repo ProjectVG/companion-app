@@ -18,6 +18,10 @@ const schema = z.object({
   draft: z.string().max(4000).default(''),
   /** 마지막으로 알린 서하 말의 시각. */
   notifiedAt: z.string().max(40).default(''),
+  feedNotification: z.boolean().default(false),
+  /** 피드를 마지막으로 본 새 글의 시각. */
+  feedSeenAt: z.string().max(40).default(''),
+  feedUnlockSeen: z.boolean().default(false),
 })
 
 export type AppSettings = z.infer<typeof schema>

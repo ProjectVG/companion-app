@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import type { z } from 'zod'
 import { CHANNEL, type AppError, type OverlayConfig, type Result } from '../../shared/ipc'
+import type { Feed } from '../feed/feed'
 import type { EventHub } from '../hub/events'
 import type { ModelPreparer } from '../models/prepare'
 import type { Study } from '../study/study'
@@ -14,7 +15,7 @@ const refused: AppError = { code: 'internal', retryable: false, userMessage: 'ì²
 type Args<C extends RequestChannel> = z.infer<(typeof requests)[C]['args']>
 
 export function registerHandlers(deps: {
-  windows: WindowManager; store: Store; hub: EventHub; models: ModelPreparer; settings: SettingsStore; study: Study; seen: () => void; restartEngine: () => void; overlayConfig: OverlayConfig
+  windows: WindowManager; store: Store; hub: EventHub; models: ModelPreparer; settings: SettingsStore; study: Study; seen: () => void; restartEngine: () => void; overlayConfig: OverlayConfig; feed: Feed
 }): void {
   const { windows, store, hub } = deps
 
@@ -41,6 +42,7 @@ export function registerHandlers(deps: {
     return { ok: true, data: deps.settings.current.draft }
   })
   handle(CHANNEL.study, (request) => deps.study.handle(request))
+  handle(CHANNEL.feed, (request) => deps.feed.handle(request))
   handle(CHANNEL.convSeen, () => {
     hub.seen()
     deps.seen()

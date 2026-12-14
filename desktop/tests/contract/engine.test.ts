@@ -14,13 +14,14 @@ import type { EngineEvent } from '../../src/shared/engine-types'
 
 const source = fileURLToPath(new URL('../../../engine/src', import.meta.url))
 const python = process.env.COMPANION_PYTHON || 'python'
+const pack = fileURLToPath(new URL('../../../engine/tests/fixtures/pack', import.meta.url))
 const wait = { timeout: 20_000, interval: 50 }
 
 describe('엔진 관리 실행과 SSE', () => {
   const dir = mkdtempSync(join(tmpdir(), 'contract-'))
   const received: EngineEvent[] = []
   const supervisor = new ProcessSupervisor({
-    launch: () => engineLaunch({ python, source, dataDir: dir }, { kind: 'echo' }, '0.0.0-test'),
+    launch: () => engineLaunch({ python, source, dataDir: dir }, { kind: 'echo' }, '0.0.0-test', pack),
     restartDelaysMs: [50],
   })
   const store = new Store(() => {})
@@ -85,5 +86,15 @@ describe('엔진 관리 실행과 SSE', () => {
       expect(recent()).toHaveLength(total)
     }, wait)
     expect(received.length).toBe(count + total)
+  })
+
+  it('팩의 첫 글에 좋아요와 댓글을 달면 서하의 답 댓글이 이벤트로 온다', async () => {
+    await client().control({ type: 'settings.update', changes: { world: { reply_pace: 'fast' } } })
+    const list = await client().control({ type: 'sns.list', account: 'shop', limit: 30 })
+    const posts = list.posts as { id: string; photo_ids: string[] }[]
+    expect(posts.map((post) => post.id)).toEqual(['seed-shelf', 'seed-dust', 'seed-intro'])
+    expect((await client().control({ type: 'sns.like', post_id: 'seed-dust', liked: true })).liked_by_user).toBe(true)
+    expect((await client().control({ type: 'sns.comment', post_id: 'seed-dust', text: '먼지 귀엽다' })).type).toBe('sns.comment')
+    await vi.waitFor(() => expect(received.filter((event) => event.type === 'sns.commented')).toHaveLength(2), wait)
   })
 })

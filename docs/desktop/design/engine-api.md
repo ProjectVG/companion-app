@@ -140,6 +140,13 @@
 
 이벤트: `sns.posted{post_id, account}`, `sns.commented{post_id, comment_id, author}`. 원문은 표에만. `history.redact`·`data.wipe`·`data.export` 대상에 포함.
 
+구현하며 정한 것(R5):
+
+- `history.redact`에 내 댓글의 `sns.commented` seq를 주면 그 댓글과 서하의 답을 표에서 지운다. 대화 seq와 섞어 보내지 않는다. 내 댓글에는 `seq`가 붙어 온다.
+- 게시물은 하루 계획(`world_days`)의 `posts`에서 가져온다(`Sns.add_planned`). 자는 시간의 글은 버리고 하루 2개까지다.
+- 답 댓글은 한 게시물에 쌓인 내 댓글을 묶어 1회 부른다. 호출 실패는 3번까지, 모델 미연결·상한은 15분마다 다시 보며 24시간 뒤 접는다. 위기 신호 댓글은 모델 없이 안전 안내문으로 답한다.
+- 잠긴 개인 계정의 글·댓글은 이벤트를 내지 않는다.
+
 ### L9 세션
 
 | 요청 (control) | 이벤트 |

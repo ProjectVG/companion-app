@@ -25,14 +25,27 @@ export const studyRequest = z.discriminatedUnion('op', [
   z.strictObject({
     op: z.literal('app.update'),
     changes: z.strictObject({ onboarded: z.boolean(), notificationPreview: z.boolean(), doNotDisturb: z.boolean(),
-      theme: z.enum(['system', 'light', 'dark']), model: z.string().regex(/^[\w.:-]{1,100}$/) }).partial(),
+      theme: z.enum(['system', 'light', 'dark']), model: z.string().regex(/^[\w.:-]{1,100}$/),
+      feedNotification: z.boolean() }).partial(),
   }),
   z.strictObject({ op: z.literal('key.save'), key: z.string().min(8).max(500).regex(/^\S+$/) }),
   z.strictObject({ op: z.literal('data.wipe'), clearKey: z.boolean() }),
   z.strictObject({ op: z.enum(['key.clear', 'model.check', 'data.export', 'diagnostics.export', 'folder.open']) }),
 ])
 
+const postId = z.string().min(1).max(100)
+
+export const feedRequest = z.discriminatedUnion('op', [
+  z.strictObject({ op: z.literal('list'), account: z.enum(['shop', 'personal']), beforeId: postId.optional(),
+    limit: z.int().min(1).max(30) }),
+  z.strictObject({ op: z.literal('like'), postId, liked: z.boolean() }),
+  z.strictObject({ op: z.literal('comment'), postId, text: z.string().max(200).refine((text) => text.trim().length > 0) }),
+  z.strictObject({ op: z.literal('remove'), seq: z.int().min(1) }),
+  z.strictObject({ op: z.enum(['seen', 'unlockSeen']) }),
+])
+
 export const requests = {
+  [CHANNEL.feed]: { windows: ['app'], args: feedRequest },
   [CHANNEL.study]: { windows: ['app'], args: studyRequest },
   [CHANNEL.stateSnapshot]: { windows: ['app', 'overlay', 'call', 'ringing'], args: z.undefined() },
   [CHANNEL.convSend]: {
