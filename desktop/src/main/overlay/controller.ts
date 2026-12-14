@@ -15,6 +15,8 @@ export interface OverlayWindow {
   show(): void
   hide(): void
   close(): void
+  /** 페이지를 새로 읽는다. 캔버스·WebGL·텍스처 캐시가 모두 새로 생긴다. */
+  reload(): void
   setAlwaysOnTop(on: boolean): void
   /** 입력칸을 쓰는 동안만 포커스를 받는다. */
   setTyping(typing: boolean): void
@@ -156,6 +158,13 @@ export class OverlayController {
       settings.update({ overlayPosition: { x: moved.x, y: moved.y } })
     }
     this.publish({ scale: next })
+  }
+
+  /** 팩이 바뀌었다. 지난 인사·입력 요청이 다시 일어나지 않게 지우고 창 내용을 새로 읽는다. */
+  packChanged(): void {
+    if (!this.window) return
+    this.publish({ greet: 0, inputRequest: 0 })
+    this.window.reload()
   }
 
   /** 모니터 분리·해상도·배율 변경 뒤 보이는 곳으로. */

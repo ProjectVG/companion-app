@@ -89,11 +89,10 @@ export function Overlay() {
     })
   }
 
-  // 팩이 바뀌면 설정을 다시 읽는다.
-  const packRev = state?.pack.rev
+  // 설정은 한 번만 읽는다. 팩이 바뀌면 메인이 이 페이지를 새로 읽는다(같은 캔버스에는 무대를 다시 만들 수 없다).
   useEffect(() => {
     void window.companion.overlay!.config().then((result) => { if (result.ok) setConfig(result.data) })
-  }, [packRev])
+  }, [])
 
   const modelUrl = config?.modelUrl ?? null
   useEffect(() => {

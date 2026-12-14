@@ -194,7 +194,7 @@ describe('같이 있기 창', () => {
         let current = bounds
         const window = { shown: true, setBounds: (next: Rect) => { current = next }, getBounds: () => current,
           show: () => { window.shown = true }, hide: () => { window.shown = false }, close: () => { window.shown = false },
-          setAlwaysOnTop: () => {}, setTyping: () => {} }
+          setAlwaysOnTop: () => {}, setTyping: () => {}, reload: () => {} }
         windows.push(window)
         return window
       },
@@ -242,5 +242,20 @@ describe('같이 있기 창', () => {
       { seq: 2, type: 'visit.started', at: '', session_id: 's-2' }])
     expect(store.current.overlay.leaving).toBe('visit')
     controller.hide()
+  })
+})
+
+describe('조용히 하기', () => {
+  it('누른 답만 조용해지고, 그 사이에 온 다음 답은 소리를 낸다', async () => {
+    const sounded: string[] = []
+    let release: (ok: boolean) => void = () => {}
+    const speaker = new Speaker({ voiceReady: () => true, show: () => {}, wait: () => Promise.resolve(),
+      stopSound: () => release(false),
+      sound: (text, onStart) => { sounded.push(text); onStart(); return new Promise((resolve) => { release = resolve }) } })
+    speaker.say('turn-1:0', '하나.')
+    speaker.say('turn-1:1', '둘.')
+    speaker.hush()
+    speaker.say('turn-2:0', '셋.')
+    await vi.waitFor(() => expect(sounded).toEqual(['하나.', '셋.']))
   })
 })

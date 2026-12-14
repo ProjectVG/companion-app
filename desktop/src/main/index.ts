@@ -246,6 +246,7 @@ async function main(): Promise<void> {
           windows.forget('overlay')
           window.destroy()
         },
+        reload: () => window.webContents.reload(),
         setAlwaysOnTop: (on) => window.setAlwaysOnTop(on),
         // 평소에는 포커스를 가져가지 않아 다른 창의 타자가 새지 않는다(DESK-09).
         setTyping: (typing) => {
@@ -328,6 +329,7 @@ async function main(): Promise<void> {
     },
     packChanged: () => {
       reloadPack()
+      overlay.packChanged()
       feed.reloadPhotos()
       // 엔진은 띄울 때 받은 팩의 사진·글을 쓰므로 다시 띄운다.
       enginePackStale = true

@@ -33,6 +33,9 @@ const PAGE = 90
 const READ_MS = 90
 const MIN_HOLD_MS = 4000
 
+/** 같은 답에서 나온 메시지들은 `turn:index` 키를 쓴다. 조용히 하기는 그 답에만 건다. */
+const turnOf = (key: string) => key.replace(/:\d+$/, '')
+
 export class Speaker {
   private queue: Line[] = []
   private bubble: Bubble | null = null
@@ -40,7 +43,9 @@ export class Speaker {
   private held = false
   private hidden = false
   private hovering = false
-  private muted = false
+  /** 조용히 시킨 답. 다음 답은 다시 소리를 낸다. */
+  private mutedTurn = ''
+  private turn = ''
   private generation = 0
   private hideAt = 0
   speaking = false
@@ -79,7 +84,7 @@ export class Speaker {
   /** 소리만 멈춘다. 글자는 끝까지 보인다. */
   hush(): void {
     if (!this.speaking) return
-    this.muted = true
+    this.mutedTurn = this.turn
     this.deps.stopSound()
   }
 
@@ -95,10 +100,11 @@ export class Speaker {
   private async run(): Promise<void> {
     if (this.running) return
     this.running = true
-    this.muted = false
     while (this.queue.length && !this.held) {
       const generation = this.generation
       const line = this.queue.shift()!
+      this.turn = turnOf(line.key)
+      const muted = () => this.mutedTurn === turnOf(line.key)
       let shown = false
       const reveal = () => {
         if (shown || generation !== this.generation) return
@@ -107,12 +113,12 @@ export class Speaker {
       }
       // 앞 말풍선을 읽을 틈.
       if (this.bubble && this.bubble.key !== line.key) await this.deps.wait(600)
-      if (this.deps.voiceReady() && !this.muted) {
+      if (this.deps.voiceReady() && !muted()) {
         this.speaking = true
         const sounded = await this.deps.sound(line.text, reveal)
         this.speaking = false
         reveal()
-        if (!sounded && !this.muted) await this.readAloud(line.text)
+        if (!sounded && !muted()) await this.readAloud(line.text)
       } else {
         reveal()
         await this.readAloud(line.text)
