@@ -11,12 +11,15 @@ export interface EnginePaths {
 /** echo는 개발·시험용, none은 모델 미연결(답이 model_unavailable로 실패). */
 export type Responder = { kind: 'echo' | 'none' } | { kind: 'openai'; model: string; apiKey: string }
 
-export function engineLaunch(paths: EnginePaths, responder: Responder, appVersion: string): LaunchSpec {
+export function engineLaunch(
+  paths: EnginePaths, responder: Responder, appVersion: string, packDir: string | null = null,
+): LaunchSpec {
   return {
     command: paths.python,
     args: ['-B', '-m', 'companion_engine', 'serve', '--port', '0', '--managed',
       '--app-version', appVersion, '--responder', responder.kind, '--data-dir', paths.dataDir,
-      ...(responder.kind === 'openai' ? ['--openai-model', responder.model] : [])],
+      ...(responder.kind === 'openai' ? ['--openai-model', responder.model] : []),
+      ...(packDir ? ['--pack', packDir] : [])],
     // 키는 명령줄이 아니라 환경 변수로 넘긴다.
     env: { PYTHONPATH: paths.source, PYTHONUTF8: '1',
       ...(responder.kind === 'openai' ? { OPENAI_API_KEY: responder.apiKey } : {}) },

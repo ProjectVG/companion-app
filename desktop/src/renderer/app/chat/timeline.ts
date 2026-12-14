@@ -13,6 +13,8 @@ export interface ChatMessage {
   /** 서하가 아직 읽지 않은 내 말(amber 1). */
   unread: boolean
   redacted: boolean
+  /** 사진 말풍선이면 팩의 사진 id(text는 비어 있다). */
+  photoId?: string
 }
 
 /** 아직 엔진의 input.accepted를 받지 못했거나 보내지 못한 내 말. */
@@ -79,6 +81,11 @@ export function toMessages(events: EngineEvent[]): ChatMessage[] {
     const unread = from === 'you' && event.channel === 'messenger' && !read.has(id) && !answered.has(id)
     const parts = !base.redacted && event.messages ? event.messages.map((part) => part.text) : [event.text ?? '']
     parts.forEach((text, index) => messages.push({ ...base, key: `${event.seq}:${index}`, text, unread }))
+    if (!base.redacted) {
+      for (const item of event.attachments ?? []) {
+        messages.push({ ...base, key: `${event.seq}:photo:${item.photo_id}`, text: '', unread, photoId: item.photo_id })
+      }
+    }
   }
   return messages.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.seq - b.seq)
 }

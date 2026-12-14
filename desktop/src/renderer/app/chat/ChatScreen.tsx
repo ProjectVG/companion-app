@@ -5,6 +5,7 @@ import type { MainState } from '../../../shared/ipc'
 import { Confirm } from '../../shared/ui/Confirm'
 import { Composer } from './Composer'
 import { MessageList } from './MessageList'
+import { PhotoViewer } from './PhotoViewer'
 import { buildRows, day, mergeEvents, toMessages, turnStatus, type ChatMessage, type OutgoingMessage } from './timeline'
 import { useReveal } from './useReveal'
 
@@ -84,6 +85,10 @@ export function ChatScreen({ state, jump, onMemory, onSettings }: {
   const rows = useMemo(() => buildRows(visible, pending, status.running || revealing),
     [visible, pending.length, pending.map((entry) => entry.failed).join(), status.running, revealing]) // eslint-disable-line react-hooks/exhaustive-deps
   const lastSeoha = [...visible].reverse().find((message) => message.from === 'seoha')
+  const [viewing, setViewing] = useState<number | null>(null)
+  const photos = state.pack.photos
+  // 크게 보기에서 좌우로 넘기는 순서는 대화에 나온 순서다.
+  const shownPhotos = visible.flatMap((message) => (message.photoId && photos[message.photoId] ? [message.photoId] : []))
 
   async function deliver(entry: OutgoingMessage) {
     setOutgoing((list) => [...list.filter((other) => other.id !== entry.id), { ...entry, failed: false }])
@@ -194,7 +199,12 @@ export function ChatScreen({ state, jump, onMemory, onSettings }: {
         <SearchBar onJump={jumpTo} onDate={jumpToDate} onClose={() => { setSearching(false); setHighlight(null) }} />
       )}
       <MessageList rows={rows} hasMore={hasMore} onOlder={() => void older()} onRetry={(entry) => void deliver(entry)}
-        onMenu={openMenu} highlight={highlight} />
+        onMenu={openMenu} highlight={highlight} photos={photos}
+        onPhoto={(photoId) => setViewing(shownPhotos.indexOf(photoId))} />
+      {viewing !== null && shownPhotos[viewing] && (
+        <PhotoViewer photos={shownPhotos.map((id) => photos[id]!)} index={viewing} onIndex={setViewing}
+          onClose={() => setViewing(null)} />
+      )}
       <div className="visually-hidden" aria-live="polite">{lastSeoha && liveAfter !== null && lastSeoha.seq > liveAfter ? lastSeoha.text : ''}</div>
       <Composer draft={draft} onDraft={changeDraft} onSend={send} />
       {menu && (

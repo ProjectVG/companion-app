@@ -4,6 +4,7 @@
  */
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useCallback, useLayoutEffect, useRef, type MouseEvent } from 'react'
+import type { PackPhoto } from '../../../shared/ipc'
 import type { ChatMessage, OutgoingMessage, Row } from './timeline'
 
 const dateFormat = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' })
@@ -14,13 +15,15 @@ const ROW_ESTIMATE = 48
 /** 끝의 몇 줄만 나타나는 움직임을 준다. 스크롤해 다시 그리는 옛 줄은 움직이지 않는다. */
 const ANIMATED_TAIL = 4
 
-export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight }: {
+export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight, photos, onPhoto }: {
   rows: Row[]
   hasMore: boolean
   onOlder: () => void
   onRetry: (outgoing: OutgoingMessage) => void
   onMenu: (message: ChatMessage, event: MouseEvent) => void
   highlight: number | null
+  photos: Record<string, PackPhoto>
+  onPhoto: (photoId: string) => void
 }) {
   const list = useRef<HTMLDivElement>(null)
   const sizer = useRef<HTMLDivElement>(null)
@@ -65,7 +68,7 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
           <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} className="row-slot"
             style={{ transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)` }}>
             <Line row={rows[item.index]!} fresh={item.index >= rows.length - ANIMATED_TAIL} highlight={highlight}
-              onRetry={onRetry} onMenu={onMenu} />
+              onRetry={onRetry} onMenu={onMenu} photos={photos} onPhoto={onPhoto} />
           </div>
         ))}
       </div>
@@ -73,7 +76,19 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
   )
 }
 
-function Line({ row, fresh, highlight, onRetry, onMenu }: {
+/** 크기를 고정해 그림을 읽는 동안 목록이 튀지 않게 한다. */
+function Photo({ photo, onOpen }: { photo: PackPhoto | undefined; onOpen: () => void }) {
+  if (!photo) return <div className="bubble removed">사진을 볼 수 없어요</div>
+  return (
+    <button type="button" className="photo" data-testid="photo" onClick={onOpen} title="크게 보기">
+      <img src={photo.url} alt={photo.desc} draggable={false} />
+    </button>
+  )
+}
+
+function Line({ row, fresh, highlight, onRetry, onMenu, photos, onPhoto }: {
+  photos: Record<string, PackPhoto>
+  onPhoto: (photoId: string) => void
   row: Row
   fresh: boolean
   highlight: number | null
@@ -114,9 +129,13 @@ function Line({ row, fresh, highlight, onRetry, onMenu }: {
           {row.last && <time dateTime={message.at}>{clock(message.at)}</time>}
         </span>
       )}
-      <div className={`bubble${still}${message.redacted ? ' removed' : ''}`} onContextMenu={(event) => onMenu(message, event)}>
-        {message.redacted ? '지운 메시지' : message.text}
-      </div>
+      {message.photoId ? (
+        <Photo photo={photos[message.photoId]} onOpen={() => onPhoto(message.photoId!)} />
+      ) : (
+        <div className={`bubble${still}${message.redacted ? ' removed' : ''}`} onContextMenu={(event) => onMenu(message, event)}>
+          {message.redacted ? '지운 메시지' : message.text}
+        </div>
+      )}
       {!you && row.last && <span className="meta"><time dateTime={message.at}>{clock(message.at)}</time></span>}
     </div>
   )

@@ -62,3 +62,18 @@ describe('대화 줄', () => {
     expect([typingDelay('응'), typingDelay('가'.repeat(10)), typingDelay('가'.repeat(100))]).toEqual([800, 1200, 4000])
   })
 })
+
+describe('사진', () => {
+  const sent: EngineEvent = { seq: 1, type: 'proactive.sent', at: at(5), text: '점심 이거',
+    attachments: [{ type: 'photo', photo_id: 'lunch-01' }] }
+
+  it('말 뒤에 사진 줄이 따라온다', () => {
+    expect(toMessages([sent]).map((message) => [message.text, message.photoId])).toEqual(
+      [['점심 이거', undefined], ['', 'lunch-01']])
+  })
+
+  it('지운 말의 사진은 남기지 않는다', () => {
+    const merged = mergeEvents([sent], [{ seq: 2, type: 'history.redacted', at: at(6), target_seq: 1 }])
+    expect(toMessages(merged).filter((message) => message.photoId)).toEqual([])
+  })
+})
