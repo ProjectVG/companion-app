@@ -140,7 +140,7 @@ type MainState = {
 ### 5.1 공통 수명 (process.ts)
 
 1. 포트 0, 토큰(32바이트 무작위, 실행마다 새로)을 환경변수 `COMPANION_TOKEN`으로 넘겨 spawn. stdin은 파이프로 열어 둔다(E3: stdin EOF면 엔진이 스스로 종료 — 앱이 죽어도 고아 프로세스가 남지 않는다).
-2. stdout 첫 줄 JSON `{"event":"listening","port":N}` → 포트 확보. 이후 `{"event":"ready"}` 또는 health 폴링(250ms)으로 준비 확인([엔진 API](engine-api.md) E3). 시한 60초(엔진). 음성은 진행 줄(`{"event":"loading","stage":...}`)마다 시한을 새로 잡아 120초 동안 줄이 없으면 실패, 전체 상한 600초([R0 결정](r0-decisions.md) 6).
+2. stdout 첫 줄 JSON `{"event":"listening","port":N}` → 포트 확보. 이후 `{"event":"ready"}` 또는 health 폴링(250ms)으로 준비 확인([엔진 API](engine-api.md) E3). 시한 60초(엔진). 음성은 진행 줄(`{"event":"loading","stage":...}`)마다 시한을 새로 잡아 240초 동안 줄이 없으면 실패, 전체 상한 600초. 음성 서버는 앱 시작 때 뒤에서 미리 올린다([R0 결정](r0-decisions.md) 6).
 3. 비정상 종료 → 1s, 4s, 15s 간격 3번 재시작. 그래도 죽으면 `failed` + 진단 버튼. `ready`로 60초 넘게 있었으면 횟수를 0으로 되돌린다.
 4. 앱 종료 → stdin 닫기 → 5초 기다림 → 강제 종료(`taskkill /T /F`).
 
