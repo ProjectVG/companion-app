@@ -32,6 +32,9 @@ export interface EngineEvent {
   /** 방문 중 서하의 말과 visit.* 사건의 장소. */
   place?: string
   session_id?: string
+  attachments?: { type: string; photo_id: string }[]
+  /** 꺼져 있던 동안의 말을 그때 시각으로 남긴 것. */
+  backfilled?: boolean
 }
 
 /** 서하가 지금 하는 일(세계 모델). SSE presence 프레임과 presence.get이 준다. */
@@ -44,6 +47,16 @@ export interface Presence {
   awake: boolean
   props: string[]
   pose: string | null
+  weather: { sky: string; temp_c: number } | null
+}
+
+const SKIES: Record<string, string> = { clear: '맑음', cloudy: '흐림', rain: '비', snow: '눈' }
+
+/** 머리글·트레이에 보이는 "가게 보는 중 · 비". */
+export function presenceLine(presence: Presence | null): string {
+  if (!presence) return ''
+  const sky = presence.weather ? SKIES[presence.weather.sky] : undefined
+  return sky ? `${presence.label} · ${sky}` : presence.label
 }
 
 export interface SearchHit {

@@ -46,7 +46,7 @@ def accessed(text, owners):
 MEMORY_OPS = operations(ports.MemoryBackend, extra=("extracts",))
 STORAGE_OPS = operations(ports.CompanionStorage, extra=("events",))
 SERVER_ALLOWED = {"handle", "control", "open_stream", "health", "pipeline_metrics",
-                  "process_next_turn", "tick", "process_next_analysis", "process_visit"}
+                  "process_next_turn", "tick", "advance_world", "process_next_analysis", "process_visit"}
 
 
 class TransportBoundaryTest(unittest.TestCase):

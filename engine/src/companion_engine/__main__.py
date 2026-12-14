@@ -28,6 +28,7 @@ from .search_models import (BACKENDS, DEFAULT_BACKEND, build_search_models, miss
                             resolve_backend)
 from .datadir import DataDirLocked, lock_data_dir
 from .server import CompanionServer
+from .world.dayplan import ModelPlanner
 from .store import SchemaTooNew
 from .model import EvaluationBudget, GeminiModel
 from .openai_api import OpenAIModel, load_prices
@@ -157,7 +158,7 @@ def main(argv=None):
                        help="--responder openai의 하루 모델 호출 상한(답변·분석·기억 추출 각각 1회). "
                             f"0은 무제한, 기본 {DEFAULT_DAILY_CALL_LIMIT}")
     serve.add_argument("--tick-seconds", type=float, default=30.0)
-    serve.add_argument("--pack", default=None, help="캐릭터 팩 폴더(장면 설명). 읽기만 한다")
+    serve.add_argument("--pack", default=None, help="캐릭터 팩 폴더(장면 설명·사진 목록). 읽기만 한다")
     serve.add_argument("--search-backend", choices=BACKENDS,
                        default=os.environ.get("COMPANION_SEARCH_BACKEND") or None,
                        help=f"검색 모델 실행 방식, 기본 {DEFAULT_BACKEND}(변환한 모델이 없으면 torch). "
@@ -243,6 +244,7 @@ def main(argv=None):
                               responder=responder, analyzer=analyzer,
                               memory_factory=memory_factory, usage_meter=usage_meter,
                               app_version=args.app_version, first_meeting=args.managed,
+                              planner=ModelPlanner(model) if model is not None else None,
                               pack_dir=args.pack)
     except SchemaTooNew:
         data_lock.close()

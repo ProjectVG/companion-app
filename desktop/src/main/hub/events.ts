@@ -37,6 +37,8 @@ export class EventHub {
     private readonly store: Store,
     private readonly outbox: Outbox,
     options: SseOptions = {},
+    /** 앱을 켜기 전에 마지막으로 알린 말의 시각(ms). */
+    private readonly seenUntil: () => number = () => Date.now(),
   ) {
     this.connection = new EventConnection({
       onEvents: (events) => this.accept(events),
@@ -182,6 +184,12 @@ export class EventHub {
     }
   }
 
+  /** 따라잡기로 온 말은 지난 시각이어도 아직 알리지 않은 것이면 새 말이다. */
+  private isNew(event: EngineEvent): boolean {
+    const since = event.backfilled ? this.seenUntil() : this.liveSince
+    return Date.parse(event.at) > since
+  }
+
   private accept(events: EngineEvent[]): void {
     const erased = new Set(events.filter((event) => event.type === 'history.redacted').map((event) => event.target_seq))
     // 창에 남은 원본도 지운다. SSE는 고친 원본을 다시 보내지 않는다.
@@ -194,7 +202,7 @@ export class EventHub {
       if (event.type === 'turn.started') typing = true
       if (event.type === 'reply.completed' || event.type === 'turn.failed') typing = false
       if ((event.type === 'reply.completed' || event.type === 'proactive.sent')
-          && event.channel !== 'visit' && !watching && Date.parse(event.at) >= this.liveSince) {
+          && event.channel !== 'visit' && !watching && this.isNew(event)) {
         unread += event.messages?.length ?? 1
       }
     }

@@ -229,6 +229,11 @@ class VisitTest(CompanionTestCase):
         self.enter()
         self.assertEqual(self.app.tick()["reason"], "in_session")
 
+    def test_no_daily_life_line_while_visiting(self):
+        self.enter()
+        self.app.day_life.send_due = lambda: self.fail("방문 중에는 하루의 말을 보내지 않는다")
+        self.assertEqual(self.app.tick()["reason"], "in_session")
+
     def test_visit_lines_do_not_count_as_reaching_out(self):
         session = self.enter()["session_id"]
         self.app.process_visit()

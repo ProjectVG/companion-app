@@ -21,7 +21,7 @@ def _minutes(value):
     return parsed.hour * 60 + parsed.minute
 
 
-def _day_set(spec):
+def day_set(spec):
     """"*" | "mon" | "tue-sun" | "mon,wed" → 요일 번호 집합."""
     if spec == "*":
         return frozenset(range(7))
@@ -46,7 +46,7 @@ class Routine:
         self.rows = []
         for row in life["weekly"]:
             start, end = _minutes(row["from"]), _minutes(row["to"])
-            self.rows.append({**row, "_days": _day_set(row["days"]), "_from": start, "_to": end})
+            self.rows.append({**row, "_days": day_set(row["days"]), "_from": start, "_to": end})
         if not self.rows:
             raise ValueError("empty routine")
 

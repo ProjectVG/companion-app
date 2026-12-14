@@ -9,6 +9,8 @@ import { Logger } from './log/logger'
 import { ModelPreparer, modelsReady } from './models/prepare'
 import { Notifier } from './notify/notifier'
 import { packUrl } from './pack/path'
+import { loadPhotos } from './pack/photos'
+import { presenceLine } from '../shared/engine-types'
 import { handlePackProtocol, registerPackScheme } from './pack/protocol'
 import { SettingsStore } from './settings/app-settings'
 import { SecretStore } from './settings/secrets'
@@ -54,8 +56,7 @@ async function main(): Promise<void> {
     callback(permission === 'clipboard-sanitized-write'))
   handlePackProtocol(config.packDir)
 
-  const paths = { python: config.python, source: config.engineSource, dataDir: join(config.userData, 'engine'),
-    packDir: config.packDir }
+  const paths = { python: config.python, source: config.engineSource, dataDir: join(config.userData, 'engine') }
   const settings = new SettingsStore(join(config.userData, 'app-settings.json'))
   const secrets = new SecretStore(join(config.userData, 'secrets.bin'), safeStorage)
 
@@ -74,7 +75,7 @@ async function main(): Promise<void> {
   let responder = await chooseResponder()
 
   const supervisor = new ProcessSupervisor({
-    launch: () => engineLaunch(paths, responder, app.getVersion()),
+    launch: () => engineLaunch(paths, responder, app.getVersion(), config.packDir),
     onStderr: (line) => logger.engineStderr(line),
     onProcess: (info) => recordEngine(pidFile, info),
     onForcedStop: (path, pid) => logger.warn('engine.stop.forced', { path, pid }),
@@ -108,11 +109,16 @@ async function main(): Promise<void> {
   let tray: ReturnType<typeof createTray> | null = null
   const store: Store = new Store((patch) => {
     windows.send(ALL, CHANNEL.statePatch, patch)
+    if (patch.ops.some((op) => op.path === '/presence')) tray?.refresh(store.current.conversation.unread)
     if (patch.ops.some((op) => op.path === '/conversation')) {
       tray?.refresh(store.current.conversation.unread)
       if (reconnectWanted && !store.current.conversation.typing) void reconnect()
     }
   })
+
+  const pack = loadPhotos(config.packDir)
+  if (pack.invalid) logger.warn('pack.photos.invalid')
+  store.replace('pack', { photos: pack.photos })
 
   const detectFullscreen = fullscreenDetector()
   let locked = false
@@ -147,6 +153,7 @@ async function main(): Promise<void> {
     remember: (at) => settings.update({ notifiedAt: at }),
   })
 
+  const seenAtStart = Date.parse(settings.current.notifiedAt) || Date.now()
   const hub = new EventHub(supervisor, store, {
     events: (events) => {
       windows.send(CONVERSATION, CHANNEL.convEvents, events)
@@ -154,7 +161,7 @@ async function main(): Promise<void> {
     },
     delta: (delta) => windows.send(CONVERSATION, CHANNEL.convDelta, delta),
     watching,
-  })
+  }, {}, () => seenAtStart)
 
   async function appChanged(): Promise<void> {
     const current = settings.current
@@ -262,6 +269,7 @@ async function main(): Promise<void> {
   })
 
   tray = createTray(windows, {
+    presence: () => presenceLine(store.current.presence.current),
     dnd: () => settings.current.doNotDisturb,
     setDnd: (on) => {
       settings.update({ doNotDisturb: on })

@@ -70,7 +70,7 @@ describe('장면 팩', () => {
 
   it('엔진에도 팩 폴더를 넘긴다', () => {
     const paths = { python: 'python', source: 'src', dataDir: 'data' }
-    expect(engineLaunch({ ...paths, packDir: PACK }, { kind: 'echo' }, '1').args).toContain('--pack')
+    expect(engineLaunch(paths, { kind: 'echo' }, '1', PACK).args).toContain('--pack')
     expect(engineLaunch(paths, { kind: 'echo' }, '1').args).not.toContain('--pack')
   })
 })

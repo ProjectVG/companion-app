@@ -1,5 +1,6 @@
 /** 앱 뼈대(screens.md 1절): 왼쪽 레일, 머리글(서하가 지금 하는 일), 선택한 화면. */
 import { useCallback, useEffect, useState } from 'react'
+import { presenceLine } from '../../shared/engine-types'
 import type { Scene, Scenes } from '../../shared/visit'
 import { useMainState } from '../shared/useCompanion'
 import { ChatScreen } from './chat/ChatScreen'
@@ -62,7 +63,7 @@ export function App() {
   return (
     <div className="app" data-connected={state.conversation.connected}>
       <nav className="rail" aria-label="화면">
-        <div className="profile" aria-hidden="true">서</div>
+        <div className="profile" aria-hidden="true" title={presenceLine(state.presence.current)}>서</div>
         {SCREENS.filter((entry) => entry.id !== 'visit' || hasScenes).map((entry) => (
           <button key={entry.id} type="button" className="quiet" aria-current={screen === entry.id ? 'page' : undefined}
             title={`${entry.label} (Ctrl+${entry.key})`} onClick={() => setScreen(entry.id)}>
@@ -74,7 +75,7 @@ export function App() {
       <main>
         <header>
           <h1>{screen === 'chat' ? '서하' : screen === 'visit' ? '놀러 가기' : '서재'}</h1>
-          {screen !== 'study' && <p className="presence" data-testid="presence">{state.presence.current?.label ?? ''}</p>}
+          {screen !== 'study' && <p className="presence" data-testid="presence">{presenceLine(state.presence.current)}</p>}
         </header>
         {/* 화면을 바꿔도 대화는 그대로 둔다. */}
         <div className="screen" hidden={screen !== 'chat'}>

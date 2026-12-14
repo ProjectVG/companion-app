@@ -65,6 +65,8 @@ export interface Memory {
   status: string
   superseded?: boolean
   source_seqs: number[]
+  /** char_self면 서하 자신에게 있었던 일이다. */
+  evidence?: string
 }
 
 export interface DeletePreview {
@@ -133,6 +135,13 @@ export interface MainState {
   /** unread는 창을 보지 않는 동안 온 서하의 말 수. */
   conversation: { lastSeq: number; connected: boolean; typing: boolean; unread: number }
   presence: { current: Presence | null }
+  /** 팩 사진(id → 주소). 팩이 없으면 비어 있다. */
+  pack: { photos: Record<string, PackPhoto> }
+}
+
+export interface PackPhoto {
+  url: string
+  desc: string
 }
 
 export interface Snapshot {

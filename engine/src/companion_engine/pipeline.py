@@ -548,7 +548,7 @@ def apply_reply_stages(out, stages, context):
 # ---------------------------------------------------------------- 확정
 
 
-def commit_turn(storage, engine, turn, outcome, *, postprocess, truncated=False):
+def commit_turn(storage, engine, turn, outcome, *, postprocess, truncated=False, at=None):
     """답변(또는 실패)을 확정하고 후처리 작업을 같은 원자 구간에서 등록한다.
 
     확정 이벤트와 작업 등록 중 하나라도 실패하면 둘 다 취소된다. 이때 이 엔진의 인메모리
@@ -570,7 +570,7 @@ def commit_turn(storage, engine, turn, outcome, *, postprocess, truncated=False)
                 reply = outcome.reply
                 applied = engine.complete_turn(turn["turn_id"], turn["attempt"], reply.text,
                                                messages=reply.messages or [reply.text],
-                                               truncated=truncated)
+                                               truncated=truncated, at=at)
                 if applied and postprocess:
                     storage.jobs_enqueue(turn["turn_id"], turn["attempt"], engine.last_seq)
     except BaseException as error:

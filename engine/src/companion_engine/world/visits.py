@@ -311,7 +311,7 @@ class VisitControls:
                 if job.get("repeat"):
                     ask += " 같은 것을 또 눌렀으니 전보다 훨씬 짧게 말한다."
             context["channel_instruction"] = " ".join((
-                channel_instruction("visit", self.presence()),
+                channel_instruction("visit", self.presence(), today=self.day_life.today()),
                 self._visit_facts(job["session_id"], place, reply=False), ask))
         try:
             reply = self.responder.generate(context)
