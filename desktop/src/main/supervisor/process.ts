@@ -37,6 +37,8 @@ export interface SupervisorOptions {
   /** 실행마다 부른다. */
   launch: () => LaunchSpec
   startTimeoutMs?: number
+  /** 주면 {"event":"loading"} 줄마다 이 시한을 새로 잰다(R0 결정 6). startTimeoutMs가 전체 상한이 된다. */
+  progressTimeoutMs?: number
   stopTimeoutMs?: number
   restartDelaysMs?: number[]
   /** 이 시간 이상 ready로 있었으면 재시작 횟수를 다시 센다. */
@@ -143,14 +145,34 @@ export class ProcessSupervisor extends EventEmitter<{ status: [Status] }> {
       this.kill(child)
     }, this.options.startTimeoutMs ?? 60_000)
 
+    let fatal = ''
+    let progress: NodeJS.Timeout | undefined
+    const watchProgress = () => {
+      const ms = this.options.progressTimeoutMs
+      if (ms === undefined || this.readyAt) return
+      if (progress) this.clear(progress)
+      progress = this.timer(() => {
+        this.current = { ...this.current, detail: 'start_timeout' }
+        this.kill(child)
+      }, ms)
+    }
+
     createInterface({ input: child.stdout }).on('line', (line) => {
       if (this.child !== child || this.stopping) return
       const message = parseLine(line)
+      if (message?.event === 'loading') watchProgress()
+      if (message?.event === 'fatal') {
+        // 다시 띄워도 같은 결과다(그래픽 메모리 부족 등).
+        fatal = typeof message.code === 'string' ? message.code : 'fatal'
+        return
+      }
       if (message?.event === 'listening' && typeof message.port === 'number') {
+        watchProgress()
         if (pid !== undefined) this.options.onProcess?.({ pid, port: message.port })
         this.set({ phase: 'warming', endpoint: { port: message.port, token } })
       } else if (message?.event === 'ready' && this.current.endpoint) {
         this.clear(timeout)
+        if (progress) this.clear(progress)
         this.readyAt = Date.now()
         this.set({ phase: 'ready', endpoint: this.current.endpoint })
       }
@@ -163,9 +185,11 @@ export class ProcessSupervisor extends EventEmitter<{ status: [Status] }> {
       if (settled) return
       settled = true
       this.clear(timeout)
+      if (progress) this.clear(progress)
       if (this.child !== child) return
       this.child = null
-      if (!this.stopping) this.crashed(this.current.detail === 'start_timeout' ? 'start_timeout' : detail)
+      if (fatal && !this.stopping) this.set({ phase: 'failed', endpoint: null, detail: fatal })
+      else if (!this.stopping) this.crashed(this.current.detail === 'start_timeout' ? 'start_timeout' : detail)
     }
     child.once('error', () => gone('spawn_failed'))
     child.once('close', (code, signal) => gone(`exit_${code ?? signal}`))
@@ -214,10 +238,10 @@ export class ProcessSupervisor extends EventEmitter<{ status: [Status] }> {
   }
 }
 
-function parseLine(line: string): { event?: unknown; port?: unknown } | null {
+function parseLine(line: string): { event?: unknown; port?: unknown; code?: unknown } | null {
   if (!line.startsWith('{')) return null
   try {
-    return JSON.parse(line) as { event?: unknown; port?: unknown }
+    return JSON.parse(line) as { event?: unknown; port?: unknown; code?: unknown }
   } catch {
     return null
   }

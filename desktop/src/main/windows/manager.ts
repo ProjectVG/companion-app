@@ -42,11 +42,18 @@ export class WindowManager {
         window.hide()
       }
     })
-    window.on('closed', () => this.windows.delete(kind))
+    window.on('closed', () => {
+      if (this.windows.get(kind) === window) this.windows.delete(kind)
+    })
     const devUrl = process.env.ELECTRON_RENDERER_URL
     if (devUrl) void window.loadURL(`${devUrl}/${kind}/index.html`)
     else void window.loadFile(join(__dirname, `../renderer/${kind}/index.html`))
     return window
+  }
+
+  /** 파괴할 창을 목록에서 뺀다. */
+  forget(kind: WindowKind): void {
+    this.windows.delete(kind)
   }
 
   get(kind: WindowKind): BrowserWindow | undefined {

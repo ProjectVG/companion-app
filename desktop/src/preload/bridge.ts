@@ -1,5 +1,5 @@
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
-import { CHANNEL, type ConvApi, type FeedApi, type ModelsApi, type OverlayApi, type StateApi, type StudyApi } from '../shared/ipc'
+import { CHANNEL, type ConvApi, type FeedApi, type ModelsApi, type OverlayApi, type StateApi, type StudyApi, type VoiceApi } from '../shared/ipc'
 
 function on<T>(channel: string, listener: (payload: T) => void): () => void {
   const wrapped = (_: IpcRendererEvent, payload: T) => listener(payload)
@@ -15,7 +15,7 @@ export const state: StateApi = {
 }
 
 export const conv: ConvApi = {
-  send: (text, messageId) => ipcRenderer.invoke(CHANNEL.convSend, { text, messageId }),
+  send: (text, messageId, channel) => ipcRenderer.invoke(CHANNEL.convSend, { text, messageId, channel }),
   page: (limit, beforeAt) => ipcRenderer.invoke(CHANNEL.convPage, { limit, beforeAt }),
   retry: (turnId, attempt) => ipcRenderer.invoke(CHANNEL.convRetry, { turnId, attempt }),
   search: (query) => ipcRenderer.invoke(CHANNEL.convSearch, { query }),
@@ -42,4 +42,18 @@ export const feed: FeedApi = {
 export const overlay: OverlayApi = {
   config: () => ipcRenderer.invoke(CHANNEL.overlayConfig),
   setIgnoreMouse: (ignore) => ipcRenderer.invoke(CHANNEL.overlaySetIgnoreMouse, { ignore }),
+  toggle: () => ipcRenderer.invoke(CHANNEL.overlayToggle),
+  hide: () => ipcRenderer.invoke(CHANNEL.overlayHide),
+  drag: (phase) => ipcRenderer.invoke(CHANNEL.overlayDrag, { phase }),
+  setScale: (scale) => ipcRenderer.invoke(CHANNEL.overlayScale, { scale }),
+  menu: () => ipcRenderer.invoke(CHANNEL.overlayMenu),
+  input: (open) => ipcRenderer.invoke(CHANNEL.overlayInput, { open }),
+  openApp: () => ipcRenderer.invoke(CHANNEL.overlayOpenApp),
+}
+
+export const voice: VoiceApi = {
+  say: (streamId, text) => ipcRenderer.invoke(CHANNEL.voiceSay, { streamId, text }),
+  stop: () => ipcRenderer.invoke(CHANNEL.voiceStop),
+  onChunk: (listener) => on(CHANNEL.audioChunk, listener),
+  onEnd: (listener) => on(CHANNEL.audioEnd, listener),
 }

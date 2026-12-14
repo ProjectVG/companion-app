@@ -26,11 +26,15 @@ export const studyRequest = z.discriminatedUnion('op', [
     op: z.literal('app.update'),
     changes: z.strictObject({ onboarded: z.boolean(), notificationPreview: z.boolean(), doNotDisturb: z.boolean(),
       theme: z.enum(['system', 'light', 'dark']), model: z.string().regex(/^[\w.:-]{1,100}$/),
-      feedNotification: z.boolean() }).partial(),
+      feedNotification: z.boolean(),
+      voiceEnabled: z.boolean(), voiceSpeaker: z.string().max(100), voiceVolume: z.number().min(0).max(1),
+      voiceSpeed: z.number().min(0.9).max(1.1), overlayScale: z.number().min(0.6).max(1.4),
+      overlayOnTop: z.boolean(), overlayOutfit: z.string().max(60) }).partial(),
   }),
   z.strictObject({ op: z.literal('key.save'), key: z.string().min(8).max(500).regex(/^\S+$/) }),
   z.strictObject({ op: z.literal('data.wipe'), clearKey: z.boolean() }),
-  z.strictObject({ op: z.enum(['key.clear', 'model.check', 'data.export', 'diagnostics.export', 'folder.open']) }),
+  z.strictObject({ op: z.enum(['key.clear', 'model.check', 'data.export', 'diagnostics.export', 'folder.open',
+    'pack.choose', 'pack.clear', 'voice.choosePython', 'voice.chooseExtra', 'voice.chooseModel']) }),
 ])
 
 const postId = z.string().min(1).max(100)
@@ -53,6 +57,7 @@ export const requests = {
     args: z.strictObject({
       text: z.string().max(4000).refine((text) => text.trim().length > 0),
       messageId: z.uuid(),
+      channel: z.literal('overlay').optional(),
     }),
   },
   [CHANNEL.convPage]: {
@@ -60,7 +65,7 @@ export const requests = {
     args: z.strictObject({ limit: z.int().min(1).max(200), beforeAt: z.string().max(40).optional() }),
   },
   [CHANNEL.convRetry]: {
-    windows: ['app'],
+    windows: ['app', 'overlay'],
     args: z.strictObject({ turnId: z.string().min(1).max(100), attempt: z.int().min(1) }),
   },
   [CHANNEL.convSearch]: { windows: ['app'], args: z.strictObject({ query: z.string().min(1).max(200) }) },
@@ -71,6 +76,18 @@ export const requests = {
   [CHANNEL.modelsCancel]: { windows: ['app'], args: z.undefined() },
   [CHANNEL.overlayConfig]: { windows: ['overlay'], args: z.undefined() },
   [CHANNEL.overlaySetIgnoreMouse]: { windows: ['overlay'], args: z.strictObject({ ignore: z.boolean() }) },
+  [CHANNEL.overlayToggle]: { windows: ['app', 'overlay'], args: z.undefined() },
+  [CHANNEL.overlayHide]: { windows: ['overlay'], args: z.undefined() },
+  [CHANNEL.overlayDrag]: { windows: ['overlay'], args: z.strictObject({ phase: z.enum(['start', 'move', 'end']) }) },
+  [CHANNEL.overlayScale]: { windows: ['overlay'], args: z.strictObject({ scale: z.number().min(0.3).max(3) }) },
+  [CHANNEL.overlayMenu]: { windows: ['overlay'], args: z.undefined() },
+  [CHANNEL.overlayInput]: { windows: ['overlay'], args: z.strictObject({ open: z.boolean() }) },
+  [CHANNEL.overlayOpenApp]: { windows: ['overlay'], args: z.undefined() },
+  [CHANNEL.voiceSay]: {
+    windows: ['overlay'],
+    args: z.strictObject({ streamId: z.string().regex(/^[\w.:-]{1,80}$/), text: z.string().min(1).max(120) }),
+  },
+  [CHANNEL.voiceStop]: { windows: ['overlay'], args: z.undefined() },
 } satisfies Record<string, { windows: WindowKind[]; args: z.ZodType }>
 
 export type RequestChannel = keyof typeof requests
