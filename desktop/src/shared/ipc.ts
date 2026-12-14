@@ -8,6 +8,8 @@ export const CHANNEL = {
   convPage: 'conv:page',
   convEvents: 'conv:events',
   convDelta: 'conv:delta',
+  modelsPrepare: 'models:prepare',
+  modelsCancel: 'models:cancel',
   overlayConfig: 'overlay:config',
   overlaySetIgnoreMouse: 'overlay:setIgnoreMouse',
 } as const
@@ -16,7 +18,18 @@ export type WindowKind = 'app' | 'overlay' | 'call' | 'ringing'
 
 export type EnginePhase = 'stopped' | 'starting' | 'warming' | 'ready' | 'crashed' | 'stopping' | 'failed'
 
+/** 검색 모델 준비 상태. download의 done·total은 바이트, convert는 모델 순번이다. */
+export interface ModelsState {
+  phase: 'missing' | 'preparing' | 'ready' | 'failed'
+  stage?: 'download' | 'convert'
+  done?: number
+  total?: number
+  /** 실패 원인: not_cached | network | disk_full | missing_packages | spawn_failed | failed */
+  code?: string
+}
+
 export interface MainState {
+  models: ModelsState
   engine: { phase: EnginePhase; detail?: string; memoryReady: boolean; sessionEpoch: string | null }
   conversation: { lastSeq: number; connected: boolean; typing: boolean }
 }
@@ -73,6 +86,11 @@ export interface ConvApi {
   onDelta(listener: (delta: EngineDelta) => void): Unsubscribe
 }
 
+export interface ModelsApi {
+  prepare(): Promise<Result<null>>
+  cancel(): Promise<Result<null>>
+}
+
 export interface OverlayApi {
   config(): Promise<Result<OverlayConfig>>
   setIgnoreMouse(ignore: boolean): Promise<Result<null>>
@@ -82,5 +100,6 @@ export interface OverlayApi {
 export interface CompanionApi {
   state: StateApi
   conv?: ConvApi
+  models?: ModelsApi
   overlay?: OverlayApi
 }

@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { EngineEvent } from '../../shared/engine-types'
 import { useMainState } from '../shared/useCompanion'
+import { ModelsPanel } from './ModelsPanel'
 
 export function Diagnostics() {
   const state = useMainState()
@@ -48,6 +49,7 @@ export function Diagnostics() {
           <tr><th>마지막 seq</th><td>{state.conversation.lastSeq}</td></tr>
         </tbody>
       </table>
+      <ModelsPanel models={state.models} />
       <h2>마지막 이벤트</h2>
       <table>
         <tbody data-testid="events">
