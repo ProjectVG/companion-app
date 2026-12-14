@@ -89,6 +89,8 @@ def default_prompt(context):
         "확인하지 않은 실제 날씨나 사용자의 미래 결과는 단정하지 않는다. " + json.dumps(
         {"affect": context["affect"], "instructions": context.get("instructions", [])},
         ensure_ascii=False))
+    if context.get("channel_instruction"):
+        instructions.append(context["channel_instruction"])
     chat = [{"role": message["role"], "text": message["content"]}
             for message in messages if message["role"] != "system"]
     if context["mode"] == "reply":

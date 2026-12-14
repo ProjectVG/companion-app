@@ -144,3 +144,20 @@ reply.delta는 turn_id, attempt, messages(해당 시도의 최신 초안 문자�
 - 이벤트 페이지 크기, `text` 길이 제한.
 - 전송 계층의 인증과 접근 범위.
 - 실패한 턴 뒤에 먼저 온 메시지가 있을 때 이전 턴의 재시도를 계속 허용할지. v1은 허용한다.
+
+## 10. 데스크톱 추가분 (M2 R1)
+
+계약의 기준은 [엔진 API 변경 명세](../../docs/desktop/design/engine-api.md)다. 새 필드가 없는 요청은 지금까지와 똑같이 동작한다. 요청 검사는 "필수 ⊆ 요청 ⊆ 필수+선택"이다.
+
+| 추가 | 내용 |
+|---|---|
+| `input.submit` 선택 필드 | `channel`(direct·messenger·overlay·call·visit·sns), `context`(2KB 이하 객체). 없으면 direct |
+| 응답 이벤트 선택 필드 | `channel`(direct면 생략), `turn.failed.detail_code`, `reply.completed.truncated` |
+| `turn.scheduled` | `turn_id`, `read_at`, `not_before`. 메신저의 사람 속도 대기. `auto_retry:true`면 일시 실패를 엔진이 스스로 다시 시도한다. 아직 시작하지 않은 턴을 가리킬 수 있다 |
+| `message.read` | `message_ids`, `at`(읽었어야 할 과거 시각). 답이 성공한 턴의 `reply.completed` 바로 앞에만 낸다 |
+| `reply.truncated` | `target_seq`, `message_index`, `chars`. 대상 답의 본문을 그 길이로 줄였다 |
+| `trigger.kind` `first_meeting` | 대화가 없을 때의 첫 인사. 하루 횟수에 세지 않는다 |
+| 요청 `turn.cancel`, `history.page` | 말한 곳까지만 남기고 턴 종료(E17), `at` 순 이력 쪽(E15) |
+| SSE `presence` | 캐릭터의 지금 상태. id가 없고 로그에 남지 않는다 |
+
+제어 API에 `memory.delete_preview`, `history.redact`, `history.search`, `history.days`, `presence.get`, `availability.set`과 `settings.update`의 `usage`·`world`·`calls` 키를 더했다. `serve --managed`는 시작할 수 없으면 `{"event":"fatal","code":"data_locked"|"schema_too_new"}`를 내고 종료 코드 3·4로 끝난다.

@@ -6,13 +6,21 @@
 """
 
 import json
+import shutil
 import sqlite3
 import threading
 from contextlib import contextmanager
 from copy import deepcopy
+from datetime import date
 from pathlib import Path
 
 SCHEMA_VERSION = 1
+# {이전 버전: 다음 버전으로 올리는 SQL 문장 목록}. 버전을 올릴 때 여기에 더한다.
+MIGRATIONS = {}
+
+
+class SchemaTooNew(RuntimeError):
+    """더 새 앱이 만든 데이터다. 덮어쓰지 않고 시작을 거부한다(E13)."""
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -90,6 +98,7 @@ class Database:
         )
         self._lock = threading.RLock()
         self._depth = 0
+        self._check_version()
         self._conn.execute("PRAGMA journal_mode=DELETE")
         self._conn.execute("PRAGMA synchronous=FULL")
         self._conn.execute("PRAGMA secure_delete=ON")
@@ -108,6 +117,31 @@ class Database:
                 )
             elif int(row[0]) != SCHEMA_VERSION:
                 raise RuntimeError("unsupported schema version")
+
+    def _check_version(self):
+        """더 새 형식이면 거부하고, 더 옛 형식이면 backup/<날짜>.sqlite3로 복사한 뒤 올린다."""
+        has_meta = self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").fetchone()
+        row = has_meta and self._conn.execute(
+            "SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        if not row:
+            return
+        version = int(row[0])
+        if version > SCHEMA_VERSION:
+            self._conn.close()
+            raise SchemaTooNew()
+        if version == SCHEMA_VERSION or self.path == ":memory:":
+            return
+        backup = self.path.parent / "backup" / f"{date.today().isoformat()}.sqlite3"
+        backup.parent.mkdir(exist_ok=True)
+        if not backup.exists():
+            shutil.copy2(self.path, backup)
+        with self.transaction() as conn:
+            for step in range(version, SCHEMA_VERSION):
+                for statement in MIGRATIONS[step]:
+                    conn.execute(statement)
+            conn.execute("UPDATE meta SET value=? WHERE key='schema_version'",
+                         (str(SCHEMA_VERSION),))
 
     @contextmanager
     def transaction(self):

@@ -94,6 +94,16 @@ class DailyUsageMeter:
                 **_totals(row[1:] for row in rows),
                 "days": [{"date": day, **_totals(items)} for day, items in days.items()]}
 
+    def wipe(self):
+        """전체 삭제(E9). 호출 기록을 지우고 파일을 다시 쓴다."""
+        db = sqlite3.connect(self.path, timeout=30)
+        try:
+            with db:
+                db.execute("DELETE FROM calls")
+            db.execute("VACUUM")
+        finally:
+            db.close()
+
     def checkpoint(self):
         return self.summary()
 
