@@ -374,6 +374,18 @@ class ConversationEngine:
             "proactive.sent", trigger={"id": "first_meeting", "kind": "first_meeting"},
             text=text, **_channel_fields(channel)))
 
+    def record(self, event_type, **fields):
+        """대화 말이 아닌 사건(세션 시작·끝, 방문 행동)을 남긴다(engine-api L9)."""
+        return deepcopy(self._append(event_type, **fields))
+
+    def say_in_session(self, trigger_kind, trigger_id, text, *, channel):
+        """세션 안에서 서하가 한 말(인사·물건 반응·배웅). 먼저 말 걸기의 횟수·답장 대기와 무관하다."""
+        if not _is_text(text):
+            return None
+        return deepcopy(self._append(
+            "proactive.sent", trigger={"id": trigger_id, "kind": trigger_kind},
+            text=text, **_channel_fields(channel)))
+
     def redact(self, seq):
         """사용자가 요청한 원문 삭제(CTRL-04·07). 계약의 유일한 로그 변경 예외다.
 
@@ -530,6 +542,6 @@ class ConversationEngine:
         for event in reversed(self._events):
             if event["type"] == "input.accepted":
                 return False
-            if event["type"] == "proactive.sent":
+            if event["type"] == "proactive.sent" and event.get("channel") != "visit":
                 return True
         return False

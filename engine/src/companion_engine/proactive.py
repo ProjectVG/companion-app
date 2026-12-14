@@ -83,7 +83,8 @@ def guard(local_now, settings, events):
         return "quiet_hours"
     # 첫 만남 인사는 하루 횟수와 최소 간격에 세지 않는다(engine-api L2).
     sent = [e for e in events if e["type"] == "proactive.sent"
-            and e.get("trigger", {}).get("kind") != "first_meeting"]
+            and e.get("trigger", {}).get("kind") != "first_meeting"
+            and e.get("channel") != "visit"]     # 방문 중 주고받은 말은 먼저 연락이 아니다.
     today = local_now.date()
     sent_today = [
         e for e in sent
@@ -98,7 +99,7 @@ def guard(local_now, settings, events):
     for event in reversed(events):
         if event["type"] == "input.accepted":
             break
-        if event["type"] == "proactive.sent":
+        if event["type"] == "proactive.sent" and event.get("channel") != "visit":
             return "awaiting_reply"  # INIT-06
     return None
 

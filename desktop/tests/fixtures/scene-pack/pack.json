@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "scene-test",
+  "name": "시험 장면 팩",
+  "version": "0.0.1",
+  "character_id": "default",
+  "rights": {
+    "summary": "시험용 단색 도형. 저장소에서 직접 만든 그림.",
+    "distributable": true,
+    "items": []
+  }
+}

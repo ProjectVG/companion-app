@@ -45,6 +45,8 @@ from .service import EventStream
 from .telemetry import RATING_LABELS
 from .world import Pacer, Routine, is_urgent, presence_at
 from .world.channels import channel_instruction
+from .world.sessions import in_session, open_sessions
+from .world.visits import VisitControls
 
 APP_VERSION = "0.1.0-dev"
 log = logging.getLogger("companion_engine.runtime")
@@ -109,12 +111,12 @@ def _iso(moment):
     return moment.astimezone(timezone.utc).isoformat()
 
 
-class Companion:
+class Companion(VisitControls):
     def __init__(self, db_path, *, responder: Responder | None = None, analyzer: Analyzer | None = None, character=None,
                  clock=_local_now, app_version=APP_VERSION, memory_factory=None, usage_meter: UsageMeter | None = None,
                  storage_factory=None, emotion_model=None, relationship_model=None,
                  proactive_policy=None, context_assembler=None, turn_stages=(), reply_stages=(),
-                 first_meeting=False, rng=None):
+                 first_meeting=False, rng=None, pack_dir=None):
         """memory_factory(clock) -> MemoryBackend, storage_factory(db_path) -> CompanionStorage.
 
         둘 다 주지 않으면 SQLite 파일 하나에 기본 기억(NativeMemory)을 둔다.
@@ -123,6 +125,7 @@ class Companion:
         -> Reply)는 순서가 있는 사용자 단계다. 모두 기본값이면 지금과 같게 동작한다.
         first_meeting=True면 대화가 없을 때(첫 실행·전체 삭제 직후) 캐릭터가 인사를 남긴다.
         rng는 사람 속도 시간을 뽑는 난수(시험용)다.
+        pack_dir는 캐릭터 팩 폴더다(장면의 물건 설명). 읽기만 한다.
         """
         self.usage_meter = usage_meter
         self.memory_factory = memory_factory
@@ -138,6 +141,7 @@ class Companion:
         self.character = character or default_character()
         self.routine = Routine.from_character(self.character)
         self.pacer = Pacer(self.routine, rng=rng)
+        self._init_visits(pack_dir)
         self.first_meeting = first_meeting
         self.availability = dict.fromkeys(_AVAILABILITY_FIELDS, False)
         self._presence_key = None
@@ -178,6 +182,8 @@ class Companion:
         self._apply_usage_settings()
         if self.first_meeting and self.routine is not None:
             self.engine.send_greeting(self._greeting())
+        self._visit_job = None
+        self.close_stale_sessions(startup=True)
 
     def _greeting(self):
         """지금 하는 일에 맞는 첫 인사. 없으면 캐릭터의 greeting."""
@@ -332,6 +338,10 @@ class Companion:
         context["channel_instruction"] = channel_instruction(
             channel, self.presence(), woke=bool(scheduled and scheduled.get("woke")),
             context=inputs[-1].get("context") if inputs else None)
+        with self.gate.lock:
+            note = self.visit_note(turn)
+        if note:
+            context["channel_instruction"] += " " + note
 
     def _reschedule(self, turn, outcome):
         """메신저에서 일시 실패하면 잠시 뒤 스스로 다시 시도한다(읽음·쓰는 중 없이)."""
@@ -363,7 +373,9 @@ class Companion:
                         for name, value in state["character_mood"].items()}
             except (ExtensionError, KeyError, TypeError):
                 mood = {}
-            return presence_at(self.routine, self._now(), mood=mood)
+            state = presence_at(self.routine, self._now(), mood=mood)
+            state["in_session"] = in_session(self.engine.events())
+            return state
 
     def publish_presence(self):
         """일과가 바뀌었으면 구독자에게 presence를 보낸다. 작업자가 주기적으로 부른다."""
@@ -697,6 +709,7 @@ class Companion:
     def tick(self):
         """정책이 허용하면 먼저 말을 건다. 결과와 이유 코드를 돌려준다."""
         self.publish_presence()
+        self.close_stale_sessions()
         gate = self.gate
         # 기억 후보는 전역 lock 밖에서 읽는다(memory_lock → lock 순서). 잠금이 바쁘면
         # 이번 tick은 기억 후보 없이 진행하고 다음 tick에 다시 본다.
@@ -716,6 +729,8 @@ class Companion:
                 return {"sent": False, "reason": "stale_session"}
             settings = self._settings("proactive")
             self.engine.proactive_enabled = settings["enabled"]
+            if open_sessions(self.engine.events()):
+                return {"sent": False, "reason": "in_session"}      # 지금 함께 있다.
             candidates = self.schedule.list() + memory_candidates
             used_triggers = {event.get("trigger", {}).get("id") for event in self.engine.events()
                              if event["type"] == "proactive.sent"}
@@ -796,6 +811,7 @@ class Companion:
         "presence.get": set(),
         "availability.set": set(_AVAILABILITY_FIELDS),
         "network.restored": set(),
+        **VisitControls._SESSION_FIELDS,
     }
 
     def control(self, request):
@@ -806,7 +822,8 @@ class Companion:
         request_type = request.get("type")
         expected = self._CONTROL_FIELDS.get(request_type) if isinstance(
             request_type, str) else None
-        if expected is None or set(request) != expected | {"v", "type"}:
+        optional = self._SESSION_OPTIONAL.get(request_type, set()) if expected is not None else set()
+        if expected is None or not expected | {"v", "type"} <= set(request) <= expected | optional | {"v", "type"}:
             return _rejected("invalid_request")
         # 잠금 순서는 항상 memory_lock → lock이다. 기억 잠금 대기 중에는 전역 lock을
         # 잡지 않아 이벤트 읽기·사용자 입력이 막히지 않는다. 백엔드와 무관하게 같다.
@@ -1050,6 +1067,8 @@ class Companion:
         """CTRL-07: 전부 지운다. 저장소를 파기하고 빈 저장소로 다시 연다."""
         if request["confirm"] != "DELETE_ALL":
             return _rejected("confirmation_required")
+        if open_sessions(self.engine.events()):
+            return _rejected("session_active")      # 앱이 먼저 세션을 끝낸다(E9).
         self.memory.wipe()
         self.memory.close()
         self._storage.close()

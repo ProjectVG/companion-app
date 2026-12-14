@@ -1,0 +1,98 @@
+{
+  "place": "home",
+  "name": "서하네",
+  "backgrounds": {
+    "day": "bg-day.png",
+    "late": "bg-late.png",
+    "evening": "bg-evening.png",
+    "night": "bg-night.png"
+  },
+  "size": [
+    960,
+    540
+  ],
+  "character": {
+    "anchor": [
+      0.68,
+      0.93
+    ],
+    "scale": 0.7
+  },
+  "objects": [
+    {
+      "id": "bookshelf",
+      "name": "책장",
+      "rect": [
+        0.08,
+        0.3,
+        0.15,
+        0.48
+      ],
+      "verbs": [
+        "look"
+      ],
+      "desc": "서하가 집에서 읽는 책들"
+    },
+    {
+      "id": "window",
+      "name": "창문",
+      "rect": [
+        0.3,
+        0.14,
+        0.18,
+        0.36
+      ],
+      "verbs": [
+        "look"
+      ],
+      "desc": "망원동 골목이 보이는 창"
+    },
+    {
+      "id": "mug",
+      "name": "머그잔",
+      "rect": [
+        0.34,
+        0.63,
+        0.08,
+        0.09
+      ],
+      "verbs": [
+        "look"
+      ],
+      "desc": "식어 가는 커피가 담긴 머그잔"
+    },
+    {
+      "id": "sofa",
+      "name": "소파",
+      "rect": [
+        0.53,
+        0.5,
+        0.14,
+        0.28
+      ],
+      "verbs": [
+        "look"
+      ],
+      "desc": "낡았지만 푹신한 소파"
+    },
+    {
+      "id": "dust",
+      "name": "먼지",
+      "rect": [
+        0.82,
+        0.72,
+        0.11,
+        0.14
+      ],
+      "verbs": [
+        "pet",
+        "look"
+      ],
+      "desc": "회색 고양이. 겁이 많다",
+      "actor": "cat"
+    }
+  ],
+  "ambient": {
+    "rain_overlay": true
+  }
+}
