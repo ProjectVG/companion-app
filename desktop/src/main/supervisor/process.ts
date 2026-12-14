@@ -37,6 +37,10 @@ export interface SupervisorOptions {
   /** 실행마다 부른다. */
   launch: () => LaunchSpec
   startTimeoutMs?: number
+  /** 이 시간이 지나도 준비되지 않으면 어디까지 왔는지 알린다. */
+  slowStartMs?: number
+  /** spawned: 첫 줄(listening)을 못 받았다. listening: 받았지만 ready가 아니다. */
+  onStartDelay?: (info: { stage: 'spawned' | 'listening'; ms: number; timedOut: boolean }) => void
   stopTimeoutMs?: number
   restartDelaysMs?: number[]
   /** 이 시간 이상 ready로 있었으면 재시작 횟수를 다시 센다. */
@@ -138,7 +142,12 @@ export class ProcessSupervisor extends EventEmitter<{ status: [Status] }> {
       if (this.child === child || this.child === null) this.options.onProcess?.(null)
     })
 
+    const startedAt = Date.now()
+    const delayed = (timedOut: boolean) => this.options.onStartDelay?.({
+      stage: this.current.phase === 'warming' ? 'listening' : 'spawned', ms: Date.now() - startedAt, timedOut })
+    const slow = this.timer(() => delayed(false), this.options.slowStartMs ?? 10_000)
     const timeout = this.timer(() => {
+      delayed(true)
       this.current = { ...this.current, detail: 'start_timeout' }
       this.kill(child)
     }, this.options.startTimeoutMs ?? 60_000)
@@ -151,6 +160,7 @@ export class ProcessSupervisor extends EventEmitter<{ status: [Status] }> {
         this.set({ phase: 'warming', endpoint: { port: message.port, token } })
       } else if (message?.event === 'ready' && this.current.endpoint) {
         this.clear(timeout)
+        this.clear(slow)
         this.readyAt = Date.now()
         this.set({ phase: 'ready', endpoint: this.current.endpoint })
       }
@@ -163,6 +173,7 @@ export class ProcessSupervisor extends EventEmitter<{ status: [Status] }> {
       if (settled) return
       settled = true
       this.clear(timeout)
+      this.clear(slow)
       if (this.child !== child) return
       this.child = null
       if (!this.stopping) this.crashed(this.current.detail === 'start_timeout' ? 'start_timeout' : detail)

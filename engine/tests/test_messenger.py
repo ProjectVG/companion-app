@@ -9,7 +9,11 @@ from companion_engine.runtime import Reply
 
 
 class MessengerCase(support.CompanionTestCase):
-    """2026-12-01 10:00 화요일: 서하는 가게 여는 중(busy 2)."""
+    """2026-12-01 11:00 화요일: 서하는 가게 여는 중(busy 2)."""
+
+    def setUp(self):
+        super().setUp()
+        self.clock.now = self.clock.now.replace(hour=11)
 
     def open(self, **options):
         options.setdefault("rng", random.Random(1))
