@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react'
 import { useMainState } from '../shared/useCompanion'
 import { ChatScreen } from './chat/ChatScreen'
-import { ModelsPanel } from './ModelsPanel'
+import { Onboarding } from './Onboarding'
+import { StudyScreen, type StudyTab } from './study/StudyScreen'
 
 type Screen = 'chat' | 'study'
 
@@ -14,6 +15,9 @@ const SCREENS: { id: Screen; label: string; key: string }[] = [
 export function App() {
   const state = useMainState()
   const [screen, setScreen] = useState<Screen>('chat')
+  const [tab, setTab] = useState<StudyTab>('memory')
+  const [focusSeq, setFocusSeq] = useState<number | null>(null)
+  const [jump, setJump] = useState<{ date: string } | null>(null)
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -27,6 +31,7 @@ export function App() {
   }, [])
 
   if (!state) return <main className="loading">불러오는 중…</main>
+  if (!state.app.onboarded) return <Onboarding state={state} />
   const unread = state.conversation.unread
   return (
     <div className="app" data-connected={state.conversation.connected}>
@@ -46,8 +51,17 @@ export function App() {
           {screen === 'chat' && <p className="presence" data-testid="presence">{state.presence.current?.label ?? ''}</p>}
         </header>
         {/* 화면을 바꿔도 대화는 그대로 둔다. */}
-        <div className="screen" hidden={screen !== 'chat'}><ChatScreen state={state} /></div>
-        {screen === 'study' && <div className="screen study"><ModelsPanel models={state.models} /></div>}
+        <div className="screen" hidden={screen !== 'chat'}>
+          <ChatScreen state={state} jump={jump}
+            onMemory={(seq) => { setFocusSeq(seq); setTab('memory'); setScreen('study') }}
+            onSettings={() => { setTab('settings'); setScreen('study') }} />
+        </div>
+        {screen === 'study' && (
+          <div className="screen">
+            <StudyScreen state={state} tab={tab} onTab={setTab} focusSeq={focusSeq} onClearFocus={() => setFocusSeq(null)}
+              onOpenDate={(date) => { setJump({ date }); setScreen('chat') }} />
+          </div>
+        )}
       </main>
     </div>
   )

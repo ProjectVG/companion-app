@@ -1,0 +1,24 @@
+/** 정보: 버전, AI 모델 안내, 데이터 폴더, 진단 내보내기, 라이선스. */
+import { useState } from 'react'
+import { ask } from './api'
+
+export const AI_NOTICE = '서하의 말은 AI 모델이 만들어요. 서하의 SNS와 사진은 이 앱 안에서만 보여요.'
+
+export function InfoTab({ version, onError }: { version: string; onError: (message: string) => void }) {
+  const [status, setStatus] = useState('')
+  return (
+    <section aria-label="정보">
+      <p>버전 {version}</p>
+      <p>이 앱은 AI 모델로 서하의 말을 만들어요. {AI_NOTICE}</p>
+      <div className="row">
+        <button type="button" onClick={() => void ask({ op: 'folder.open' }, onError)}>데이터 폴더 열기</button>
+        <button type="button" onClick={() => void ask({ op: 'diagnostics.export' }, onError)
+          .then((result) => result?.data && setStatus('내보냈어요.'))}>진단 내보내기</button>
+        <span role="status">{status}</span>
+      </div>
+      <p className="note">진단 파일에는 로그, 설정, 버전과 사용량 요약만 들어가요. 대화와 API 키는 넣지 않아요.</p>
+      <h2>라이선스</h2>
+      <p className="note">Electron, React, PixiJS, zod, koffi (MIT) · bge-m3, bge-reranker-v2-m3 (MIT, Apache-2.0)</p>
+    </section>
+  )
+}

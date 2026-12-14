@@ -15,6 +15,9 @@ mkdirSync(out, { recursive: true })
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 const result = { console: [] }
 
+// 첫 실행 화면을 건너뛴다.
+mkdirSync(join(out, 'data'), { recursive: true })
+writeFileSync(join(out, 'data', 'app-settings.json'), JSON.stringify({ onboarded: true }))
 const app = await _electron.launch({
   executablePath: electron,
   args: [root],
@@ -22,6 +25,7 @@ const app = await _electron.launch({
   env: {
     ...process.env,
     COMPANION_USER_DATA: join(out, 'data'),
+    COMPANION_RESPONDER: 'echo',
     COMPANION_PACK_DIR: values.pack ?? '',
     COMPANION_L2D_MODEL: values.model ?? '',
     COMPANION_OPEN_WINDOWS: 'overlay',

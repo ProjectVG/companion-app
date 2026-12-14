@@ -1,5 +1,5 @@
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
-import { CHANNEL, type ConvApi, type ModelsApi, type OverlayApi, type StateApi } from '../shared/ipc'
+import { CHANNEL, type ConvApi, type ModelsApi, type OverlayApi, type StateApi, type StudyApi } from '../shared/ipc'
 
 function on<T>(channel: string, listener: (payload: T) => void): () => void {
   const wrapped = (_: IpcRendererEvent, payload: T) => listener(payload)
@@ -29,6 +29,10 @@ export const conv: ConvApi = {
 export const models: ModelsApi = {
   prepare: () => ipcRenderer.invoke(CHANNEL.modelsPrepare),
   cancel: () => ipcRenderer.invoke(CHANNEL.modelsCancel),
+}
+
+export const study: StudyApi = {
+  request: (request) => ipcRenderer.invoke(CHANNEL.study, request),
 }
 
 export const overlay: OverlayApi = {

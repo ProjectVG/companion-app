@@ -13,6 +13,7 @@ export const CHANNEL = {
   convSeen: 'conv:seen',
   convEvents: 'conv:events',
   convDelta: 'conv:delta',
+  study: 'study:request',
   modelsPrepare: 'models:prepare',
   modelsCancel: 'models:cancel',
   overlayConfig: 'overlay:config',
@@ -33,7 +34,96 @@ export interface ModelsState {
   code?: string
 }
 
+/** 화면이 아는 앱 설정. 키 자체는 넘기지 않는다. */
+export interface AppInfo {
+  onboarded: boolean
+  hasKey: boolean
+  model: string
+  notificationPreview: boolean
+  doNotDisturb: boolean
+  theme: 'system' | 'light' | 'dark'
+  version: string
+}
+
+/** 엔진이 가진 대화 설정(settings.get). */
+export interface EngineSettings {
+  proactive: { enabled: boolean; max_per_day: number; quiet_start: string; quiet_end: string }
+  usage: { daily_call_limit: number }
+  world: { reply_pace: 'realistic' | 'fast' }
+  calls: { enabled: boolean; from: string; to: string; video: boolean }
+}
+
+export interface Memory {
+  id: string
+  text: string
+  kind: string
+  /** active | archived | superseded */
+  status: string
+  superseded?: boolean
+  source_seqs: number[]
+}
+
+export interface DeletePreview {
+  memory_id: string
+  source_seqs: number[]
+  derived_reply_seqs: number[]
+  sibling_memory_ids: string[]
+}
+
+export interface Day {
+  date: string
+  messages: number
+  calls: number
+  visits: number
+}
+
+export type ModelCheckResult = 'ok' | 'auth_failed' | 'model_not_found' | 'network' | 'failed'
+
+/** 서재와 첫 실행의 요청. op마다 돌려주는 값이 정해져 있다. */
+export type StudyRequest =
+  | { op: 'memory.list' }
+  | { op: 'memory.correct'; memoryId: string; text: string }
+  | { op: 'memory.archive' | 'memory.restore' | 'memory.deletePreview'; memoryId: string }
+  | { op: 'memory.delete'; memoryId: string; redactSources: boolean }
+  | { op: 'history.days' }
+  | { op: 'engine.settings' }
+  | { op: 'engine.update'; changes: Partial<{ [K in keyof EngineSettings]: Partial<EngineSettings[K]> }> }
+  | { op: 'app.update'; changes: Partial<Pick<AppInfo, 'onboarded' | 'notificationPreview' | 'doNotDisturb' | 'theme' | 'model'>> }
+  | { op: 'key.save'; key: string }
+  | { op: 'key.clear' }
+  | { op: 'model.check' }
+  | { op: 'data.export' }
+  | { op: 'data.wipe'; clearKey: boolean }
+  | { op: 'diagnostics.export' }
+  | { op: 'folder.open' }
+
+export interface StudyResults {
+  'memory.list': Memory[]
+  'memory.correct': Memory
+  'memory.archive': null
+  'memory.restore': null
+  'memory.deletePreview': DeletePreview
+  'memory.delete': null
+  'history.days': Day[]
+  'engine.settings': EngineSettings
+  'engine.update': EngineSettings
+  'app.update': null
+  'key.save': null
+  'key.clear': null
+  'model.check': ModelCheckResult
+  /** 저장하지 않고 닫으면 false. */
+  'data.export': boolean
+  'data.wipe': null
+  'diagnostics.export': boolean
+  'folder.open': null
+}
+
+export interface StudyApi {
+  request<R extends StudyRequest>(request: R): Promise<Result<StudyResults[R['op']]>>
+}
+
 export interface MainState {
+  app: AppInfo
   models: ModelsState
   engine: { phase: EnginePhase; detail?: string; memoryReady: boolean; sessionEpoch: string | null }
   /** unread는 창을 보지 않는 동안 온 서하의 말 수. */
@@ -119,5 +209,6 @@ export interface CompanionApi {
   state: StateApi
   conv?: ConvApi
   models?: ModelsApi
+  study?: StudyApi
   overlay?: OverlayApi
 }

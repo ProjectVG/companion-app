@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import type { EngineEvent, SearchHit } from '../../../shared/engine-types'
 import type { MainState } from '../../../shared/ipc'
+import { Confirm } from '../../shared/ui/Confirm'
 import { Composer } from './Composer'
 import { MessageList } from './MessageList'
 import { buildRows, day, mergeEvents, toMessages, turnStatus, type ChatMessage, type OutgoingMessage } from './timeline'
@@ -20,7 +21,13 @@ const FAILURES: Record<string, string> = {
   model_unavailable: '답을 만드는 모델이 연결되지 않았어요.',
 }
 
-export function ChatScreen({ state }: { state: MainState }) {
+export function ChatScreen({ state, jump, onMemory, onSettings }: {
+  state: MainState
+  /** 서재의 기록에서 고른 날짜. */
+  jump: { date: string } | null
+  onMemory: (seq: number) => void
+  onSettings: () => void
+}) {
   const conv = window.companion.conv!
   const epoch = state.engine.sessionEpoch
   const [events, setEvents] = useState<EngineEvent[]>([])
@@ -70,6 +77,10 @@ export function ChatScreen({ state }: { state: MainState }) {
   const { visible, revealing } = useReveal(messages, liveAfter !== null, liveAfter ?? 0)
   const accepted = useMemo(() => new Set(events.map((event) => event.message_id)), [events])
   const pending = outgoing.filter((entry) => !accepted.has(entry.id))
+  // 접수가 확인된 말은 버린다. 남겨 두면 지우기·전체 삭제 뒤에 '보내는 중'으로 다시 나타난다.
+  useEffect(() => {
+    setOutgoing((list) => (list.some((entry) => accepted.has(entry.id)) ? list.filter((entry) => !accepted.has(entry.id)) : list))
+  }, [accepted])
   const rows = useMemo(() => buildRows(visible, pending, status.running || revealing),
     [visible, pending.length, pending.map((entry) => entry.failed).join(), status.running, revealing]) // eslint-disable-line react-hooks/exhaustive-deps
   const lastSeoha = [...visible].reverse().find((message) => message.from === 'seoha')
@@ -127,6 +138,10 @@ export function ChatScreen({ state }: { state: MainState }) {
   }
 
   useEffect(() => {
+    if (jump) void jumpToDate(jump.date)
+  }, [jump]) // eslint-disable-line react-hooks/exhaustive-deps -- 날짜를 고를 때만 옮긴다.
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey && event.key.toLowerCase() === 'f') {
         event.preventDefault()
@@ -161,6 +176,9 @@ export function ChatScreen({ state }: { state: MainState }) {
       {failed && (
         <div className="banner warn" role="alert" data-testid="reply-failed">
           <span>{FAILURES[failed.detail ?? ''] ?? '서하의 답을 만들지 못했어요.'}</span>
+          {['auth_failed', 'missing_api_key', 'model_unavailable', 'model_not_found'].includes(failed.detail ?? '') && (
+            <button type="button" onClick={onSettings}>설정 열기</button>
+          )}
           {failed.retryable && (
             <button type="button" onClick={() => void conv.retry(failed.turnId, failed.attempt)}>다시 시도</button>
           )}
@@ -187,6 +205,10 @@ export function ChatScreen({ state }: { state: MainState }) {
               void navigator.clipboard.writeText(menu.message.text)
               setMenu(null)
             }}>복사</button>
+            <button type="button" role="menuitem" className="quiet" onClick={() => {
+              onMemory(menu.message.seq)
+              setMenu(null)
+            }}>이 말 기억 보기</button>
             <button type="button" role="menuitem" className="quiet" onClick={() => {
               setRemoving(menu.message)
               setMenu(null)
@@ -238,17 +260,10 @@ function SearchBar({ onJump, onDate, onClose }: {
 function ConfirmRemove({ message, onCancel, onConfirm }: {
   message: ChatMessage; onCancel: () => void; onConfirm: () => void
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => dialog.current?.showModal(), [])
   return (
-    <dialog ref={dialog} onCancel={onCancel} aria-labelledby="remove-title">
-      <h2 id="remove-title">이 말을 지울까요?</h2>
+    <Confirm title="이 말을 지울까요?" confirm="지우기" onCancel={onCancel} onConfirm={onConfirm}>
       <p>{message.from === 'seoha' ? '서하가 이 답에서 보낸 말이 모두 지워져요.' : '보낸 말의 내용이 지워져요.'} 되돌릴 수 없어요.
         이 말에서 생긴 기억은 서재의 기억에서 따로 지워요.</p>
-      <div className="actions">
-        <button type="button" autoFocus onClick={onCancel}>그만두기</button>
-        <button type="button" className="danger" onClick={onConfirm}>지우기</button>
-      </div>
-    </dialog>
+    </Confirm>
   )
 }

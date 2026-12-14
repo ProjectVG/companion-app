@@ -20,7 +20,7 @@ describe('엔진 관리 실행과 SSE', () => {
   const dir = mkdtempSync(join(tmpdir(), 'contract-'))
   const received: EngineEvent[] = []
   const supervisor = new ProcessSupervisor({
-    launch: () => engineLaunch({ python, source, dataDir: dir }, 'echo', '0.0.0-test'),
+    launch: () => engineLaunch({ python, source, dataDir: dir }, { kind: 'echo' }, '0.0.0-test'),
     restartDelaysMs: [50],
   })
   const store = new Store(() => {})

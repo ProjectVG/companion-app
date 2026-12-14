@@ -14,7 +14,27 @@ header { display: flex; align-items: baseline; gap: var(--s-3); padding: var(--s
 header p { margin: 0; font: var(--t-body-s); color: var(--ink-soft); }
 .screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .screen[hidden] { display: none; }
-.screen.study { padding: var(--s-5); overflow-y: auto; }
-.screen.study section { max-width: 640px; }
-.screen.study progress { display: block; width: 100%; margin-bottom: var(--s-3); }
+.study { flex: 1; overflow-y: auto; padding: var(--s-4) var(--s-5); }
+.study section { max-width: 640px; margin-bottom: var(--s-6); }
+.tabs { display: flex; gap: var(--s-1); margin-bottom: var(--s-4); border-bottom: 1px solid var(--line); }
+.tabs [aria-selected='true'] { color: var(--sage); border-bottom: 2px solid var(--sage); border-radius: 0; }
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-3) 0;
+  border-bottom: 1px solid var(--line); }
+.list li.archived .text { color: var(--ink-soft); }
+.list .text { flex: 1 1 100%; }
+.list form { display: flex; flex: 1; gap: var(--s-2); }
+.list form input { flex: 1; }
+.list .day { display: flex; gap: var(--s-4); width: 100%; text-align: left; }
+.list .meta { font: var(--t-caption); color: var(--ink-soft); }
+.list .actions { margin-left: auto; }
+.note { font: var(--t-body-s); color: var(--ink-soft); }
+label { display: flex; flex-direction: column; gap: var(--s-1); margin-bottom: var(--s-3); font: var(--t-body-s); }
+label.check { flex-direction: row; align-items: center; gap: var(--s-2); }
+.row { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2); margin-bottom: var(--s-3); }
+.fields { margin-bottom: var(--s-4); }
+progress { display: block; width: 100%; margin-bottom: var(--s-3); }
+.onboarding { width: 100%; max-width: 520px; margin: 0 auto; padding: var(--s-7) var(--s-5); overflow-y: auto; }
+.onboarding h1 { font: var(--t-display); margin-bottom: var(--s-4); }
+.onboarding .note { margin-top: var(--s-5); }
 .loading { padding: var(--s-5); }

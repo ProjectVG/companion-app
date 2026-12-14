@@ -1,4 +1,4 @@
 import { contextBridge } from 'electron'
-import { state, conv, models } from './bridge'
+import { state, conv, models, study } from './bridge'
 
-contextBridge.exposeInMainWorld('companion', { state, conv, models })
+contextBridge.exposeInMainWorld('companion', { state, conv, models, study })

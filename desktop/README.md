@@ -16,7 +16,7 @@ Python은 PATH의 `python`을 쓰고 엔진 소스는 `../engine/src`다. 응답
 |---|---|
 | `COMPANION_PYTHON`, `COMPANION_ENGINE_SRC` | 다른 Python·엔진 소스 |
 | `COMPANION_USER_DATA` | 데이터·로그 폴더(기본 `%APPDATA%\SeohaCompanion`) |
-| `COMPANION_RESPONDER` | `echo`(기본) 또는 `none` |
+| `COMPANION_RESPONDER` | 비우면 저장한 키·모델과 검색 모델이 있을 때 OpenAI, 없으면 미연결. 개발·시험용 `echo`(모의 응답), `none` |
 | `COMPANION_PACK_DIR`, `COMPANION_L2D_MODEL` | 오버레이에 띄울 시험 모델 폴더와 그 안의 model3.json 상대 경로 |
 | `COMPANION_OPEN_WINDOWS` | 시작할 때 함께 열 창(`overlay,call,ringing`). 트레이 메뉴로도 연다 |
 

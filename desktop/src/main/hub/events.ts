@@ -75,6 +75,15 @@ export class EventHub {
     return { ok: true, data: { events, has_more: result.data.has_more as boolean } }
   }
 
+  /** 서재와 첫 실행의 엔진 제어 요청. 기대한 응답이 아니면 실패다. */
+  control(request: Record<string, unknown>, expected: string): Promise<Result<Record<string, unknown>>> {
+    return this.call((client) => client.control(request), expected)
+  }
+
+  metrics(): Promise<unknown> {
+    return this.client?.metrics().catch(() => null) ?? Promise.resolve(null)
+  }
+
   async retry(turnId: string, attempt: number): Promise<Result<null>> {
     return done(await this.call((client) =>
       client.conversation({ type: 'turn.retry', turn_id: turnId, failed_attempt: attempt }), 'turn.retry_accepted'))

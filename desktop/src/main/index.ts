@@ -1,18 +1,24 @@
-import { app, powerMonitor, session } from 'electron'
+import { app, dialog, nativeTheme, Notification, powerMonitor, safeStorage, session, shell } from 'electron'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CHANNEL, type WindowKind } from '../shared/ipc'
 import { loadConfig } from './config/env'
 import { EventHub } from './hub/events'
 import { registerHandlers } from './ipc/handlers'
 import { Logger } from './log/logger'
-import { ModelPreparer } from './models/prepare'
-import { SettingsStore } from './settings/app-settings'
+import { ModelPreparer, modelsReady } from './models/prepare'
+import { Notifier } from './notify/notifier'
 import { packUrl } from './pack/path'
 import { handlePackProtocol, registerPackScheme } from './pack/protocol'
+import { SettingsStore } from './settings/app-settings'
+import { SecretStore } from './settings/secrets'
 import { Store } from './state/store'
-import { createTray } from './system/tray'
-import { engineLaunch, modelsDir, modelsLaunch } from './supervisor/engine'
+import { exportDiagnostics } from './study/diagnostics'
+import { Study } from './study/study'
+import { engineLaunch, modelsDir, modelsLaunch, type Responder } from './supervisor/engine'
 import { ProcessSupervisor } from './supervisor/process'
+import { fullscreenDetector } from './system/fullscreen'
+import { createTray } from './system/tray'
 import { WindowManager } from './windows/manager'
 
 const ALL: WindowKind[] = ['app', 'overlay', 'call', 'ringing']
@@ -27,6 +33,8 @@ const config = loadConfig(process.env, {
 })
 // Electron 자체 캐시와 엔진 데이터를 나눈다. 단일 인스턴스 잠금도 이 경로를 따른다.
 app.setPath('userData', join(config.userData, 'shell'))
+// Windows 알림에 필요한 앱 식별자.
+app.setAppUserModelId('com.projectvg.seoha')
 registerPackScheme()
 
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -44,33 +52,155 @@ async function main(): Promise<void> {
   handlePackProtocol(config.packDir)
 
   const paths = { python: config.python, source: config.engineSource, dataDir: join(config.userData, 'engine') }
+  const settings = new SettingsStore(join(config.userData, 'app-settings.json'))
+  const secrets = new SecretStore(join(config.userData, 'secrets.bin'), safeStorage)
+
+  /** 키·모델·검색 모델이 모두 있어야 실제 모델을 붙인다. */
+  async function chooseResponder(): Promise<Responder> {
+    if (config.responder !== 'auto') return { kind: config.responder }
+    const apiKey = await secrets.load()
+    const { model } = settings.current
+    return apiKey && model && modelsReady(modelsDir(paths)) ? { kind: 'openai', model, apiKey } : { kind: 'none' }
+  }
+  let responder = await chooseResponder()
+
   const supervisor = new ProcessSupervisor({
-    launch: () => engineLaunch(paths, config.responder, app.getVersion()),
+    launch: () => engineLaunch(paths, responder, app.getVersion()),
     onStderr: (line) => logger.engineStderr(line),
   })
   supervisor.on('status', (status) => logger.info('engine.phase', { phase: status.phase, detail: status.detail }))
 
-  const store = new Store((patch) => windows.send(ALL, CHANNEL.statePatch, patch))
-  const settings = new SettingsStore(join(config.userData, 'app-settings.json'))
-  const hub = new EventHub(supervisor, store, {
-    events: (events) => windows.send(CONVERSATION, CHANNEL.convEvents, events),
-    delta: (delta) => windows.send(CONVERSATION, CHANNEL.convDelta, delta),
-    watching: () => windows.get('app')?.isFocused() ?? false,
+  let reconnectWanted = false
+  let reconnecting = false
+  /** 답하는 중이면 끝난 뒤에 다시 띄운다. */
+  async function reconnect(): Promise<void> {
+    reconnectWanted = true
+    if (reconnecting || quitting || store.current.conversation.typing) return
+    reconnecting = true
+    while (reconnectWanted && !quitting) {
+      reconnectWanted = false
+      const next = await chooseResponder()
+      if (JSON.stringify(next) === JSON.stringify(responder)) continue
+      responder = next
+      await supervisor.stop()
+      if (!quitting) supervisor.start()
+    }
+    reconnecting = false
+  }
+
+  let tray: ReturnType<typeof createTray> | null = null
+  const store: Store = new Store((patch) => {
+    windows.send(ALL, CHANNEL.statePatch, patch)
+    if (patch.ops.some((op) => op.path === '/conversation')) {
+      tray?.refresh(store.current.conversation.unread)
+      if (reconnectWanted && !store.current.conversation.typing) void reconnect()
+    }
   })
-  hub.setAvailability({ dnd: settings.current.doNotDisturb })
-  powerMonitor.on('lock-screen', () => hub.setAvailability({ locked: true }))
-  powerMonitor.on('unlock-screen', () => hub.setAvailability({ locked: false }))
+
+  const detectFullscreen = fullscreenDetector()
+  let locked = false
+  let fullscreen = false
+  const watching = () => {
+    const window = windows.get('app')
+    return !!window && window.isVisible() && window.isFocused()
+  }
+  const notifier = new Notifier({
+    show: (title, body) => {
+      if (!Notification.isSupported()) return
+      const notification = new Notification({ title, body })
+      notification.on('click', () => windows.open('app'))
+      notification.on('show', () => logger.info('notify.shown'))
+      notification.on('failed', () => logger.warn('notify.failed'))
+      notification.show()
+    },
+    watching,
+    blocked: () => locked || fullscreen || settings.current.doNotDisturb,
+    enabled: () => settings.current.onboarded,
+    preview: () => settings.current.notificationPreview,
+    lastNotified: () => settings.current.notifiedAt,
+    remember: (at) => settings.update({ notifiedAt: at }),
+  })
+
+  const hub = new EventHub(supervisor, store, {
+    events: (events) => {
+      windows.send(CONVERSATION, CHANNEL.convEvents, events)
+      notifier.accept(events)
+    },
+    delta: (delta) => windows.send(CONVERSATION, CHANNEL.convDelta, delta),
+    watching,
+  })
+
+  async function appChanged(): Promise<void> {
+    const current = settings.current
+    nativeTheme.themeSource = current.theme
+    store.replace('app', {
+      onboarded: current.onboarded, hasKey: secrets.exists, model: current.model,
+      notificationPreview: current.notificationPreview, doNotDisturb: current.doNotDisturb, theme: current.theme,
+      version: app.getVersion(),
+    })
+    hub.setAvailability({ dnd: current.doNotDisturb })
+    tray?.refresh(store.current.conversation.unread)
+    notifier.flush()
+  }
+
+  const setLocked = (value: boolean) => {
+    locked = value
+    hub.setAvailability({ locked })
+    notifier.flush()
+  }
+  powerMonitor.on('lock-screen', () => setLocked(true))
+  powerMonitor.on('unlock-screen', () => setLocked(false))
+  setInterval(() => {
+    const next = detectFullscreen()
+    if (next === fullscreen) return
+    fullscreen = next
+    hub.setAvailability({ fullscreen })
+    notifier.flush()
+  }, 5000)
+
   const models = new ModelPreparer({
     dir: modelsDir(paths),
     launch: () => modelsLaunch(paths),
     publish: (state) => {
       store.replace('models', state)
       if (state.phase !== 'preparing' || state.done === undefined) logger.info('models.phase', { phase: state.phase, code: state.code })
+      if (state.phase === 'ready') void reconnect()
     },
     onStderr: (line) => logger.engineStderr(line),
   })
+
+  const study = new Study({
+    hub, settings, secrets,
+    appChanged: () => void appChanged(),
+    reconnect: () => void reconnect(),
+    saveJson: async (name, data) => {
+      const target = await askSavePath(name)
+      if (target) writeFileSync(target, JSON.stringify(data, null, 2), 'utf8')
+      return !!target
+    },
+    saveDiagnostics: async () => {
+      const target = await askSavePath(`seoha-diagnostics-${new Date().toISOString().slice(0, 10)}.zip`)
+      if (!target) return false
+      await exportDiagnostics(target, {
+        logs: config.logs, settings: settings.current,
+        info: { app: app.getVersion(), electron: process.versions.electron, os: process.getSystemVersion(),
+          engine: store.current.engine.phase, metrics: await hub.metrics() },
+      })
+      return true
+    },
+    openDataFolder: async () => {
+      await shell.openPath(config.userData)
+    },
+  })
+  async function askSavePath(name: string): Promise<string | null> {
+    const options = { defaultPath: join(app.getPath('documents'), name) }
+    const window = windows.get('app')
+    const result = await (window ? dialog.showSaveDialog(window, options) : dialog.showSaveDialog(options))
+    return result.canceled ? null : result.filePath
+  }
+
   registerHandlers({
-    windows, store, hub, models, settings,
+    windows, store, hub, models, settings, study, seen: () => notifier.seen(),
     overlayConfig: { modelUrl: config.packDir && config.model ? packUrl(config.model) : null },
   })
 
@@ -87,8 +217,16 @@ async function main(): Promise<void> {
     })
   })
 
-  const tray = createTray(windows, () => app.quit())
-  app.on('will-quit', () => tray.destroy())
+  tray = createTray(windows, {
+    dnd: () => settings.current.doNotDisturb,
+    setDnd: (on) => {
+      settings.update({ doNotDisturb: on })
+      void appChanged()
+    },
+    quit: () => app.quit(),
+  })
+  app.on('will-quit', () => tray?.tray.destroy())
+  await appChanged()
 
   windows.open('app') // 엔진 준비를 기다리지 않고 화면부터 연다.
   for (const name of config.openWindows) if ((ALL as string[]).includes(name)) windows.open(name as WindowKind)
