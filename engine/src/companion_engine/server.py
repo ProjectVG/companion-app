@@ -127,13 +127,18 @@ class _Handler(BaseHTTPRequestHandler):
         """Last-Event-ID 파싱, SSE 프레이밍, keepalive만 한다. 커서·reset·초안 판정은
         Companion.open_stream이 돌려주는 EventStream의 책임이다."""
         query = parse_qs(urlsplit(self.path).query)
+        tail = None
         try:
-            cursor = int(self.headers.get("Last-Event-ID") or query.get("after_seq", ["0"])[0])
-            if cursor < 0:
+            last_id = self.headers.get("Last-Event-ID")
+            cursor = int(last_id or query.get("after_seq", ["0"])[0])
+            # 처음 연결만 tail을 쓴다. 재연결은 Last-Event-ID가 우선한다.
+            if not last_id and "tail" in query:
+                tail = int(query["tail"][0])
+            if cursor < 0 or (tail is not None and tail < 0):
                 raise ValueError()
         except ValueError:
             return self._send(400, {"type": "rejected", "code": "invalid_request"})
-        stream = self.server.companion.open_stream(cursor)  # 헤더보다 먼저 구독한다.
+        stream = self.server.companion.open_stream(cursor, tail=tail)  # 헤더보다 먼저 구독한다.
         def send(kind, payload, event_id=None):
             frame = (f"id: {event_id}\n" if event_id is not None else "")
             frame += "event: " + kind + "\ndata: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
@@ -246,10 +251,10 @@ class CompanionServer:
             thread.start()
             self._threads.append(thread)
 
-    def stop(self):
+    def stop(self, join_timeout=5):
         self._stop.set()
         self.httpd.wake.set()
         self.httpd.shutdown()
         self.httpd.server_close()
         for thread in self._threads:
-            thread.join(timeout=5)
+            thread.join(timeout=join_timeout)

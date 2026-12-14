@@ -53,3 +53,37 @@ class Reranker:
                             show_progress_bar=False)
             self.seconds += time.perf_counter() - t0
         return [float(x) for x in out]
+
+
+class OnnxReranker(Reranker):
+    """companion-app patch: bge-reranker-v2-m3 on ONNX Runtime (returns the same raw logits)."""
+
+    def __init__(self, onnx_dir, precision: str = "int8", max_length: int = 192, **session):
+        super().__init__(max_length=max_length)
+        from .onnx_backend import RERANKER, model_dir
+        self.folder = model_dir(onnx_dir, RERANKER, precision)
+        self.session = session
+
+    def _load(self):
+        if self._m is None:
+            try:
+                from .onnx_backend import OnnxModel
+                self._m = OnnxModel(self.folder, max_length=self.max_length, **self.session)
+                self.device = "cpu"
+            except Exception as e:  # noqa: BLE001
+                raise RerankUnavailable(type(e).__name__) from e
+        return self._m
+
+    def score(self, query: str, docs: list[str]) -> list[float]:
+        if self.fail:
+            raise RerankUnavailable("injected failure")
+        if not docs:
+            return []
+        with _LOCK:
+            m = self._load()
+            t0 = time.perf_counter()
+            out = []
+            for i in range(0, len(docs), 16):
+                out.extend(m.run([(query, d) for d in docs[i:i + 16]]).reshape(-1).tolist())
+            self.seconds += time.perf_counter() - t0
+        return out

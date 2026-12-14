@@ -1,0 +1,38 @@
+import { ipcMain } from 'electron'
+import type { z } from 'zod'
+import { CHANNEL, type AppError, type OverlayConfig, type Result } from '../../shared/ipc'
+import type { EventHub } from '../hub/events'
+import type { Store } from '../state/store'
+import type { WindowManager } from '../windows/manager'
+import { allowed, requests, type RequestChannel } from './contract'
+
+const refused: AppError = { code: 'internal', retryable: false, userMessage: '처리할 수 없는 요청이에요.', action: 'none' }
+
+type Args<C extends RequestChannel> = z.infer<(typeof requests)[C]['args']>
+
+export function registerHandlers(deps: {
+  windows: WindowManager; store: Store; hub: EventHub; overlayConfig: OverlayConfig
+}): void {
+  const { windows, store, hub } = deps
+
+  function handle<C extends RequestChannel>(channel: C, run: (args: Args<C>) => Result<unknown> | Promise<Result<unknown>>): void {
+    ipcMain.handle(channel, async (event, raw) => {
+      const parsed = requests[channel].args.safeParse(raw)
+      if (!allowed(channel, windows.kindOf(event.sender)) || !parsed.success) return { ok: false, error: refused }
+      try {
+        return await run(parsed.data as Args<C>)
+      } catch {
+        return { ok: false, error: refused }
+      }
+    })
+  }
+
+  handle(CHANNEL.stateSnapshot, () => ({ ok: true, data: store.snapshot() }))
+  handle(CHANNEL.convSend, ({ text }) => hub.send(text))
+  handle(CHANNEL.convPage, ({ limit }) => ({ ok: true, data: hub.page(limit) }))
+  handle(CHANNEL.overlayConfig, () => ({ ok: true, data: deps.overlayConfig }))
+  handle(CHANNEL.overlaySetIgnoreMouse, ({ ignore }) => {
+    windows.get('overlay')?.setIgnoreMouseEvents(ignore, { forward: true })
+    return { ok: true, data: null }
+  })
+}

@@ -2,16 +2,26 @@
 
 PYTHONPATH에 engine/src를 넣거나 engine/src에서 실행한다.
 환경변수 COMPANION_TOKEN이 있으면 모든 요청에 Authorization: Bearer가 필요하고 검증 화면은 끈다.
+
+--managed는 데스크톱 앱이 띄우는 방식이다(M2 E3).
+- stdout에는 JSON 줄만 낸다: {"event":"listening","port":N}, 준비가 끝나면 {"event":"ready"}.
+  다른 출력은 모두 stderr로 보낸다.
+- stdin이 닫히면(EOF) 진행 중인 쓰기를 마치고 종료 코드 0으로 끝난다. 앱이 죽어도 파이프가
+  닫히므로 엔진이 고아로 남지 않는다.
 """
 
 import argparse
+import json
 import logging
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
-from .runtime import Companion, EchoResponder, UnconfiguredResponder
+from .runtime import APP_VERSION, Companion, EchoResponder, UnconfiguredResponder
+from .search_models import (BACKENDS, DEFAULT_BACKEND, build_search_models, missing_models,
+                            resolve_backend)
 from .server import CompanionServer
 from .model import EvaluationBudget, GeminiModel
 from .openai_api import OpenAIModel, load_prices
@@ -20,12 +30,63 @@ from .response import PersonaResponder
 from .analysis import EventAnalyzer
 
 
+_FILE_TYPE_PIPE = 3
+
+
+def _wait_stdin_eof(poll_seconds=0.2):
+    """stdin이 닫힐 때까지 기다린다. 들어온 내용은 읽고 버린다.
+
+    Windows 파이프는 read로 막아 두지 않고 들여다본다. 한 스레드가 stdin 읽기에 걸려 있으면
+    다른 스레드의 DLL 초기화(torch·numpy 등)나 하위 프로세스 생성이 같은 핸들에서 멈출 수 있다.
+    """
+    try:
+        fd = sys.stdin.fileno()
+    except (AttributeError, ValueError, OSError):
+        return  # stdin이 없으면 곧바로 닫힌 것으로 본다.
+    if os.name == "nt":
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.GetFileType.argtypes = [wintypes.HANDLE]
+        kernel32.PeekNamedPipe.argtypes = [
+            wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+            ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+        handle = msvcrt.get_osfhandle(fd)
+        if kernel32.GetFileType(handle) == _FILE_TYPE_PIPE:
+            available = wintypes.DWORD()
+            while kernel32.PeekNamedPipe(handle, None, 0, None, ctypes.byref(available), None):
+                if available.value:
+                    os.read(fd, available.value)
+                else:
+                    time.sleep(poll_seconds)
+            return
+    try:
+        while os.read(fd, 4096):
+            pass
+    except OSError:
+        pass
+
+
+def _emit(stream, payload):
+    """supervisor가 읽는 JSON 한 줄. 앱이 이미 죽었으면 조용히 넘긴다."""
+    try:
+        stream.write(json.dumps(payload) + "\n")
+        stream.flush()
+    except (OSError, ValueError):
+        pass
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="companion_engine")
     sub = parser.add_subparsers(dest="command", required=True)
     serve = sub.add_parser("serve", help="로컬 서버 실행")
     serve.add_argument("--data-dir", default="local-data")
-    serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--port", type=int, default=8765, help="0이면 빈 포트를 고른다")
+    serve.add_argument("--managed", action="store_true",
+                       help="앱이 관리하는 실행: stdout JSON 줄, stdin이 닫히면 종료")
+    serve.add_argument("--app-version", default=APP_VERSION, help="관측 기록에 남길 앱 버전")
     serve.add_argument("--responder", choices=("none", "echo", "gemini", "codex", "openai"),
                        default="none",
                        help="none: 모델 미연결(턴은 model_unavailable로 실패), "
@@ -40,7 +101,16 @@ def main(argv=None):
                        help="--responder openai의 하루 모델 호출 상한(답변·분석·기억 추출 각각 1회). "
                             f"0은 무제한, 기본 {DEFAULT_DAILY_CALL_LIMIT}")
     serve.add_argument("--tick-seconds", type=float, default=30.0)
+    serve.add_argument("--search-backend", choices=BACKENDS,
+                       default=os.environ.get("COMPANION_SEARCH_BACKEND") or None,
+                       help=f"검색 모델 실행 방식, 기본 {DEFAULT_BACKEND}(변환한 모델이 없으면 torch). "
+                            "onnx-int8은 품질 관문을 넘지 못했다")
+    serve.add_argument("--search-models-dir",
+                       default=os.environ.get("COMPANION_SEARCH_MODELS"),
+                       help="변환한 ONNX 모델 폴더(기본 <data-dir>/models)")
     args = parser.parse_args(argv)
+    if args.search_backend not in (None, *BACKENDS):  # 환경 변수로 들어온 기본값은 choices가 거르지 않는다
+        parser.error("COMPANION_SEARCH_BACKEND는 " + ", ".join(BACKENDS) + " 중 하나여야 합니다")
     prices = None
     if args.daily_call_limit < 0:
         parser.error("--daily-call-limit은 0 이상이어야 합니다")
@@ -52,6 +122,18 @@ def main(argv=None):
                 prices = load_prices(args.openai_price_file)
             except (OSError, ValueError):
                 parser.error("--openai-price-file을 읽을 수 없습니다")
+
+    protocol = stdin_closed = None
+    if args.managed:
+        # 라이브러리가 print로 낸 내용이 프로토콜 줄에 섞이지 않게 한다.
+        protocol, sys.stdout = sys.stdout, sys.stderr
+        stdin_closed = threading.Event()
+
+        def watch():
+            _wait_stdin_eof()
+            stdin_closed.set()
+
+        threading.Thread(target=watch, daemon=True, name="stdin-watch").start()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     responder = EchoResponder() if args.responder == "echo" else UnconfiguredResponder()
@@ -75,15 +157,14 @@ def main(argv=None):
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         from .memlab_adapter import MemlabMemory
         from .character import default_character
-        from memlab.embed import make_embedder
-        from memlab.rerank import Reranker
-        embedder = make_embedder("bge-m3", Path(args.data_dir) / "memlab-cache")
-        reranker = Reranker()
+        models_dir = Path(args.search_models_dir or Path(args.data_dir) / "models")
+        backend = resolve_backend(args.search_backend, models_dir)
+        if backend != "torch" and (missing := missing_models(backend, models_dir)):
+            parser.error(f"검색 모델이 없습니다({', '.join(missing)}). "
+                         "engine/scripts/convert_search_models.py로 먼저 만드세요")
+        embedder, reranker, warmup = build_search_models(
+            backend, Path(args.data_dir) / "memlab-cache", models_dir)
 
-        def warmup():
-            # 디스크 캐시를 거치면 모델이 로드되지 않으므로 안쪽 임베더를 부른다.
-            getattr(embedder, "inner", embedder).encode(["예열"], "query")
-            reranker.score("예열", ["예열"])
         def memory_factory(clock):
             return MemlabMemory(Path(args.data_dir) / "memory.sqlite3", clock,
                                 "default", responder=model,
@@ -92,13 +173,30 @@ def main(argv=None):
     analyzer = EventAnalyzer(model) if model is not None else None
     companion = Companion(Path(args.data_dir) / "companion.sqlite3",
                           responder=responder, analyzer=analyzer,
-                          memory_factory=memory_factory, usage_meter=usage_meter)
+                          memory_factory=memory_factory, usage_meter=usage_meter,
+                          app_version=args.app_version)
     if warmup is not None:
         companion.start_warmup(warmup)
     token = os.environ.get("COMPANION_TOKEN") or None
     server = CompanionServer(companion, port=args.port, tick_seconds=args.tick_seconds,
                              token=token)
     server.start()
+    if args.managed:
+        _emit(protocol, {"event": "listening", "port": server.httpd.server_address[1]})
+        try:
+            while not companion.wait_ready(0.1):
+                if stdin_closed.is_set():
+                    break
+            if not stdin_closed.is_set():
+                _emit(protocol, {"event": "ready"})
+            stdin_closed.wait()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.stop(join_timeout=1)
+            companion.close()
+            sys.stdout = protocol
+        return 0
     print(f"서버 실행 중: {server.address}  (응답 생성기: {responder.name}, Ctrl+C로 종료)")
     if token:
         print("COMPANION_TOKEN 사용: 요청에 Authorization 헤더가 필요하고 검증 화면은 꺼집니다.")
