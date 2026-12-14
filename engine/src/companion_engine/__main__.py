@@ -1,6 +1,7 @@
 """실행: python -m companion_engine serve [--data-dir DIR] [--port N] [--responder none|echo]
 
 PYTHONPATH에 engine/src를 넣거나 engine/src에서 실행한다.
+환경변수 COMPANION_TOKEN이 있으면 모든 요청에 Authorization: Bearer가 필요하고 검증 화면은 끈다.
 """
 
 import argparse
@@ -14,6 +15,7 @@ from .runtime import Companion, EchoResponder, UnconfiguredResponder
 from .server import CompanionServer
 from .model import EvaluationBudget, GeminiModel
 from .openai_api import OpenAIModel, load_prices
+from .usage import DEFAULT_DAILY_CALL_LIMIT, DailyUsageMeter
 from .response import PersonaResponder
 from .analysis import EventAnalyzer
 
@@ -34,9 +36,14 @@ def main(argv=None):
     serve.add_argument("--openai-price-file", default=None,
                        help='{"input_usd_per_mtok": 0, "output_usd_per_mtok": 0} 형식의 JSON. '
                             "없으면 비용을 미상으로 기록한다")
+    serve.add_argument("--daily-call-limit", type=int, default=DEFAULT_DAILY_CALL_LIMIT,
+                       help="--responder openai의 하루 모델 호출 상한(답변·분석·기억 추출 각각 1회). "
+                            f"0은 무제한, 기본 {DEFAULT_DAILY_CALL_LIMIT}")
     serve.add_argument("--tick-seconds", type=float, default=30.0)
     args = parser.parse_args(argv)
     prices = None
+    if args.daily_call_limit < 0:
+        parser.error("--daily-call-limit은 0 이상이어야 합니다")
     if args.responder == "openai":
         if not args.openai_model:
             parser.error("--responder openai에는 --openai-model이 필요합니다")
@@ -55,7 +62,8 @@ def main(argv=None):
         model = GeminiModel(usage_meter)
         responder = PersonaResponder(model)
     if args.responder == "openai":
-        usage_meter = EvaluationBudget(Path(args.data_dir) / "evaluation-budget.sqlite3")
+        usage_meter = DailyUsageMeter(Path(args.data_dir) / "usage.sqlite3",
+                                      daily_call_limit=args.daily_call_limit)
         model = OpenAIModel(args.openai_model, usage_meter, prices=prices)
         responder = PersonaResponder(model)
     if args.responder == "codex":
@@ -87,9 +95,13 @@ def main(argv=None):
                           memory_factory=memory_factory, usage_meter=usage_meter)
     if warmup is not None:
         companion.start_warmup(warmup)
-    server = CompanionServer(companion, port=args.port, tick_seconds=args.tick_seconds)
+    token = os.environ.get("COMPANION_TOKEN") or None
+    server = CompanionServer(companion, port=args.port, tick_seconds=args.tick_seconds,
+                             token=token)
     server.start()
     print(f"서버 실행 중: {server.address}  (응답 생성기: {responder.name}, Ctrl+C로 종료)")
+    if token:
+        print("COMPANION_TOKEN 사용: 요청에 Authorization 헤더가 필요하고 검증 화면은 꺼집니다.")
     if args.responder == "echo":
         print("주의: 모의 응답입니다. 대화 품질 평가에 쓰지 마세요.")
     try:

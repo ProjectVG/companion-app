@@ -195,10 +195,13 @@ class OpenAIModel:
         result = result if isinstance(result, dict) else {}
         usage = result.get("usage")
         tokens_in, tokens_out = _count(usage, "input_tokens"), _count(usage, "output_tokens")
+        total = _count(usage, "total_tokens")
         cost = None
         if self.prices and tokens_in is not None and tokens_out is not None:
             cost = (tokens_in * self.prices[0] + tokens_out * self.prices[1]) / _MTOK
-            self.budget.record_cost(reservation, cost)
+        # 중단·차단된 응답도 과금되므로 실패 판정 전에 남긴다.
+        self.budget.record_usage(reservation, input_tokens=tokens_in, output_tokens=tokens_out,
+                                 total_tokens=total, cost_usd=cost)
         if final["type"] == "response.incomplete":
             details = result.get("incomplete_details")
             reason = details.get("reason") if isinstance(details, dict) else None
@@ -209,7 +212,7 @@ class OpenAIModel:
             raise fail(ResponderError("empty_output", retryable=True))
         report = {"timings_ms": dict(timings)}
         for key, value in (("input_tokens", tokens_in), ("output_tokens", tokens_out),
-                           ("tokens", _count(usage, "total_tokens"))):
+                           ("tokens", total)):
             if value is not None:
                 report[key] = value
         if cost is not None:

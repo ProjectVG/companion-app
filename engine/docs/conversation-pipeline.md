@@ -152,7 +152,7 @@ GET /v1/metrics는 최근 100회 메타데이터와 현재 config_version에 해
 | model_timings_ms | connect_ready(연결 준비=setup)·first_delta·first_output_after_ready(준비 후 첫 출력). 실패 요청의 도달 구간도 포함하며 summary의 model_* 항목은 실패 표본을 포함한다 |
 | analysis_active_at_start | 턴 시작 시 후처리가 실행 중이었는지 |
 
-usage_scope=reply는 답변 호출의 사용량이다. 병렬 실행 때문에 전역 예산 카운터의 차이를 턴 비용으로 해석하지 않는다. API 예산 전체 예약·정산은 기존 영속 예산 DB에 계속 남는다. 후처리별 토큰 귀속은 아직 제공하지 않는다. 브라우저 렌더링·네트워크 왕복은 이 서버 지표 밖이다.
+usage_scope=reply는 답변 호출의 사용량이다. 병렬 실행 때문에 전역 예산 카운터의 차이를 턴 비용으로 해석하지 않는다. 모델 호출의 예약·정산은 Gemini 평가 경로는 영속 예산 DB에, OpenAI 경로는 날짜별 사용량 DB(`usage.sqlite3`)에 남는다. 후처리별 토큰 귀속은 아직 제공하지 않는다. 브라우저 렌더링·네트워크 왕복은 이 서버 지표 밖이다.
 
 ## 저장·재연결·재시작
 

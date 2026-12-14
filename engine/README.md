@@ -33,4 +33,17 @@ python -B -m unittest discover -s engine/tests -v
 
 - [설계 문서 안내와 실제 대화 파이프라인](docs/conversation-pipeline.md)
 
+## 로컬 서버 접근 조건
+
+서버는 루프백에만 묶지만, 사용자가 연 웹페이지도 루프백으로 요청을 보낼 수 있어 모든 GET·POST를 검사한다.
+
+| 검사 | 거부 응답 |
+|---|---|
+| `Host`가 `127.0.0.1`·`localhost`·`[::1]`(포트 포함 가능)이 아니다 | 403 `forbidden_host` |
+| `Origin`이 있고 `http://<Host>`와 다르다 | 403 `forbidden_origin` |
+| 환경변수 `COMPANION_TOKEN`이 있는데 `Authorization: Bearer <토큰>`이 없거나 다르다 | 401 `unauthorized` |
+| POST의 `Content-Type`이 `application/json`이 아니다 | 415 `unsupported_media_type` |
+
+`COMPANION_TOKEN`을 쓰면 브라우저 검증 화면(`/`)은 404다. 화면의 SSE 연결이 토큰 헤더를 보낼 수 없기 때문이다. 토큰이 없으면 같은 PC의 다른 프로그램이 API를 부를 수 있다.
+
 검증 화면은 SSE로 실제 텍스트 델타와 1~4개의 별도 메시지를 표시한다. GPT 구독 어댑터가 스트리밍을 지원하며, 미지원 모델은 완료 응답으로 동작한다. 로컬 서버의 /v1/metrics에서 단계별 지연·TTFT·후처리 상태를 확인할 수 있다. 감정 분석·기억 추출은 영속 큐의 별도 작업자가 처리한다.
