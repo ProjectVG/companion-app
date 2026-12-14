@@ -27,6 +27,7 @@ export const conv: ConvApi = {
 }
 
 export const models: ModelsApi = {
+  restartEngine: () => ipcRenderer.invoke(CHANNEL.engineRestart),
   prepare: () => ipcRenderer.invoke(CHANNEL.modelsPrepare),
   cancel: () => ipcRenderer.invoke(CHANNEL.modelsCancel),
 }

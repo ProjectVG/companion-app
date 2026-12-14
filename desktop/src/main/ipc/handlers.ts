@@ -14,7 +14,7 @@ const refused: AppError = { code: 'internal', retryable: false, userMessage: 'ì²
 type Args<C extends RequestChannel> = z.infer<(typeof requests)[C]['args']>
 
 export function registerHandlers(deps: {
-  windows: WindowManager; store: Store; hub: EventHub; models: ModelPreparer; settings: SettingsStore; study: Study; seen: () => void; overlayConfig: OverlayConfig
+  windows: WindowManager; store: Store; hub: EventHub; models: ModelPreparer; settings: SettingsStore; study: Study; seen: () => void; restartEngine: () => void; overlayConfig: OverlayConfig
 }): void {
   const { windows, store, hub } = deps
 
@@ -44,6 +44,10 @@ export function registerHandlers(deps: {
   handle(CHANNEL.convSeen, () => {
     hub.seen()
     deps.seen()
+    return { ok: true, data: null }
+  })
+  handle(CHANNEL.engineRestart, () => {
+    deps.restartEngine()
     return { ok: true, data: null }
   })
   handle(CHANNEL.modelsPrepare, () => {

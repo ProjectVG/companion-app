@@ -43,6 +43,16 @@ registerPackScheme()
 if (!app.requestSingleInstanceLock()) app.quit()
 else void main()
 
+/** 메인 프로세스가 2초 넘게 멈췄으면 알린다(시작 지연의 원인을 가리기 위해). */
+function watchStalls(report: (ms: number) => void): void {
+  let last = Date.now()
+  setInterval(() => {
+    const now = Date.now()
+    if (now - last > 3000) report(now - last - 1000)
+    last = now
+  }, 1000).unref()
+}
+
 async function main(): Promise<void> {
   const windows = new WindowManager()
   app.on('second-instance', () => windows.open('app'))
@@ -50,6 +60,8 @@ async function main(): Promise<void> {
   await app.whenReady()
 
   const logger = new Logger(config.logs)
+  logger.info('app.start')
+  watchStalls((ms) => logger.warn('main.stall', { ms }))
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) =>
     callback(permission === 'clipboard-sanitized-write'))
   handlePackProtocol(config.packDir)
@@ -77,6 +89,7 @@ async function main(): Promise<void> {
     onStderr: (line) => logger.engineStderr(line),
     onProcess: (info) => recordEngine(pidFile, info),
     onForcedStop: (path, pid) => logger.warn('engine.stop.forced', { path, pid }),
+    onStartDelay: (info) => logger.warn('engine.start.delayed', info),
   })
   supervisor.on('status', (status) => logger.info('engine.phase', { phase: status.phase, detail: status.detail }))
 
@@ -235,6 +248,7 @@ async function main(): Promise<void> {
   }
 
   registerHandlers({
+    restartEngine: () => supervisor.start(),
     windows, store, hub, models, settings, study, seen: () => notifier.seen(),
     overlayConfig: { modelUrl: config.packDir && config.model ? packUrl(config.model) : null },
   })

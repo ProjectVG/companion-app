@@ -36,7 +36,7 @@ export class Logger {
     const at = new Date().toISOString()
     try {
       appendFileSync(join(this.dir, `main-${at.slice(0, 10)}.log`),
-        JSON.stringify({ at, level, code, ...meta }) + '\n', 'utf8')
+        JSON.stringify({ at, up: Math.round(process.uptime() * 1000), level, code, ...meta }) + '\n', 'utf8')
     } catch {
       // 로그 실패로 앱을 멈추지 않는다.
     }

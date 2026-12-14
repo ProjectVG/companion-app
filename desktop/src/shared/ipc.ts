@@ -11,6 +11,7 @@ export const CHANNEL = {
   convDelete: 'conv:delete',
   convDraft: 'conv:draft',
   convSeen: 'conv:seen',
+  engineRestart: 'engine:restart',
   convEvents: 'conv:events',
   convDelta: 'conv:delta',
   study: 'study:request',
@@ -206,6 +207,8 @@ export interface ConvApi {
 }
 
 export interface ModelsApi {
+  /** 시작에 실패한 엔진을 다시 띄운다. */
+  restartEngine(): Promise<Result<null>>
   prepare(): Promise<Result<null>>
   cancel(): Promise<Result<null>>
 }
