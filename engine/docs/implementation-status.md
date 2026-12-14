@@ -87,9 +87,17 @@ OpenAI Responses API, `gpt-6.2-sol`, 추론 강도 미지정(모델 기본값), 
 ### 열린 항목
 
 - 정정한 기억의 일정 시각은 원래 발화에서 읽는다. "3시 → 4시" 정정 뒤에도 안부 시각은 3시 기준이다.
-- 평가 예산의 40회 예약 상한이 OpenAI 주력 경로에도 적용된다.
+- ~~평가 예산의 40회 예약 상한이 OpenAI 주력 경로에도 적용된다.~~ 아래 '서버 접근 보호와 일일 상한'에서 해결했다.
 - 정정한 옛값이 "최근 네 답의 첫마디"를 거쳐 한 번 더 모델에 갈 수 있다(B-3). 삭제한 답변에서 추출된 캐릭터 기억은 남는다.
 - torch가 CPU 빌드라 검색 모델이 GPU를 쓰지 않는다.
+
+## 서버 접근 보호와 일일 상한 (2026-12-14)
+
+M2 설계 중 확인한 두 문제를 Claude Sonnet 5.5가 고쳤다. 실제 API는 부르지 않았다.
+
+- 서버가 출처를 검사하지 않아 `text/plain`으로 보낸 `data.wipe`·`data.export`가 받아들여졌다. `Host`·`Origin`·`Content-Type`·토큰 검사를 추가했다([조건](../README.md#로컬-서버-접근-조건), `test_server_access`).
+- OpenAI 경로를 평가용 40회 예산에서 분리하고 날짜별 사용량과 `--daily-call-limit`을 추가했다([설명](model-connection.md#사용량-기록과-하루-상한), `test_usage`). Gemini 평가 경로의 40회 상한은 그대로다. 이전에 `evaluation-budget.sqlite3`에 남은 OpenAI 호출은 새 기록으로 옮기지 않는다.
+- Windows, Python 3.13에서 회귀 288개가 통과했다. echo 서버의 검증 화면에서 전송과 응답을 확인했고, 키 없이 띄운 `--responder openai`에서 토큰 거부, `missing_api_key`, 호출 0건 기록을 확인했다.
 
 ## LLM 외 경계 리팩토링 (기억·저장소·대화 단계·전송)
 

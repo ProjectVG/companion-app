@@ -58,6 +58,12 @@ class EvaluationBudget:
             "unknown_cost_calls": current["unknown_cost_calls"] - checkpoint["unknown_cost_calls"],
         }
 
+    def record_usage(self, reservation, *, input_tokens=None, output_tokens=None,
+                     total_tokens=None, cost_usd=None):
+        """usage.DailyUsageMeter와 같은 호출 형태. 평가 예산은 비용만 남긴다."""
+        if cost_usd is not None:
+            self.record_cost(reservation, cost_usd)
+
     def record(self, reservation, usage):
         self.record_cost(reservation, usage.cost_usd)
 

@@ -118,8 +118,19 @@ unset GEMINI_API_KEY
 | 키 | 환경변수 `OPENAI_API_KEY`. 없으면 예산 예약 전에 `missing_api_key` |
 | 모델 ID | `--openai-model`(필수). 기본 모델은 제품 소유자가 아직 정하지 않았다 |
 | 가격 | `--openai-price-file`의 `{"input_usd_per_mtok": …, "output_usd_per_mtok": …}`. 없으면 비용 미상 |
-| 예산 | Gemini와 같은 `EvaluationBudget`(`evaluation-budget.sqlite3`, 최대 40회 예약) |
+| 호출 상한 | 실사용 기록 `usage.sqlite3`와 `--daily-call-limit`(기본 300, 0은 무제한). 평가용 40회 예약 상한은 적용하지 않는다 |
 
 ```powershell
 $env:PYTHONPATH="src"; python -m companion_engine serve --responder openai --openai-model <모델 ID>
 ```
+
+### 사용량 기록과 하루 상한
+
+구현: `usage.py` · 검증: `test_usage.py`.
+
+- 데이터 폴더의 `usage.sqlite3`에 호출마다 현지 날짜, 입력·출력·전체 토큰, USD 금액(가격 파일이 있을 때)을 남긴다. 대화 원문은 남기지 않는다. `data.export`의 `model_usage`에 합계와 날짜별 값이 들어간다.
+- 답변·분석·기억 추출·먼저 말 걸기 생성이 각각 1회다. 요청 직전에 세므로 실패하거나 중단한 호출도 포함한다. 토큰을 받지 못한 호출은 0으로 합산되고 금액은 `unknown_cost_calls`로 센다.
+- 상한에 닿으면 요청을 보내지 않고 `daily_call_limit_reached`(재시도 가능)로 실패한다. 공개 `turn.failed` 코드는 `internal_error`이고 원래 코드는 `/v1/metrics`의 `provider_failure_code`에 남는다. 날짜가 바뀌거나 상한을 올려 다시 시작하면 `turn.retry`로 다시 보낼 수 있다.
+- 답변 뒤에 상한에 닿으면 그 턴의 감정·일정 분석은 실패로 남고 자동으로 다시 하지 않는다.
+- 상한은 데이터 폴더 단위다. 호출 수 상한이며 금액 상한이 아니다.
+- `data.wipe`는 이 파일을 지우지 않는다(후속 작업).
