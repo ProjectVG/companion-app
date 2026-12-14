@@ -132,7 +132,7 @@ type MainState = {
 | 상태 사본 | Zustand | 작고 IPC 사본에 맞음 |
 | 긴 목록 | @tanstack/react-virtual | 메시지·피드 수천 개 |
 | 검증 | zod | IPC 경계 |
-| Live2D | easy-live2d 1.2 (PixiJS 8) | 조사 결과 추천(공개 파라미터 API, Cubism 5 R5). R0에서 moc3 v4 로드·파라미터 직접 쓰기 확인, 실패 시 untitled-pixi-live2d-engine |
+| Live2D | untitled-pixi-live2d-engine 1.5.x (PixiJS 8, MIT), Cubism Core R3(5.0.0) | R0 실측으로 확정(로드·입 파라미터·alpha 판정 됨). easy-live2d 1.2는 Core R5가 필요해 보류. 라이브러리는 `AvatarRenderer` 계약 뒤에만 둔다([R0 결정](r0-decisions.md) 1) |
 | 아이콘 | lucide-react | 디자인 시스템 7절 |
 
 ## 5. 엔진·음성 서버 관리
@@ -140,8 +140,8 @@ type MainState = {
 ### 5.1 공통 수명 (process.ts)
 
 1. 포트 0, 토큰(32바이트 무작위, 실행마다 새로)을 환경변수 `COMPANION_TOKEN`으로 넘겨 spawn. stdin은 파이프로 열어 둔다(E3: stdin EOF면 엔진이 스스로 종료 — 앱이 죽어도 고아 프로세스가 남지 않는다).
-2. stdout 첫 줄 JSON `{"event":"listening","port":N}` → 포트 확보. 이후 `{"event":"ready"}` 또는 health 폴링(250ms)으로 준비 확인([엔진 API](engine-api.md) E3). 시한 60초(엔진), 120초(음성, 모델 로드).
-3. 비정상 종료 → 1s, 4s, 15s 간격 3번 재시작. 그래도 죽으면 `failed` + 진단 버튼.
+2. stdout 첫 줄 JSON `{"event":"listening","port":N}` → 포트 확보. 이후 `{"event":"ready"}` 또는 health 폴링(250ms)으로 준비 확인([엔진 API](engine-api.md) E3). 시한 60초(엔진). 음성은 진행 줄(`{"event":"loading","stage":...}`)마다 시한을 새로 잡아 120초 동안 줄이 없으면 실패, 전체 상한 600초([R0 결정](r0-decisions.md) 6).
+3. 비정상 종료 → 1s, 4s, 15s 간격 3번 재시작. 그래도 죽으면 `failed` + 진단 버튼. `ready`로 60초 넘게 있었으면 횟수를 0으로 되돌린다.
 4. 앱 종료 → stdin 닫기 → 5초 기다림 → 강제 종료(`taskkill /T /F`).
 
 ### 5.2 엔진 상태 기계
@@ -238,7 +238,7 @@ type AppError = {
 
 ## 10. 보안 경계
 
-- 렌더러: `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`, CSP `default-src 'self' pack:; script-src 'self'; connect-src 'none'`(렌더러는 네트워크를 쓰지 않는다).
+- 렌더러: `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`, CSP `default-src 'self' pack:; script-src 'self'; connect-src 'none'`(렌더러는 네트워크를 쓰지 않는다). 오버레이 창만 Live2D 때문에 `script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' pack: data: blob:`. http·https·ws는 어느 창에도 없다. PixiJS는 `pixi.js/unsafe-eval` 모듈을 쓰고 텍스처 작업자를 끈다([R0 결정](r0-decisions.md) 2).
 - `pack://` 프로토콜: 팩 폴더 밖 경로·`..`·절대 경로는 400. 확장자 허용 목록(json, moc3, png, webp, jpg, ogg, motion3.json 등).
 - `will-navigate`·`new-window` 차단, 외부 링크는 `shell.openExternal`에 허용 목록(라이선스 페이지)만.
 - 엔진·음성 서버: 127.0.0.1, 실행마다 바뀌는 토큰, Host·Origin 검사(E1).

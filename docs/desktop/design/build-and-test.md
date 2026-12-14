@@ -12,7 +12,7 @@
 | 엔진 런타임 | python-build-standalone 20261211, CPython 3.12.16 install_only (47.5MB) | |
 | torch | 2.15.0 CPU 휠 (~127MB 압축) | 검색 모델용. 설치 후 크기는 R0에서 실측 |
 | 검색 모델 | 첫 실행 때 내려받기(E10 `fetch-models`) | 설치 파일에 넣지 않는다 |
-| Live2D | easy-live2d 1.2 + PixiJS 8, Cubism Core는 빌드 때 받아 넣음(저장소 커밋 금지) | |
+| Live2D | untitled-pixi-live2d-engine 1.5.x + PixiJS 8, Cubism Core R3(5.0.0)는 빌드 때 받아 해시 확인 후 넣음(저장소 커밋 금지) | [R0 결정](r0-decisions.md) 1 |
 | 음성 | 설치 파일에 넣지 않음. 사용자 CUDA 환경을 설정에서 지정 | [음성 서버](voice-server.md) 1절 |
 | 글꼴 | Pretendard, MaruBuri woff2 + OFL 파일 | |
 
@@ -59,7 +59,8 @@ electron-builder `extraResources`: `build/python → python/`, `engine/src → e
 | 메시지 보내기 → 화면 반영 | 50ms |
 | 서하 첫 글자(사람 속도 대기 제외) | p50 3초 (T-CONV-1) |
 | 오버레이 프레임 | 60fps, 메인 스레드 프레임당 4ms 이하, 가려지면 정지 |
-| 메모리(앱 + 엔진, 음성 제외) | 1.2GB 이하 — R0에서 실측 후 확정 |
+| 메모리, 앱(main·렌더러·GPU 프로세스, 오버레이 포함) | 작업 집합 1.2GB 이하(R0 990MB) |
+| 메모리, 엔진(검색 모델 포함) | 작업 집합 1.5GB 이하. 검색 모델 int8 ONNX 전환 뒤 R1에서 확정([R0 결정](r0-decisions.md) 3). 최소 사양 RAM 16GB |
 | 유휴 CPU(오버레이 표시 중) | 3% 이하(4코어 기준) |
 | 메시지 1만 개 스크롤 | 끊김 없음(가상 목록) |
 

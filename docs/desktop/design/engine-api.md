@@ -119,7 +119,7 @@
 ### L6 먼저 연락 채널과 걸려 오는 전화
 
 - 앱이 사용자 상태를 알린다: `availability.set{dnd, locked, fullscreen, voice_ready}` → `{ok}`. 앱은 바뀔 때마다, 그리고 시작 때 보낸다. 엔진은 PC를 직접 보지 않는다.
-- 엔진은 `dnd|locked|fullscreen`이거나 `voice_ready:false`이면 **전화를 걸지 않는다**(기록도 남기지 않음). 메시지 먼저 연락은 보내되 앱이 알림을 미룬다(기존 통합 규칙).
+- 엔진은 `dnd|locked|fullscreen`이거나 `voice_ready:false`이면 **전화를 걸지 않는다**. `voice_ready`는 목소리와 듣기가 모두 올라와 통화할 수 있을 때만 `true`다([R0 결정](r0-decisions.md) 5)(기록도 남기지 않음). 메시지 먼저 연락은 보내되 앱이 알림을 미룬다(기존 통합 규칙).
 - 걸 때: `session.start`와 같은 세션을 만들고 `call.ringing{session_id, video, reason}`을 낸다. 30초 시한은 **엔진만** 잰다.
 - 앱 응답 `call.answer{session_id, accept}` → 수락이면 `call.started{session_id, video}`, 거절 `call.declined{session_id}`. 시한이 지나면 엔진이 `call.missed{session_id}`를 내고, 그 뒤 온 `call.answer`는 `call_expired`로 거부한다.
 

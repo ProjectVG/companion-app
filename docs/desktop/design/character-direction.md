@@ -77,7 +77,7 @@ desktop/src/renderer/character/
   layers/idle.ts, blink.ts, activity.ts, emotion.ts, attention.ts, speech.ts, reaction.ts
   spring.ts          감쇠 스프링
   rng.ts             분포(감마, 로그정규), 시드 주입
-  renderer/live2d.ts 렌더러 계약 구현(easy-live2d)
+  renderer/live2d.ts 렌더러 계약 구현(untitled-pixi-live2d-engine, [R0 결정](r0-decisions.md) 1)
   renderer/contract.ts  load / setParams / setPartOpacity / playMotion / hitTest / dispose
   avatar-map.ts      팩의 avatar-map.json → 표준 파라미터 이름 연결
 ```

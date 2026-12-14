@@ -17,6 +17,7 @@
 | [빌드·배포·검증](build-and-test.md) | 버전, 빌드 순서, 시험 층, 성능 예산, 단계 완료 조건 |
 | [로드맵](roadmap.md) | R0~R7 순서와 이유 |
 | [요구사항 변경](requirements-delta.md) | PRD·마일스톤·인수 기준에 넣은 항목 (2026-12-14 반영) |
+| [R0 실측 뒤 결정](r0-decisions.md) | Live2D 라이브러리, 오버레이 CSP, 메모리 예산, whisper 정밀도, VRAM 단계, 음성 시작 시한 |
 | [시안](mockup/index.html) | 디자인 시스템을 적용한 고해상도 시안 |
 
 ## 검토 기록

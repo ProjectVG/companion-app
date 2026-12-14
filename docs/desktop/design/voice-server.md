@@ -9,7 +9,7 @@
 | 위치 | 저장소 `voice/`(코드만). 모델·학습 음성은 팩 또는 사용자 폴더 | 학습 데이터 권리가 불명확해 배포하지 않는다 |
 | 런타임 | **선택 기능**. 사용자 PC의 CUDA Python 환경을 앱 설정에서 지정(첫 버전은 Warfarin `envs/fast` 경로를 그대로 쓸 수 있게) | torch+CUDA를 설치 파일에 넣으면 수 GB. 없으면 글로만 동작 |
 | TTS | faster-qwen3-tts 스트리밍 `generate_custom_voice_streaming(chunk_size=4)`, 24kHz | 첫 소리 0.18~0.21s 기록. 균형 설정 |
-| STT | **faster-whisper large-v3** (같은 fast 환경, 한 프로세스) | 배경 말소리에 가장 강함(통화 중 서하 목소리가 새어 들어오는 조건과 같음), Qwen3-ASR은 transformers 버전 충돌로 별도 프로세스 필요. 사용자 마이크 녹음 재측정 뒤 다시 본다 |
+| STT | **faster-whisper large-v3**, `compute_type=int8_float16`(R0: VRAM 약 1.5GB 절약, 합성음 CER 0) (같은 fast 환경, 한 프로세스) | 배경 말소리에 가장 강함(통화 중 서하 목소리가 새어 들어오는 조건과 같음), Qwen3-ASR은 transformers 버전 충돌로 별도 프로세스 필요. 사용자 마이크 녹음 재측정 뒤 다시 본다 |
 | VAD | Silero VAD(MIT, ONNX)를 **렌더러가 아니라 서버**에서 | 문턱 조정·에코 판단을 한 곳에서. 렌더러는 PCM만 보낸다 |
 | 동시성 | GPU 작업 단일 작업자 + 우선순위 큐(STT > TTS 다음 문장) | CUDA Graph·정적 캐시는 공유 상태라 병렬 불가(추정) |
 | 프로세스 | 한 프로세스(TTS+STT). Qwen3-ASR을 고르면 STT만 별도 프로세스 | env 충돌 |
@@ -52,17 +52,17 @@ STT 결과가 직전 서하 문장과 70% 이상 겹치면 에코로 보고 버�
 ## 4. 수명
 
 - 앱의 `VoiceSupervisor`가 엔진과 같은 방식(포트 0, 토큰, stdin EOF 종료, ready 줄)으로 띄운다.
-- 시작: 모델 로드 → `warmup()` → 더미 문장 1회 생성 → ready(6~30초). 이 동안 서하는 글로만 말한다(목소리가 늦게 붙음, 안내 없음).
-- VRAM 부족(시작 시 여유 < 3GB)이면 `failed: vram_low` → 설정 화면 안내.
+- 시작: 모델 로드 → `warmup()` → 더미 문장 1회 생성 → ready. R0 실측 11~280초(디스크 캐시 상태에 따라). 단계마다 stdout에 `{"event":"loading","stage":"tts|stt|warmup"}`를 내고, Supervisor는 120초 동안 새 줄이 없으면 실패로 본다(전체 상한 600초). 이 동안 서하는 글로만 말하고 통화 버튼은 "목소리 준비 중"으로 꺼진다.
+- 시작 시 여유 VRAM에 따라: ≥ 5.0GB 목소리+통화, 3.0~5.0GB 목소리만(STT를 올리지 않음, 통화 버튼 꺼짐과 이유 문구), < 3.0GB `failed: vram_low` → 설정 화면 안내. `availability.set`의 `voice_ready`는 첫 단계(통화 가능)일 때만 `true`([R0 결정](r0-decisions.md) 5).
 - 30분 동안 요청이 없고 오버레이·통화가 꺼져 있으면 서버를 내려 VRAM을 돌려준다(설정으로 끔). 다시 필요하면 띄운다(첫 말만 글로).
 
 ## 5. 시작 전 확인할 것 (R0 / R3)
 
 1. Warfarin `envs/fast`의 editable 설치가 옛 경로를 가리킨다 → 앱은 PYTHONPATH에 `third_party/faster-qwen3-tts`를 넣어 띄운다(재설치 없이).
 2. 미세학습 체크포인트(사 si-clean-full e10)가 FasterQwen3TTS로 로드되는지, 기본판과 A/B 청취 비교. 안 되면 기본판 비스트리밍을 문장 단위로 쓴다(첫 소리 수 초 → 통화는 R4에서 다시 판단).
-3. TTS(~2.3GB) + whisper large-v3(float16, ~3GB 추정) 동시 상주가 8GB에 들어가는지 실측.
+3. ~~TTS + whisper 동시 상주 실측~~ → R0 완료: int8_float16로 프로세스 4.7GB([R0 실측](r0-findings.md) 5절).
 4. 취소 후 다음 생성이 정상인지(그래프 상태) 회귀 시험.
-5. 사용자 마이크(기본 장치가 NVIDIA Broadcast)로 whisper vs qwen17 재측정.
+5. 사용자 마이크(기본 장치가 NVIDIA Broadcast)로 whisper vs qwen17 재측정. int8_float16의 CER이 float16보다 2%p 넘게 나쁘면 float16을 설정 선택지로 연다(R4).
 
 ## 6. 시험
 
