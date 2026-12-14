@@ -147,6 +147,14 @@ class MemoryStore:
 
     # 열람과 검색
 
+    def add_self(self, *, key, text, at):
+        """서하 자신에게 있었던 일(L2). 대화가 아니라 근거 발화가 없다. key로 한 번만 넣는다."""
+        if any(record.get("key") == key for record in self.list()):
+            return
+        self._insert({"text": text, "kind": "observed", "scope": "character", "scene_id": None,
+                      "source_seqs": [], "supersedes": None, "expires_at": None, "key": key,
+                      "evidence": "char_self", "happened_at": at}, "created")
+
     def list(self, *, include_inactive=True):
         """CTRL-01: 저장된 기억 전부(보관·정정 이전 판 포함)를 근거와 함께."""
         records = [json.loads(b) for (b,) in self.db.execute("SELECT body FROM memories")]

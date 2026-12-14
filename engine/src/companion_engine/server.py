@@ -228,6 +228,7 @@ class CompanionServer:
         next_tick = 0.0
         while not self._stop.is_set():
             try:
+                self.companion.advance_world(catch_up=False)    # 답에 오늘 일이 들어가도록 먼저.
                 while not self._stop.is_set() and self.companion.process_next_turn() is not None:
                     pass
                 if time.monotonic() >= next_tick:

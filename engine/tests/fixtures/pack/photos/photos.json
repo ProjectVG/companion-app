@@ -1,0 +1,122 @@
+[
+  {
+    "id": "coffee-01",
+    "file": "coffee-01.png",
+    "tags": [
+      "coffee"
+    ],
+    "season": [
+      "all"
+    ],
+    "time": [
+      "any"
+    ],
+    "weather": [
+      "any"
+    ],
+    "desc": "자리 표시: 커피를 내리는 드립 포트"
+  },
+  {
+    "id": "lunch-01",
+    "file": "lunch-01.png",
+    "tags": [
+      "lunch"
+    ],
+    "season": [
+      "all"
+    ],
+    "time": [
+      "any"
+    ],
+    "weather": [
+      "any"
+    ],
+    "desc": "자리 표시: 카운터 위 은박지에 싼 김밥 한 줄"
+  },
+  {
+    "id": "book-01",
+    "file": "book-01.png",
+    "tags": [
+      "book",
+      "new_books"
+    ],
+    "season": [
+      "all"
+    ],
+    "time": [
+      "any"
+    ],
+    "weather": [
+      "any"
+    ],
+    "desc": "자리 표시: 새로 들어온 헌책 더미"
+  },
+  {
+    "id": "dust-01",
+    "file": "dust-01.png",
+    "tags": [
+      "dust"
+    ],
+    "season": [
+      "all"
+    ],
+    "time": [
+      "any"
+    ],
+    "weather": [
+      "any"
+    ],
+    "desc": "자리 표시: 계산대 위에서 조는 회색 고양이"
+  },
+  {
+    "id": "shop-01",
+    "file": "shop-01.png",
+    "tags": [
+      "shop"
+    ],
+    "season": [
+      "all"
+    ],
+    "time": [
+      "any"
+    ],
+    "weather": [
+      "any"
+    ],
+    "desc": "자리 표시: 문 닫기 전의 가게 안"
+  },
+  {
+    "id": "home-01",
+    "file": "home-01.png",
+    "tags": [
+      "home"
+    ],
+    "season": [
+      "all"
+    ],
+    "time": [
+      "any"
+    ],
+    "weather": [
+      "any"
+    ],
+    "desc": "자리 표시: 불 켠 방의 라디오"
+  },
+  {
+    "id": "walk-01",
+    "file": "walk-01.png",
+    "tags": [
+      "walk"
+    ],
+    "season": [
+      "all"
+    ],
+    "time": [
+      "any"
+    ],
+    "weather": [
+      "any"
+    ],
+    "desc": "자리 표시: 골목 위의 저녁 하늘"
+  }
+]

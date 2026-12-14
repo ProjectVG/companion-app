@@ -30,7 +30,11 @@ def valid_context(value):
         return False
 
 
-def channel_instruction(channel, presence=None, *, woke=False, context=None):
+_SKY = {"clear": "맑음", "cloudy": "흐림", "rain": "비", "snow": "눈"}
+
+
+def channel_instruction(channel, presence=None, *, woke=False, context=None, today=None,
+                        photos=()):
     """채널 입력의 지시 문장. direct나 모르는 채널이면 빈 문자열."""
     style = _STYLE.get(channel)
     if not style:
@@ -38,6 +42,15 @@ def channel_instruction(channel, presence=None, *, woke=False, context=None):
     parts = [style]
     if presence:
         parts.append(f"지금 너의 상황은 '{presence['label']}'이다. 이 상황과 어긋나는 말을 하지 않는다.")
+    if today:
+        sky = today["weather"]
+        parts.append(f"오늘 날씨는 {_SKY.get(sky['sky'], sky['sky'])}, {sky['temp_c']}도다.")
+        if today["happened"]:
+            parts.append("오늘 너에게 실제로 있었던 일: " + "; ".join(
+                item["text"] for item in today["happened"])
+                + ". 오늘 일을 말할 때는 이 사실과 어긋나지 않게 말한다.")
+    if photos:
+        parts.append("네가 최근에 보낸 사진: " + "; ".join(photos) + ".")
     if woke:
         parts.append("자다가 급한 말에 깬 참이다. 졸린 티를 내며 바로 용건에 답한다.")
     if context:

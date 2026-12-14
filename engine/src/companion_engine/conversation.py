@@ -258,7 +258,7 @@ class ConversationEngine:
         return deepcopy(self._append("turn.scheduled", turn_id=turn_id,
                                      read_at=read_at, not_before=not_before, **extra))
 
-    def complete_turn(self, turn_id, attempt, text, *, messages=None, truncated=False):
+    def complete_turn(self, turn_id, attempt, text, *, messages=None, truncated=False, at=None):
         """답변을 확정한다. 지난 시도의 늦은 결과는 버리고 False를 돌려준다."""
         if not _is_text(text):
             raise ValueError("reply text must not be empty")
@@ -273,6 +273,8 @@ class ConversationEngine:
             self._mark_read(turn_id)
         self._append(
             "reply.completed",
+            at=at,          # 꺼져 있던 동안 답했어야 할 말은 그 시각으로 남긴다(따라잡기).
+            **({"backfilled": True} if at else {}),
             turn_id=turn_id,
             attempt=attempt,
             reply_to=reply_to,
@@ -339,7 +341,14 @@ class ConversationEngine:
         self._events.append(marker)
         return True
 
-    def send_proactive(self, trigger_id, trigger_kind, text, *, channel=None):
+    def record_life(self, event_type, /, *, at=None, **fields):
+        """서하의 하루 사건(life.*). 대화가 아니라서 text가 있어도 대화 이력에 들지 않는다."""
+        if event_type not in ("life.day_planned", "life.happened"):
+            raise ValueError("unknown life event")
+        return deepcopy(self._append(event_type, at=at, **fields))
+
+    def send_proactive(self, trigger_id, trigger_kind, text, *, channel=None, at=None,
+                       backfilled=False, attachments=None):
         """계약의 불변 조건을 지킬 수 있을 때만 먼저 말을 건다. 아니면 None.
 
         허용 시간·빈도 판단(INIT-03)은 호출자인 정책의 책임이다.
@@ -360,9 +369,12 @@ class ConversationEngine:
             return None
         event = self._append(
             "proactive.sent",
+            at=at,
             trigger={"id": trigger_id, "kind": trigger_kind},
             text=text,
             **_channel_fields(channel),
+            **({"attachments": attachments} if attachments else {}),
+            **({"backfilled": True} if backfilled else {}),
         )
         return deepcopy(event)
 
@@ -448,16 +460,16 @@ class ConversationEngine:
 
     # 로그에서 상태 계산
 
-    def _make_event(self, event_type, /, **fields):
+    def _make_event(self, event_type, /, *, at=None, **fields):
         return {
             "seq": len(self._events) + 1,
             "type": event_type,
-            "at": self._clock(),
+            "at": at or self._clock(),
             **deepcopy(fields),
         }
 
-    def _append(self, event_type, **fields):
-        event = self._make_event(event_type, **fields)
+    def _append(self, event_type, /, *, at=None, **fields):
+        event = self._make_event(event_type, at=at, **fields)
         self._store.append(event)  # 저장이 실패하면 메모리 상태도 바꾸지 않는다.
         self._events.append(event)
         return event

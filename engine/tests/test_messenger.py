@@ -176,6 +176,8 @@ class GreetingAndProactiveTest(MessengerCase):
         self.control("settings.update", changes={"proactive": {"long_gap_hours": 1,
                                                               "quiet_start": "00:00",
                                                               "quiet_end": "00:00"}})
+        self.app.day_life.send_due = lambda: None          # 하루 계획의 말은 test_day_life에서 본다.
+        self.app.day_life._send_late = lambda: None
         self.say("안녕")
         self.turn()
         self.clock.set(2026, 12, 2, 2, 0)
@@ -188,14 +190,23 @@ class GreetingAndProactiveTest(MessengerCase):
     def test_presence_is_published_when_the_activity_changes(self):
         stream = self.app.open_stream()
         self.addCleanup(stream.close)
+        def presences():
+            """지금까지 온 presence 프레임(대화 이벤트는 건너뛴다)."""
+            found = []
+            while (frame := stream.next(timeout=0.1)) is not None:
+                if frame[0] == "presence":
+                    found.append(frame[1])
+            return found
+
         self.app.tick()
-        first = stream.next(timeout=0.1)
-        self.assertEqual((first[0], first[1]["activity"]), ("presence", "open_shop"))
+        first = presences()
+        self.assertEqual([p["activity"] for p in first], ["open_shop"])
+        self.assertIsNotNone(first[0]["weather"])
         self.app.tick()
-        self.assertIsNone(stream.next(timeout=0.1))
+        self.assertEqual(presences(), [])
         self.clock.set(2026, 12, 1, 13, 10)
         self.app.tick()
-        self.assertEqual(stream.next(timeout=0.1)[1]["activity"], "lunch")
+        self.assertEqual([p["activity"] for p in presences()], ["lunch"])
         self.assertEqual(self.control("presence.get")["presence"]["label"], "점심 먹는 중")
 
 
