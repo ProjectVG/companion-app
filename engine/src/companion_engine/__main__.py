@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 from .runtime import APP_VERSION, Companion, EchoResponder, UnconfiguredResponder
+from .search_models import BACKENDS, build_search_models, missing_models
 from .server import CompanionServer
 from .model import EvaluationBudget, GeminiModel
 from .openai_api import OpenAIModel, load_prices
@@ -99,7 +100,16 @@ def main(argv=None):
                        help="--responder openai의 하루 모델 호출 상한(답변·분석·기억 추출 각각 1회). "
                             f"0은 무제한, 기본 {DEFAULT_DAILY_CALL_LIMIT}")
     serve.add_argument("--tick-seconds", type=float, default=30.0)
+    serve.add_argument("--search-backend", choices=BACKENDS,
+                       default=os.environ.get("COMPANION_SEARCH_BACKEND", "torch"),
+                       help="검색 모델 실행 방식. onnx-*는 변환한 모델이 있어야 한다. "
+                            "onnx-int8은 품질 관문을 넘지 못해 기본이 아니다")
+    serve.add_argument("--search-models-dir",
+                       default=os.environ.get("COMPANION_SEARCH_MODELS"),
+                       help="변환한 ONNX 모델 폴더(기본 <data-dir>/models)")
     args = parser.parse_args(argv)
+    if args.search_backend not in BACKENDS:  # 환경 변수로 들어온 기본값은 choices가 거르지 않는다
+        parser.error("COMPANION_SEARCH_BACKEND는 " + ", ".join(BACKENDS) + " 중 하나여야 합니다")
     prices = None
     if args.daily_call_limit < 0:
         parser.error("--daily-call-limit은 0 이상이어야 합니다")
@@ -146,15 +156,13 @@ def main(argv=None):
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         from .memlab_adapter import MemlabMemory
         from .character import default_character
-        from memlab.embed import make_embedder
-        from memlab.rerank import Reranker
-        embedder = make_embedder("bge-m3", Path(args.data_dir) / "memlab-cache")
-        reranker = Reranker()
+        models_dir = Path(args.search_models_dir or Path(args.data_dir) / "models")
+        if args.search_backend != "torch" and (missing := missing_models(args.search_backend, models_dir)):
+            parser.error(f"검색 모델이 없습니다({', '.join(missing)}). "
+                         "engine/scripts/convert_search_models.py로 먼저 만드세요")
+        embedder, reranker, warmup = build_search_models(
+            args.search_backend, Path(args.data_dir) / "memlab-cache", models_dir)
 
-        def warmup():
-            # 디스크 캐시를 거치면 모델이 로드되지 않으므로 안쪽 임베더를 부른다.
-            getattr(embedder, "inner", embedder).encode(["예열"], "query")
-            reranker.score("예열", ["예열"])
         def memory_factory(clock):
             return MemlabMemory(Path(args.data_dir) / "memory.sqlite3", clock,
                                 "default", responder=model,

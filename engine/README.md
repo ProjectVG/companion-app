@@ -27,6 +27,23 @@ python -B -m unittest discover -s engine/tests -v
 
 기억 부품은 vendor/memlab에 고정 버전으로 포함돼 있다. 실행 시 bge-m3와 bge-reranker-v2-m3의 로컬 모델 캐시가 필요하며, 새 PC의 최초 모델 준비 절차는 아직 문서화 중이다.
 
+### 검색 모델 실행 방식
+
+`serve --search-backend`(또는 환경변수 `COMPANION_SEARCH_BACKEND`)로 고른다.
+
+| 값 | 내용 |
+|---|---|
+| `torch`(기본) | PyTorch. 로컬 모델 캐시를 그대로 쓴다 |
+| `onnx-fp32` | ONNX Runtime, 정밀도 그대로 |
+| `onnx-mixed` | 임베딩은 8비트, 재정렬은 정밀도 그대로 |
+| `onnx-int8` | ONNX Runtime, 8비트. 메모리가 가장 작지만 품질 관문을 넘지 못했다(관련 없는 기억을 더 자주 꺼냄) |
+
+`onnx-*`는 먼저 모델을 변환해야 한다. 위치는 `--search-models-dir`(또는 `COMPANION_SEARCH_MODELS`), 기본은 `<data-dir>/models`다. 변환 파일은 커밋하지 않는다.
+
+    python engine/scripts/convert_search_models.py --out DIR --precision fp32
+
+품질 관문은 `python engine/eval/search_backend_gate.py --help`, 결과는 [R0 실측 결과](../docs/desktop/design/r0-findings.md)에 있다.
+
 - [공급자 독립 LLM 인터페이스와 어댑터 경계](docs/model-boundary.md)
 
 - [ChatGPT 구독으로 실행하기](docs/chatgpt-subscription.md)

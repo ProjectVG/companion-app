@@ -108,6 +108,37 @@ class STEmbedder(Embedder):
         return v.astype(np.float32)
 
 
+class OnnxEmbedder(Embedder):
+    """companion-app patch: bge-m3 on ONNX Runtime (CLS pooling + L2 normalize, same as the torch model)."""
+
+    dim = 1024
+
+    def __init__(self, onnx_dir: str | Path, precision: str = "int8", **session):
+        super().__init__()
+        from .onnx_backend import EMBEDDER, model_dir
+        self.name = f"{EMBEDDER}-onnx-{precision}"  # separate vector cache per backend
+        self.folder = model_dir(onnx_dir, EMBEDDER, precision)
+        self.session = session
+        self._model = None
+
+    def _load(self):
+        if self._model is None:
+            try:
+                from .onnx_backend import OnnxModel
+                self._model = OnnxModel(self.folder, max_length=8192, **self.session)
+            except Exception as e:  # noqa: BLE001
+                raise EmbedUnavailable(type(e).__name__) from e
+        return self._model
+
+    def _encode(self, texts, role):
+        m = self._load()
+        out = []
+        for i in range(0, len(texts), 16):
+            v = m.run(texts[i:i + 16])
+            out.append(v / np.linalg.norm(v, axis=1, keepdims=True))
+        return np.concatenate(out).astype(np.float32)
+
+
 class OpenAIEmbedder(Embedder):
     name = "openai-3-small"
     dim = 1536
@@ -180,9 +211,12 @@ class DiskCachedEmbedder(Embedder):
         self._dirty = False
 
 
-def make_embedder(name: str, cache_dir: str | Path | None = None, ledger=None) -> Embedder:
+def make_embedder(name: str, cache_dir: str | Path | None = None, ledger=None,
+                  backend: str = "torch", onnx_dir: str | Path | None = None, **session) -> Embedder:
     if name == "hash":
         e: Embedder = HashEmbedder()
+    elif name == "bge-m3" and backend != "torch":
+        e = OnnxEmbedder(onnx_dir, backend.removeprefix("onnx-"), **session)
     elif name == "bge-m3":
         e = STEmbedder("BAAI/bge-m3", "bge-m3")
     elif name == "e5":
