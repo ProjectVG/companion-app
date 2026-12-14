@@ -46,6 +46,7 @@ from .telemetry import RATING_LABELS
 from .world import Pacer, Routine, is_urgent, presence_at
 from .world.life import DayLife
 from .world.photos import Photos
+from .world import sessions
 from .world.channels import channel_instruction
 from .world.sns import Sns, SnsError
 
@@ -185,6 +186,9 @@ class Companion:
             store=self._storage.events, clock=self._utc,
             proactive_enabled=self._settings("proactive")["enabled"])
         self._apply_usage_settings()
+        # 앱이 죽어 남은 세션은 마지막 활동 시각으로 닫는다(L9).
+        for session_id, session in self.engine.open_sessions().items():
+            self._end_session(session_id, session, at=session["last_at"])
         if self.first_meeting and self.routine is not None:
             self.engine.send_greeting(self._greeting())
         self.sns.seed()
@@ -344,9 +348,12 @@ class Companion:
             e["type"] == "turn.scheduled" and e.get("woke")
             and datetime.fromisoformat(e["at"]).astimezone(now.tzinfo).date() == now.date()
             for e in engine.events())
+        # 같이 있는 동안에는 옆에 있으니 바로 답한다(screens.md 6절).
+        beside = sessions.current(engine.open_sessions()) == "invite"
         planned = self.pacer.schedule(
             now, urgent=urgent or any(is_urgent(e["text"]) for e in group),
-            pace=self._settings("world")["reply_pace"], can_wake=not woke_today)
+            pace="fast" if beside else self._settings("world")["reply_pace"],
+            can_wake=not woke_today)
         if existing is not None and planned.not_before >= datetime.fromisoformat(
                 existing["not_before"]):
             return
@@ -421,7 +428,8 @@ class Companion:
                 mood = {}
             today = self.day_life.today()
             return presence_at(self.routine, self._now(), mood=mood,
-                               weather=today["weather"] if today else None)
+                               weather=today["weather"] if today else None,
+                               in_session=sessions.current(self.engine.open_sessions()))
 
     def publish_presence(self):
         """일과가 바뀌었으면 구독자에게 presence를 보낸다. 작업자가 주기적으로 부른다."""
@@ -886,8 +894,11 @@ class Companion:
         "sns.list": {"account", "limit"},
         "sns.like": {"post_id", "liked"},
         "sns.comment": {"post_id", "text"},
+        "session.start": {"kind"},
+        "session.activity": {"session_id", "kind", "minutes"},
+        "session.end": {"session_id"},
     }
-    _OPTIONAL_CONTROL_FIELDS = {"sns.list": {"before_id"}}
+    _OPTIONAL_CONTROL_FIELDS = {"sns.list": {"before_id"}, "session.start": {"place", "video"}}
 
     def control(self, request):
         if not isinstance(request, dict):
@@ -1091,6 +1102,63 @@ class Companion:
     def _c_sns_comment(self, request):
         return _response("sns.comment", **self.sns.comment(request["post_id"], request["text"]))
 
+    def _c_session_start(self, request):
+        kind, place = request["kind"], request.get("place")
+        video = request.get("video", False)
+        if (kind not in sessions.KINDS or type(video) is not bool
+                or (place is not None and place not in sessions.PLACES)
+                or (kind == "visit") != (place is not None)):
+            return _rejected("invalid_request")
+        opened = self.engine.open_sessions()
+        try:
+            ending = sessions.to_end(opened, kind)
+        except sessions.SessionError as error:
+            return _rejected(error.code)
+        for session_id in ending:
+            self._end_session(session_id, opened[session_id])
+        session_id = f"s-{self.engine.last_seq + 1}"
+        self._publish(self.engine.record(
+            f"{kind}.started", session_id=session_id,
+            **({"place": place} if kind == "visit" else {}),
+            **({"video": video} if kind == "call" else {})))
+        self._publish_session_presence()
+        return _response("session.started", session_id=session_id,
+                         **({"ended_session_id": ending[0]} if ending else {}))
+
+    def _c_session_activity(self, request):
+        session = self.engine.open_sessions().get(request["session_id"])
+        minutes = request["minutes"]
+        if session is None:
+            return _rejected("unknown_session")
+        if (session["kind"] != "invite" or request["kind"] not in sessions.ACTIVITIES
+                or type(minutes) is not int or not 0 <= minutes <= sessions.MAX_MINUTES):
+            return _rejected("invalid_request")
+        self._publish(self.engine.record(
+            "invite.activity", session_id=request["session_id"], kind=request["kind"],
+            minutes=minutes))
+        return _response("session.ack")
+
+    def _c_session_end(self, request):
+        session = self.engine.open_sessions().get(request["session_id"])
+        if session is None:
+            return _rejected("unknown_session")
+        self._end_session(request["session_id"], session)
+        self._publish_session_presence()
+        return _response("session.ack")
+
+    def _end_session(self, session_id, session, *, at=None):
+        duration = {}
+        if session["kind"] == "call":
+            started = datetime.fromisoformat(session["started_at"])
+            ended = datetime.fromisoformat(at or self._utc())
+            duration = {"duration_s": max(0, int((ended - started).total_seconds()))}
+        self._publish(self.engine.record(
+            f"{session['kind']}.ended", session_id=session_id, at=at, **duration))
+
+    def _publish_session_presence(self):
+        self._presence_key = None
+        self.publish_presence()
+
     def _c_network_restored(self, _):
         return _response("network.ack", retried=self.engine.hurry_auto_retry(self._now()))
 
@@ -1162,6 +1230,8 @@ class Companion:
         """CTRL-07: 전부 지운다. 저장소를 파기하고 빈 저장소로 다시 연다."""
         if request["confirm"] != "DELETE_ALL":
             return _rejected("confirmation_required")
+        if self.engine.open_sessions():
+            return _rejected("session_active")      # 앱이 먼저 세션을 끝낸다(E9)
         self.memory.wipe()
         self.memory.close()
         self._storage.close()
