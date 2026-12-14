@@ -44,8 +44,8 @@ from .response import default_prompt, split_messages
 from .service import EventStream
 from .telemetry import RATING_LABELS
 from .world import Pacer, Routine, is_urgent, presence_at
+from .world import sessions
 from .world.channels import channel_instruction
-from .world.sessions import in_session, open_sessions
 from .world.visits import VisitControls
 
 APP_VERSION = "0.1.0-dev"
@@ -180,10 +180,12 @@ class Companion(VisitControls):
             store=self._storage.events, clock=self._utc,
             proactive_enabled=self._settings("proactive")["enabled"])
         self._apply_usage_settings()
+        # 앱이 죽어 남은 세션은 마지막 활동 시각으로 닫는다(L9).
+        for session_id, session in self.engine.open_sessions().items():
+            self._end_session(session_id, session, at=session["last_at"])
         if self.first_meeting and self.routine is not None:
             self.engine.send_greeting(self._greeting())
         self._visit_job = None
-        self.close_stale_sessions(startup=True)
 
     def _greeting(self):
         """지금 하는 일에 맞는 첫 인사. 없으면 캐릭터의 greeting."""
@@ -316,9 +318,12 @@ class Companion(VisitControls):
             e["type"] == "turn.scheduled" and e.get("woke")
             and datetime.fromisoformat(e["at"]).astimezone(now.tzinfo).date() == now.date()
             for e in engine.events())
+        # 같이 있는 동안에는 옆에 있으니 바로 답한다(screens.md 6절).
+        beside = sessions.current(engine.open_sessions()) == "invite"
         planned = self.pacer.schedule(
             now, urgent=urgent or any(is_urgent(e["text"]) for e in group),
-            pace=self._settings("world")["reply_pace"], can_wake=not woke_today)
+            pace="fast" if beside else self._settings("world")["reply_pace"],
+            can_wake=not woke_today)
         if existing is not None and planned.not_before >= datetime.fromisoformat(
                 existing["not_before"]):
             return
@@ -373,9 +378,8 @@ class Companion(VisitControls):
                         for name, value in state["character_mood"].items()}
             except (ExtensionError, KeyError, TypeError):
                 mood = {}
-            state = presence_at(self.routine, self._now(), mood=mood)
-            state["in_session"] = in_session(self.engine.events())
-            return state
+            return presence_at(self.routine, self._now(), mood=mood,
+                               in_session=sessions.current(self.engine.open_sessions()))
 
     def publish_presence(self):
         """일과가 바뀌었으면 구독자에게 presence를 보낸다. 작업자가 주기적으로 부른다."""
@@ -709,7 +713,7 @@ class Companion(VisitControls):
     def tick(self):
         """정책이 허용하면 먼저 말을 건다. 결과와 이유 코드를 돌려준다."""
         self.publish_presence()
-        self.close_stale_sessions()
+        self.close_idle_visits()
         gate = self.gate
         # 기억 후보는 전역 lock 밖에서 읽는다(memory_lock → lock 순서). 잠금이 바쁘면
         # 이번 tick은 기억 후보 없이 진행하고 다음 tick에 다시 본다.
@@ -729,7 +733,7 @@ class Companion(VisitControls):
                 return {"sent": False, "reason": "stale_session"}
             settings = self._settings("proactive")
             self.engine.proactive_enabled = settings["enabled"]
-            if open_sessions(self.engine.events()):
+            if sessions.current(self.engine.open_sessions()) == "visit":
                 return {"sent": False, "reason": "in_session"}      # 지금 함께 있다.
             candidates = self.schedule.list() + memory_candidates
             used_triggers = {event.get("trigger", {}).get("id") for event in self.engine.events()
@@ -811,8 +815,12 @@ class Companion(VisitControls):
         "presence.get": set(),
         "availability.set": set(_AVAILABILITY_FIELDS),
         "network.restored": set(),
+        "session.start": {"kind"},
+        "session.activity": {"session_id", "kind", "minutes"},
+        "session.end": {"session_id"},
         **VisitControls._SESSION_FIELDS,
     }
+    _CONTROL_OPTIONAL = {"session.start": {"place", "video"}}
 
     def control(self, request):
         if not isinstance(request, dict):
@@ -822,8 +830,9 @@ class Companion(VisitControls):
         request_type = request.get("type")
         expected = self._CONTROL_FIELDS.get(request_type) if isinstance(
             request_type, str) else None
-        optional = self._SESSION_OPTIONAL.get(request_type, set()) if expected is not None else set()
-        if expected is None or not expected | {"v", "type"} <= set(request) <= expected | optional | {"v", "type"}:
+        if expected is None or not (expected | {"v", "type"} <= set(request)
+                                    <= expected | {"v", "type"} |
+                                    self._CONTROL_OPTIONAL.get(request_type, set())):
             return _rejected("invalid_request")
         # 잠금 순서는 항상 memory_lock → lock이다. 기억 잠금 대기 중에는 전역 lock을
         # 잡지 않아 이벤트 읽기·사용자 입력이 막히지 않는다. 백엔드와 무관하게 같다.
@@ -999,6 +1008,70 @@ class Companion(VisitControls):
         self.availability = {name: request[name] for name in _AVAILABILITY_FIELDS}
         return _response("availability.ack", ok=True)
 
+    def _c_session_start(self, request):
+        kind, place = request["kind"], request.get("place")
+        video = request.get("video", False)
+        if (kind not in sessions.KINDS or type(video) is not bool
+                or (place is not None and place not in sessions.PLACES)
+                or (kind == "visit") != (place is not None)):
+            return _rejected("invalid_request")
+        opened = self.engine.open_sessions()
+        try:
+            ending = sessions.to_end(opened, kind)
+        except sessions.SessionError as error:
+            return _rejected(error.code)
+        if kind == "visit":
+            refused = self._visit_refusal(place)
+            if refused:
+                return _rejected(refused)
+        for session_id in ending:
+            self._end_session(session_id, opened[session_id])
+        session_id = f"s-{self.engine.last_seq + 1}"
+        self._publish(self.engine.record(
+            f"{kind}.started", session_id=session_id,
+            **({"place": place} if kind == "visit" else {}),
+            **({"video": video} if kind == "call" else {})))
+        visiting = {"greeting": self._visit_opened(session_id, place)} if kind == "visit" else {}
+        self._publish_session_presence()
+        return _response("session.started", session_id=session_id, **visiting,
+                         **({"ended_session_id": ending[0]} if ending else {}))
+
+    def _c_session_activity(self, request):
+        session = self.engine.open_sessions().get(request["session_id"])
+        minutes = request["minutes"]
+        if session is None:
+            return _rejected("unknown_session")
+        if (session["kind"] != "invite" or request["kind"] not in sessions.ACTIVITIES
+                or type(minutes) is not int or not 0 <= minutes <= sessions.MAX_MINUTES):
+            return _rejected("invalid_request")
+        self._publish(self.engine.record(
+            "invite.activity", session_id=request["session_id"], kind=request["kind"],
+            minutes=minutes))
+        return _response("session.ack")
+
+    def _c_session_end(self, request):
+        session = self.engine.open_sessions().get(request["session_id"])
+        if session is None:
+            return _rejected("unknown_session")
+        visiting = ({"farewell": self._visit_farewell(request["session_id"])}
+                    if session["kind"] == "visit" else {})
+        self._end_session(request["session_id"], session)
+        self._publish_session_presence()
+        return _response("session.ack", **visiting)
+
+    def _end_session(self, session_id, session, *, at=None):
+        duration = {}
+        if session["kind"] == "call":
+            started = datetime.fromisoformat(session["started_at"])
+            ended = datetime.fromisoformat(at or self._utc())
+            duration = {"duration_s": max(0, int((ended - started).total_seconds()))}
+        self._publish(self.engine.record(
+            f"{session['kind']}.ended", session_id=session_id, at=at, **duration))
+
+    def _publish_session_presence(self):
+        self._presence_key = None
+        self.publish_presence()
+
     def _c_network_restored(self, _):
         return _response("network.ack", retried=self.engine.hurry_auto_retry(self._now()))
 
@@ -1067,8 +1140,8 @@ class Companion(VisitControls):
         """CTRL-07: 전부 지운다. 저장소를 파기하고 빈 저장소로 다시 연다."""
         if request["confirm"] != "DELETE_ALL":
             return _rejected("confirmation_required")
-        if open_sessions(self.engine.events()):
-            return _rejected("session_active")      # 앱이 먼저 세션을 끝낸다(E9).
+        if self.engine.open_sessions():
+            return _rejected("session_active")      # 앱이 먼저 세션을 끝낸다(E9)
         self.memory.wipe()
         self.memory.close()
         self._storage.close()

@@ -1,7 +1,8 @@
 """놀러 가기(screens.md 5절, engine-api L9). Companion에 섞어 쓴다.
 
 - 가게가 열렸는지, 집에 갈 수 있는지, 서하가 있는지·자는지는 엔진이 일과와 관계로 정한다.
-- 세션은 로그의 `<kind>.started`/`.ended`다(sessions.py).
+- 세션의 시작·끝은 runtime의 session.start/end가 맡는다(sessions.py). 여기서는 방문에만 있는
+  것(들어갈 수 있는지, 인사·반응·배웅, 물건 행동, 10분 무활동 닫기, 문맥)을 더한다.
 - 들어온 인사와 물건 반응은 요청 안에서 만들지 않는다. 자리 하나에 걸어 두고 작업자가
   process_visit()로 만든다. 연달아 누르면 마지막 것만 남는다(호출이 쌓이지 않게).
 """
@@ -14,7 +15,6 @@ from .. import pipeline
 from ..conversation import _rejected, _response
 from ..ports import ExtensionError
 from ..proactive import build_proactive_context
-from . import sessions
 from .channels import channel_instruction
 from .routine import BUSY_ASLEEP
 from .scene_pack import PLACES, VERBS, load_scenes
@@ -46,11 +46,8 @@ class VisitControls:
 
     _SESSION_FIELDS = {
         "visit.places": set(),
-        "session.start": {"kind"},
         "session.action": {"session_id", "object", "verb"},
-        "session.end": {"session_id"},
     }
-    _SESSION_OPTIONAL = {"session.start": {"place", "video"}}
 
     def _init_visits(self, pack_dir):
         self.scene_pack = load_scenes(pack_dir, self.character["id"])
@@ -98,9 +95,18 @@ class VisitControls:
     def _object(self, place, object_id):
         return ((self.scene_pack.get(place) or {}).get("objects") or {}).get(object_id)
 
+    def _started(self, session_id):
+        """방문의 visit.started 이벤트."""
+        return next(e for e in self.engine.events()
+                    if e["type"] == "visit.started" and e["session_id"] == session_id)
+
     def _open_visit(self, session_id):
-        started = sessions.open_sessions(self.engine.events()).get(session_id)
-        return started if started and started["type"] == "visit.started" else None
+        opened = self.engine.open_sessions().get(session_id)
+        return self._started(session_id) if opened and opened["kind"] == "visit" else None
+
+    def _open_visits(self):
+        return [(key, self._started(key)) for key, item in self.engine.open_sessions().items()
+                if item["kind"] == "visit"]
 
     def _actions(self, session_id):
         return [e for e in self.engine.events()
@@ -116,63 +122,58 @@ class VisitControls:
 
     def _c_visit_places(self, _):
         open_ = [{"session_id": key, "place": started["place"]}
-                 for key, started in sessions.open_sessions(self.engine.events()).items()
-                 if started["type"] == "visit.started"]
+                 for key, started in self._open_visits()]
         presence = self.presence()
         return _response("visit.places", places=self.visit_places(),
                          session=open_[0] if open_ else None,
                          weather=presence["weather"] if presence else None)
 
-    def _c_session_start(self, request):
-        kind = request["kind"]
-        if kind not in sessions.KINDS:
-            return _rejected("invalid_request")
-        fields = {}
-        state = None
-        if kind == "visit":
-            place = request.get("place")
-            if place not in PLACES:
-                return _rejected("invalid_request")
-            if self.routine is None:
-                return _rejected("world_off")
-            state = self._place_state(place)
-            if not state["open"]:
-                return _rejected("place_closed")
-            if state["locked"]:
-                return _rejected("place_locked")
-            fields["place"] = place
-        elif kind == "call":
-            fields["video"] = bool(request.get("video", False))
-        events = self.engine.events()
-        ending = sessions.plan_start(events, kind)
-        if ending is None:
-            return _rejected("session_busy")
-        now = self._now()
-        ended = None
-        for session_id, started in ending:
-            self._end_session(session_id, started, now)
-            ended = session_id
-        session_id = f"{kind}-{len(events) + 1}-{int(now.timestamp())}"
-        self.engine.record(f"{kind}.started", session_id=session_id, **fields)
-        greeting = False
-        if kind == "visit":
-            self._visit_job = None
-            # 자고 있거나 없으면 인사가 없다. 방금 다녀갔으면 생략한다.
-            greeting = state["present"] and not state["asleep"] and not self._visited_recently(
-                fields["place"], now)
-            if greeting:
-                self._visit_job = {"session_id": session_id, "kind": "visit_greeting",
-                                   "after": self.engine.last_seq}
-        self._presence_key = None
-        self.publish_presence()
-        return _response("session.started", session_id=session_id, kind=kind,
-                         ended_session_id=ended, greeting=greeting)
+    # session.start/end가 부르는 곳(runtime, gate.lock 안)
+
+    def _visit_refusal(self, place):
+        """들어갈 수 없는 이유 코드. 들어갈 수 있으면 None."""
+        if self.routine is None:
+            return "world_off"
+        state = self._place_state(place)
+        if not state["open"]:
+            return "place_closed"
+        return "place_locked" if state["locked"] else None
+
+    def _visit_opened(self, session_id, place):
+        """인사를 걸어 두면 True. 자고 있거나 없으면, 방금 다녀갔으면 인사하지 않는다."""
+        self._visit_job = None
+        state = self._place_state(place)
+        greeting = (state["present"] and not state["asleep"]
+                    and not self._visited_recently(place, self._now()))
+        if greeting:
+            self._visit_job = {"session_id": session_id, "kind": "visit_greeting",
+                               "after": self.engine.last_seq}
+        return greeting
+
+    def _visit_farewell(self, session_id):
+        """서하가 곁에 있고 깨어 있으면 인사말을 남기고 돌려준다."""
+        self._visit_job = None
+        place = self._started(session_id)["place"]
+        state = self._place_state(place) if self.routine else None
+        if not (state and state["present"] and not state["asleep"]):
+            return None
+        farewell = (self.character.get("persona") or {}).get("visit_farewell") or FAREWELL
+        self.engine.say_in_session("visit_farewell", session_id, farewell, channel="visit",
+                                   place=place)
+        return farewell
+
+    def _ended_visits(self):
+        """(끝난 시각, 장소, session_id)를 최근 것부터."""
+        places = {e["session_id"]: e["place"] for e in self.engine.events()
+                  if e["type"] == "visit.started"}
+        for event in reversed(self.engine.events()):
+            if event["type"] == "visit.ended":
+                yield (datetime.fromisoformat(event["at"]), places[event["session_id"]],
+                       event["session_id"])
 
     def _visited_recently(self, place, now):
-        for event in reversed(self.engine.events()):
-            if event["type"] == "visit.ended" and event.get("place") == place:
-                return now - datetime.fromisoformat(event["ended_at"]) < REGREET_AFTER
-        return False
+        ended = next((at for at, where, _ in self._ended_visits() if where == place), None)
+        return ended is not None and now - ended < REGREET_AFTER
 
     def _c_session_action(self, request):
         object_id, verb = request["object"], request["verb"]
@@ -192,8 +193,8 @@ class VisitControls:
             if action["object"] != object_id:
                 break
             repeat += 1
-        self.engine.record("visit.action", session_id=session_id, place=place,
-                           object=object_id, verb=verb)
+        self._publish(self.engine.record(
+            "visit.action", session_id=session_id, place=place, object=object_id, verb=verb))
         state = self._place_state(place)
         reacts = state["present"] and not state["asleep"]
         if reacts:
@@ -201,74 +202,44 @@ class VisitControls:
                                "repeat": repeat, "after": self.engine.last_seq}
         return _response("session.ack", session_id=session_id, reacts=reacts)
 
-    def _c_session_end(self, request):
-        session_id = request["session_id"]
-        started = sessions.open_sessions(self.engine.events()).get(session_id)
-        if started is None:
-            return _rejected("unknown_session")
-        farewell = None
-        if started["type"] == "visit.started":
-            state = self._place_state(started["place"]) if self.routine else None
-            if state and state["present"] and not state["asleep"]:
-                persona = self.character.get("persona") or {}
-                farewell = persona.get("visit_farewell") or FAREWELL
-                self.engine.say_in_session("visit_farewell", session_id, farewell, channel="visit")
-            self._visit_job = None
-        self._end_session(session_id, started, self._now())
-        self._presence_key = None
-        self.publish_presence()
-        return _response("session.ended", session_id=session_id, farewell=farewell)
-
-    def _end_session(self, session_id, started, at):
-        kind = sessions.kind_of(started)
-        duration = max(0, int((at - datetime.fromisoformat(started["at"])).total_seconds()))
-        fields = {"place": started["place"]} if "place" in started else {}
-        self.engine.record(f"{kind}.ended", session_id=session_id, duration_s=duration,
-                           ended_at=at.isoformat(), **fields)
-
-    def close_stale_sessions(self, *, startup=False):
-        """앱이 죽어 남은 세션(startup)과 10분 넘게 아무 일 없는 방문을 마지막 활동 시각으로 닫는다."""
+    def close_idle_visits(self):
+        """10분 넘게 아무 일 없는 방문을 마지막 활동 시각으로 닫는다. 통화·초대의 시한은 그 단계가 정한다."""
         with self.gate.lock:
-            events = self.engine.events()
             now = self._now()
-            closed = False
-            for session_id, started in sessions.open_sessions(events).items():
-                last = sessions.last_activity(events, session_id)
-                if not startup:
-                    # 통화·초대의 시한은 그 단계가 정한다.
-                    if started["type"] != "visit.started" or now - last < IDLE_LIMIT:
-                        continue
-                self._end_session(session_id, started, last)
-                closed = True
-            if closed:
+            events = self.engine.events()
+            for session_id, session in self.engine.open_sessions().items():
+                if session["kind"] != "visit":
+                    continue
+                # 장면에서 나눈 말도 활동이다.
+                talk = [e["at"] for e in events[self._started(session_id)["seq"]:]
+                        if e.get("channel") == "visit"]
+                last = max([session["last_at"], *talk], key=datetime.fromisoformat)
+                if now - datetime.fromisoformat(last) < IDLE_LIMIT:
+                    continue
                 self._visit_job = None
-                self._presence_key = None
-                if not startup:
-                    self.publish_presence()
+                self._end_session(session_id, session, at=last)
+                self._publish_session_presence()
 
     # 문맥
 
     def visit_note(self, turn):
         """채널 입력의 지시에 덧붙일 방문 사실. 없으면 빈 문자열. gate.lock 안에서 부른다."""
         events = self.engine.events()
-        opened = [(key, started) for key, started in sessions.open_sessions(events).items()
-                  if started["type"] == "visit.started"]
+        opened = self._open_visits()
         if turn.get("channel") == "visit":
             if not opened or self.routine is None:
                 return ""
             session_id, started = opened[-1]
             return self._visit_facts(session_id, started["place"], reply=True)
         now = self._now()
-        for event in reversed(events):
-            if event["type"] != "visit.ended":
-                continue
-            if now - datetime.fromisoformat(event["ended_at"]) > REMEMBERED_FOR:
+        for ended, place, session_id in self._ended_visits():
+            if now - ended > REMEMBERED_FOR:
                 break
-            done = [self._action_text(event["place"], a).replace("보고 있다", "봤다")
-                    for a in self._actions(event["session_id"])][-3:]
-            when = datetime.fromisoformat(event["ended_at"]).astimezone(now.tzinfo)
+            done = [self._action_text(place, a).replace("보고 있다", "봤다")
+                    for a in self._actions(session_id)][-3:]
+            when = ended.astimezone(now.tzinfo)
             return (f"{when.month}월 {when.day}일 {when:%H:%M}에 사용자가 "
-                    f"{self._scene_name(event['place'])}에 놀러 왔다 갔다."
+                    f"{self._scene_name(place)}에 놀러 왔다 갔다."
                     + (" 그때 사용자가 " + ", ".join(done) + "." if done else ""))
         return ""
 
@@ -281,7 +252,7 @@ class VisitControls:
         if not state["present"]:
             parts.append("너는 지금 그곳에 없다.")
         elif state["asleep"] and reply:
-            started = sessions.open_sessions(self.engine.events())[session_id]
+            started = self._started(session_id)
             answered = any(e["type"] == "reply.completed" and e.get("channel") == "visit"
                            for e in self.engine.events()[started["seq"]:])
             parts.append("너는 자다가 또 말을 들었다. '내일 얘기하자'는 뜻으로만 아주 짧게 말하고 다시 잔다."
@@ -357,4 +328,5 @@ class VisitControls:
                     or any(e["type"] == "input.accepted"
                            for e in self.engine.events()[job["after"]:])):
                 return None
-            return self.engine.say_in_session(job["kind"], trigger["id"], text, channel="visit")
+            return self.engine.say_in_session(job["kind"], trigger["id"], text, channel="visit",
+                                              place=place)

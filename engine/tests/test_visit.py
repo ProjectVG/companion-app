@@ -1,37 +1,14 @@
 """놀러 가기(engine-api L9): 열림·닫힘, 인사와 물건 반응, 장면 대화, 겹침 규칙. 가짜 모델·가짜 시계."""
 
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from support import CompanionTestCase
 
 from companion_engine.world.scene_pack import load_scenes
-from companion_engine.world.sessions import in_session, plan_start
 
 PACK = Path(__file__).resolve().parents[2] / "desktop" / "tests" / "fixtures" / "scene-pack"
-
-
-class SessionRuleTest(unittest.TestCase):
-    """겹침 규칙: call > visit > invite."""
-
-    def open(self, *kinds):
-        return [{"seq": i + 1, "type": f"{kind}.started", "session_id": kind, "at": "2026-12-01T00:00:00+00:00"}
-                for i, kind in enumerate(kinds)]
-
-    def ending(self, events, kind):
-        planned = plan_start(events, kind)
-        return None if planned is None else [session_id for session_id, _ in planned]
-
-    def test_overlap_table(self):
-        self.assertEqual(self.ending(self.open("invite"), "call"), [])
-        self.assertEqual(self.ending(self.open("invite"), "visit"), ["invite"])
-        self.assertEqual(self.ending(self.open("visit"), "call"), ["visit"])
-        self.assertIsNone(self.ending(self.open("call"), "visit"))
-        self.assertIsNone(self.ending(self.open("call"), "invite"))
-        self.assertEqual(self.ending(self.open("visit"), "visit"), ["visit"])
-        self.assertEqual(self.ending(self.open("visit"), "invite"), ["visit"])
-        self.assertEqual(in_session(self.open("invite", "call")), "call")
-        self.assertIsNone(in_session([]))
 
 
 class VisitTest(CompanionTestCase):
@@ -116,7 +93,8 @@ class VisitTest(CompanionTestCase):
         self.assertEqual(self.responder.contexts, [])       # 요청 안에서는 모델을 부르지 않는다.
 
         greeting = self.app.process_visit()
-        self.assertEqual((greeting["channel"], greeting["trigger"]["kind"]), ("visit", "visit_greeting"))
+        self.assertEqual((greeting["channel"], greeting["trigger"]["kind"], greeting["place"]),
+                         ("visit", "visit_greeting", "shop"))
         self.assertIn("가게 여는 중", self.responder.last["channel_instruction"])
 
         self.assertTrue(self.act(session)["reacts"])
@@ -237,8 +215,7 @@ class VisitTest(CompanionTestCase):
         self.clock.advance(minutes=2)
         self.app.tick()
         ended = self.events("visit.ended")[0]
-        self.assertEqual(ended["duration_s"], 180)
-        self.assertGreater(self.clock.now, started)
+        self.assertEqual(datetime.fromisoformat(ended["at"]), started + timedelta(minutes=3))
         self.assertEqual(self.act(session)["code"], "unknown_session")
 
     def test_restart_closes_the_session_left_open(self):
