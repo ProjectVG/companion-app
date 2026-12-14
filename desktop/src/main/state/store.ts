@@ -7,6 +7,7 @@ export const initialState = (): MainState => ({
   engine: { phase: 'stopped', memoryReady: false, sessionEpoch: null },
   conversation: { lastSeq: 0, connected: false, typing: false, unread: 0 },
   presence: { current: null },
+  pack: { photos: {} },
   models: { phase: 'missing' },
 })
 

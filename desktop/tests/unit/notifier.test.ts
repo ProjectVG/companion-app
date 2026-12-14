@@ -67,3 +67,22 @@ describe('알림', () => {
     expect(shown).toHaveLength(1)
   })
 })
+
+describe('따라잡기 알림', () => {
+  it('나뉘어 온 지난 말을 모아 한 번만 알린다', () => {
+    const shown: string[] = []
+    const waiting: (() => void)[] = []
+    let last = ''
+    const notifier = new Notifier({
+      show: (_title, body) => shown.push(body), watching: () => false, blocked: () => false, enabled: () => true,
+      preview: () => false, lastNotified: () => last, remember: (at) => { last = at },
+      later: (run) => waiting.push(run),
+    })
+    notifier.accept([{ ...said(1, 1, '하나'), backfilled: true }])
+    notifier.accept([{ ...said(2, 2, '둘'), backfilled: true }])
+    expect(shown).toEqual([])
+    expect(waiting).toHaveLength(1)
+    waiting[0]!()
+    expect(shown).toEqual(['서하에게서 메시지 2개'])
+  })
+})

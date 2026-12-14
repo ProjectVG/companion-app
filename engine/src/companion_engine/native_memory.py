@@ -72,6 +72,9 @@ class NativeMemory:
 
     # 수명·갱신
 
+    def add_self(self, *, key, text, at, events):
+        self.store.add_self(key=key, text=text, at=at)
+
     def add(self, *, events, **fields):
         return self.store.add(events=events, **fields)
 

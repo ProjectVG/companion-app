@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "test-placeholder",
+  "name": "서하",
+  "version": "0.0.1",
+  "character_id": "default",
+  "min_app": "0.2.0",
+  "rights": {
+    "summary": "시험용 자리 표시 그림",
+    "distributable": true,
+    "items": []
+  }
+}

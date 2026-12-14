@@ -47,3 +47,16 @@ describe('지운 원문은 다시 보이지 않는다', () => {
     expect(await page()).not.toContain(SECRET)
   })
 })
+
+describe('안 읽음', () => {
+  it('따라잡기로 온 지난 말은 알린 적이 없으면 센다', () => {
+    const store = new Store(() => {})
+    const hub = new EventHub(new EventEmitter() as unknown as ProcessSupervisor, store,
+      { events: () => {}, delta: () => {}, watching: () => false }, {}, () => Date.parse('2026-12-10T00:00:00Z'))
+    const said = (seq: number, when: string, backfilled?: boolean): EngineEvent =>
+      ({ seq, type: 'proactive.sent', at: when, text: '말', backfilled })
+    ;(hub as unknown as { accept(events: EngineEvent[]): void }).accept([
+      said(1, '2026-12-09T00:00:00Z', true), said(2, '2026-12-11T00:00:00Z', true), said(3, '2026-12-11T00:00:00Z')])
+    expect(store.current.conversation.unread).toBe(1)
+  })
+})

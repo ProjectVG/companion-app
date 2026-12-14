@@ -49,7 +49,7 @@ describe('엔진 관리 실행과 SSE', () => {
     expect(result.ok).toBe(true)
     await vi.waitFor(() => expect(types()).toContain('reply.completed'), wait)
     // 관리 실행은 대화가 없으면 서하의 첫 인사를 먼저 남긴다.
-    expect(types().slice(0, 2)).toEqual(['proactive.sent', 'input.accepted'])
+    expect(types().filter((type) => !type.startsWith('life.')).slice(0, 2)).toEqual(['proactive.sent', 'input.accepted'])
     expect(store.current.conversation.lastSeq).toBe(received.at(-1)!.seq)
     expect(store.current.engine.sessionEpoch).toMatch(/^[0-9a-f]{32}$/)
     const page = await hub.page(10)

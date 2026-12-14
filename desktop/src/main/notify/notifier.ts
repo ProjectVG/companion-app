@@ -18,10 +18,16 @@ export interface NotifierDeps {
   preview(): boolean
   lastNotified(): string
   remember(at: string): void
+  /** 잠깐 뒤에 부른다. 시험에서는 바꿔 끼운다. */
+  later?(run: () => void, ms: number): void
 }
+
+/** 따라잡기로 말이 나뉘어 올 때 한 번에 알리려고 모으는 시간. */
+export const GATHER_MS = 3000
 
 export class Notifier {
   private held: string[] = []
+  private gathering = false
 
   constructor(private readonly deps: NotifierDeps) {}
 
@@ -29,23 +35,30 @@ export class Notifier {
     const last = Date.parse(this.deps.lastNotified()) || 0
     let newest = last
     const texts: string[] = []
+    let backfilled = false
     for (const event of events) {
       if ((event.type !== 'reply.completed' && event.type !== 'proactive.sent') || event.redacted) continue
       const at = Date.parse(event.at)
       if (at <= last) continue
       newest = Math.max(newest, at)
+      backfilled ||= !!event.backfilled
       texts.push(...(event.messages?.map((message) => message.text) ?? [event.text ?? '']))
     }
     if (newest === last) return
     this.deps.remember(new Date(newest).toISOString())
     if (!this.deps.enabled() || this.deps.watching()) return
     this.held.push(...texts)
+    if (backfilled && !this.gathering) {
+      this.gathering = true
+      const later = this.deps.later ?? ((run: () => void, ms: number) => void setTimeout(run, ms))
+      later(() => { this.gathering = false; this.flush() }, GATHER_MS)
+    }
     this.flush()
   }
 
   /** 막는 상태가 풀렸을 때도 부른다. */
   flush(): void {
-    if (!this.held.length || this.deps.blocked()) return
+    if (!this.held.length || this.gathering || this.deps.blocked()) return
     const texts = this.held
     this.held = []
     if (texts.length > 1) this.deps.show('서하', `서하에게서 메시지 ${texts.length}개`)

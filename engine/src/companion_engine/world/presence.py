@@ -1,12 +1,12 @@
 """지금 상태(world-model 6절). 일과와 시각, 감정만으로 계산한 값이며 로그에 넣지 않는다.
 
-날씨와 하루 계획은 R2다. 그때까지 weather는 None이다.
+weather는 그날 하루 계획의 값이다(계획이 없으면 None).
 """
 
 from .routine import BUSY_ASLEEP
 
 
-def presence_at(routine, moment, *, mood=None, in_session=None):
+def presence_at(routine, moment, *, mood=None, weather=None, in_session=None):
     """routine이 없으면 None(세계 기능 꺼짐)."""
     if routine is None:
         return None
@@ -24,6 +24,6 @@ def presence_at(routine, moment, *, mood=None, in_session=None):
         "props": list(info.get("props") or []),
         "pose": info.get("pose"),
         "mood": dict(mood or {}),
-        "weather": None,
+        "weather": weather,
         "in_session": in_session,
     }

@@ -77,11 +77,14 @@ export function MemoryTab({ epoch, focusSeq, onClearFocus, onError }: {
               <>
                 <span className="text">{memory.text}</span>
                 <span className="meta">
-                  {KINDS[memory.kind] ?? memory.kind} · 근거 말 {memory.source_seqs.length}개
+                  {memory.evidence === 'char_self' ? '서하 자신에 대한 기억 · 이건 서하의 하루예요'
+                    : `${KINDS[memory.kind] ?? memory.kind} · 근거 말 ${memory.source_seqs.length}개`}
                   {memory.status === 'archived' && ' · 보관함'}
                 </span>
                 <span className="actions">
-                  <button type="button" className="quiet" onClick={() => setEditing({ id: memory.id, text: memory.text })}>고치기</button>
+                  {memory.evidence !== 'char_self' && (
+                    <button type="button" className="quiet" onClick={() => setEditing({ id: memory.id, text: memory.text })}>고치기</button>
+                  )}
                   <button type="button" className="quiet" onClick={() => void toggle(memory)}>
                     {memory.status === 'archived' ? '되살리기' : '보관하기'}
                   </button>

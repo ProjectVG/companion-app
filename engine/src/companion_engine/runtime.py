@@ -44,6 +44,8 @@ from .response import default_prompt, split_messages
 from .service import EventStream
 from .telemetry import RATING_LABELS
 from .world import Pacer, Routine, is_urgent, presence_at
+from .world.life import DayLife
+from .world.photos import Photos
 from .world.channels import channel_instruction
 
 APP_VERSION = "0.1.0-dev"
@@ -57,6 +59,7 @@ _SETTING_DEFAULTS = {
     "calls": {"enabled": False, "from": "20:00", "to": "23:00", "video": False},
 }
 _AVAILABILITY_FIELDS = ("dnd", "locked", "fullscreen", "voice_ready")
+_OVERDUE = timedelta(minutes=10)    # 답할 시각을 이만큼 넘겼으면 꺼져 있던 것으로 본다.
 RETRY_DELAYS = (60, 300, 900)       # 일시 실패 자동 재예약(초). 그 뒤로는 마지막 값을 되풀이한다.
 MAX_SEARCH_HITS = 100
 _HHMM = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
@@ -114,7 +117,7 @@ class Companion:
                  clock=_local_now, app_version=APP_VERSION, memory_factory=None, usage_meter: UsageMeter | None = None,
                  storage_factory=None, emotion_model=None, relationship_model=None,
                  proactive_policy=None, context_assembler=None, turn_stages=(), reply_stages=(),
-                 first_meeting=False, rng=None):
+                 first_meeting=False, rng=None, planner=None, pack_dir=None):
         """memory_factory(clock) -> MemoryBackend, storage_factory(db_path) -> CompanionStorage.
 
         둘 다 주지 않으면 SQLite 파일 하나에 기본 기억(NativeMemory)을 둔다.
@@ -123,6 +126,8 @@ class Companion:
         -> Reply)는 순서가 있는 사용자 단계다. 모두 기본값이면 지금과 같게 동작한다.
         first_meeting=True면 대화가 없을 때(첫 실행·전체 삭제 직후) 캐릭터가 인사를 남긴다.
         rng는 사람 속도 시간을 뽑는 난수(시험용)다.
+        planner.plan(brief)은 하루 계획을 만드는 모델 호출이고, 없으면 캐릭터의 문장 목록을 쓴다.
+        pack_dir는 캐릭터 팩 폴더다(사진 목록). 없거나 잘못되면 사진 없이 돈다.
         """
         self.usage_meter = usage_meter
         self.memory_factory = memory_factory
@@ -138,6 +143,8 @@ class Companion:
         self.character = character or default_character()
         self.routine = Routine.from_character(self.character)
         self.pacer = Pacer(self.routine, rng=rng)
+        self.photos = Photos.from_pack(pack_dir, self.character["id"])
+        self.day_life = DayLife(self, planner=planner, photos=self.photos)
         self.first_meeting = first_meeting
         self.availability = dict.fromkeys(_AVAILABILITY_FIELDS, False)
         self._presence_key = None
@@ -325,13 +332,14 @@ class Companion:
         channel = turn.get("channel")
         if not channel:
             return
+        today, photos = self.day_life.today(), self._recent_photos()
         with self.gate.lock:
             scheduled = self.engine.scheduled(turn["turn_id"])
             inputs = self.engine.turn_inputs(turn["turn_id"])["reply_to"]
         context["channel"] = channel
         context["channel_instruction"] = channel_instruction(
             channel, self.presence(), woke=bool(scheduled and scheduled.get("woke")),
-            context=inputs[-1].get("context") if inputs else None)
+            context=inputs[-1].get("context") if inputs else None, today=today, photos=photos)
 
     def _reschedule(self, turn, outcome):
         """메신저에서 일시 실패하면 잠시 뒤 스스로 다시 시도한다(읽음·쓰는 중 없이)."""
@@ -348,6 +356,27 @@ class Companion:
             turn["turn_id"], read_at=scheduled["read_at"] if scheduled else due,
             not_before=due, channel="messenger", auto_retry=True, attempt=turn["attempt"] + 1)
 
+    def _recent_photos(self):
+        """최근에 먼저 보낸 사진의 설명(L7). 사용자가 사진을 물으면 모델이 안다."""
+        with self.gate.lock:
+            events = self.engine.events()
+        found = []
+        for event in reversed(events):
+            for item in event.get("attachments") or []:
+                desc = self.photos.desc(item.get("photo_id"))
+                if desc and len(found) < 3:
+                    found.append(desc)
+        return found
+
+    # 서하의 하루(L2)
+
+    def advance_world(self, *, catch_up=True):
+        """하루 계획을 만들고 시각이 된 일을 남긴다. 작업자가 부른다."""
+        try:
+            self.day_life.advance(catch_up=catch_up)
+        except Exception as error:  # noqa: BLE001 - 하루가 실패해도 대화는 계속한다.
+            log.warning("day life failed (%s)", type(error).__name__)
+
     # 지금 상태(L3)
 
     def presence(self):
@@ -363,7 +392,9 @@ class Companion:
                         for name, value in state["character_mood"].items()}
             except (ExtensionError, KeyError, TypeError):
                 mood = {}
-            return presence_at(self.routine, self._now(), mood=mood)
+            today = self.day_life.today()
+            return presence_at(self.routine, self._now(), mood=mood,
+                               weather=today["weather"] if today else None)
 
     def publish_presence(self):
         """일과가 바뀌었으면 구독자에게 presence를 보낸다. 작업자가 주기적으로 부른다."""
@@ -371,7 +402,9 @@ class Companion:
             return
         with self.gate.lock:
             row = self.routine.slot(self._now())
-            key = (row["activity"], row.get("place"), row.get("outfit"))
+            today = self.day_life.today()
+            key = (row["activity"], row.get("place"), row.get("outfit"),
+                   today["weather"]["sky"] if today else None)
             if key == self._presence_key:
                 return
             self._presence_key = key
@@ -498,6 +531,7 @@ class Companion:
                 if gate.epoch == started.epoch:
                     started.revision = gate.revision
         turn, epoch = started.turn, started.epoch
+        overdue = self._overdue(turn)
         postprocess = pipeline.needs_postprocess(self.analyzer, memory)
         details = {}
         context = None
@@ -563,7 +597,7 @@ class Companion:
                     failure=("interrupted", True), usage=outcome.usage,
                     first_delta=outcome.first_delta)
             applied = pipeline.commit_turn(storage, engine, turn, outcome,
-                                           postprocess=postprocess)
+                                           postprocess=postprocess, at=overdue)
             if applied and postprocess and not outcome.failure:
                 self._pp.contexts[(turn["turn_id"], turn["attempt"])] = post_context
             if not applied:
@@ -583,6 +617,17 @@ class Companion:
                     "outcome": metrics["outcome"],
                     "analysis": {"status": metrics["analysis_status"]},
                     "metrics": metrics}
+
+    def _overdue(self, turn):
+        """꺼져 있어 답할 시각을 놓친 메신저 턴이면 그 시각(따라잡기). 아니면 None."""
+        if turn.get("channel") != "messenger" or turn["attempt"] != 1:
+            return None
+        with self.gate.lock:
+            scheduled = self.engine.scheduled(turn["turn_id"])
+        if not scheduled:
+            return None
+        due = datetime.fromisoformat(scheduled["not_before"])
+        return _iso(due) if self._now() - due > _OVERDUE else None
 
     @staticmethod
     def _partial_messages(text):
@@ -696,7 +741,17 @@ class Companion:
 
     def tick(self):
         """정책이 허용하면 먼저 말을 건다. 결과와 이유 코드를 돌려준다."""
+        self.advance_world()
         self.publish_presence()
+        result = self._tick_proactive()
+        if not result["sent"]:
+            # 약속·안부 같은 계기가 없을 때에만 하루 계획의 가벼운 말을 건넨다.
+            sent = self.day_life.send_due()
+            if sent is not None:
+                return {"sent": True, "reason": "daily_life", "event": sent}
+        return result
+
+    def _tick_proactive(self):
         gate = self.gate
         # 기억 후보는 전역 lock 밖에서 읽는다(memory_lock → lock 순서). 잠금이 바쁘면
         # 이번 tick은 기억 후보 없이 진행하고 다음 tick에 다시 본다.
@@ -751,7 +806,9 @@ class Companion:
                 affect_state=affect_state)
         if self.routine is not None:
             context["channel"] = "messenger"
-            context["channel_instruction"] = channel_instruction("messenger", self.presence())
+            context["channel_instruction"] = channel_instruction(
+                "messenger", self.presence(), today=self.day_life.today(),
+                photos=self._recent_photos())
         try:
             reply = self.responder.generate(context)
             text = reply if isinstance(reply, str) else reply.text
@@ -993,7 +1050,7 @@ class Companion:
         except ExtensionError:
             return _rejected("internal_error")
         return _response("state", affect=state, scenes=self.scenes.list(),
-                         schedule=self.schedule.list(),
+                         schedule=self.schedule.list(), world=self.day_life.today(),
                          character={"id": self.character["id"],
                                     "version": self.character["version"]},
                          config_version=self.config_version)
@@ -1028,6 +1085,7 @@ class Companion:
             log.warning("memory backend sync failed before export (%s)", type(error).__name__)
             return _rejected("memory_sync_failed")
         rows = self._storage.export_rows()
+        world = getattr(self._storage, "world", None)
         return _response(
             "data.export",
             exported_at=self._utc(),
@@ -1039,6 +1097,7 @@ class Companion:
             appraisals=self.affect.list(),
             schedule=self.schedule.list(),
             scenes=self.scenes.list(),
+            world_days=world().days() if world else [],
             settings={"proactive": self._settings("proactive"),
                       **{key: self._settings(key) for key in _SETTING_DEFAULTS}},
             model_usage=(self.usage_meter.summary() if self.usage_meter else None),
