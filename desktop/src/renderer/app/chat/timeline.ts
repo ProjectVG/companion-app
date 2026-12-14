@@ -1,0 +1,135 @@
+/**
+ * 엔진 이벤트를 화면의 대화 줄로 바꾼다(screens.md 2절). 순수 함수라 시험에서 그대로 쓴다.
+ * 줄은 대화상 시각(at) 순이다. 따라잡기로 과거 시각에 들어온 말은 그 자리에 끼워진다.
+ */
+import type { EngineEvent } from '../../../shared/engine-types'
+
+export interface ChatMessage {
+  key: string
+  seq: number
+  from: 'you' | 'seoha'
+  at: string
+  text: string
+  /** 서하가 아직 읽지 않은 내 말(amber 1). */
+  unread: boolean
+  redacted: boolean
+}
+
+/** 아직 엔진의 input.accepted를 받지 못했거나 보내지 못한 내 말. */
+export interface OutgoingMessage {
+  id: string
+  text: string
+  at: string
+  failed: boolean
+}
+
+export type Row =
+  | { kind: 'date'; key: string; at: string }
+  | { kind: 'message'; key: string; message: ChatMessage; first: boolean; last: boolean }
+  | { kind: 'outgoing'; key: string; outgoing: OutgoingMessage; first: boolean; last: boolean }
+  | { kind: 'typing'; key: string; first: boolean }
+
+export interface TurnStatus {
+  /** 서하가 답을 만드는 중. */
+  running: boolean
+  /** 가장 최근 턴이 실패로 끝났으면 그 정보. */
+  failed: { turnId: string; attempt: number; retryable: boolean; detail?: string } | null
+}
+
+const MESSAGE_TYPES = new Set(['input.accepted', 'reply.completed', 'proactive.sent'])
+const GROUP_MS = 60_000
+
+export function mergeEvents(previous: EngineEvent[], fresh: EngineEvent[]): EngineEvent[] {
+  const bySeq = new Map(previous.map((event) => [event.seq, event]))
+  for (const event of fresh) bySeq.set(event.seq, event)
+  // 지움·잘림 표식은 이미 받은 원본을 고쳐야 한다(SSE는 원본을 다시 보내지 않는다).
+  for (const event of fresh) {
+    if (event.target_seq === undefined) continue
+    const target = bySeq.get(event.target_seq)
+    if (!target) continue
+    if (event.type === 'history.redacted') {
+      bySeq.set(target.seq, { ...target, text: undefined, messages: undefined, redacted: true })
+    } else if (event.type === 'reply.truncated') {
+      bySeq.set(target.seq, truncate(target, event.message_index ?? 0, event.chars ?? 0))
+    }
+  }
+  return [...bySeq.values()].sort((a, b) => a.seq - b.seq)
+}
+
+function truncate(event: EngineEvent, messageIndex: number, chars: number): EngineEvent {
+  const parts = (event.messages ?? [{ message_id: '', index: 0, text: event.text ?? '' }])
+    .filter((part) => part.index <= messageIndex)
+    .map((part) => (part.index === messageIndex ? { ...part, text: [...part.text].slice(0, chars).join('') } : part))
+    .filter((part) => part.text)
+  return { ...event, text: parts.map((part) => part.text).join('\n'), messages: event.messages ? parts : undefined,
+    truncated: true }
+}
+
+export function toMessages(events: EngineEvent[]): ChatMessage[] {
+  const read = new Set(events.flatMap((event) => (event.type === 'message.read' ? event.message_ids ?? [] : [])))
+  // 읽음이 없는 옛 기록(표시 기능 이전, 직접 채널)은 답이 뒤에 있으면 읽은 것으로 본다.
+  const answered = new Set(events.flatMap((event) =>
+    event.type === 'reply.completed' ? (Array.isArray(event.reply_to) ? event.reply_to : []) : []))
+  const messages: ChatMessage[] = []
+  for (const event of events) {
+    if (!MESSAGE_TYPES.has(event.type)) continue
+    const from = event.type === 'input.accepted' ? 'you' : 'seoha'
+    const base = { seq: event.seq, at: event.at, from, redacted: event.redacted ?? false } as const
+    const id = event.message_id ?? ''
+    const unread = from === 'you' && event.channel === 'messenger' && !read.has(id) && !answered.has(id)
+    const parts = !base.redacted && event.messages ? event.messages.map((part) => part.text) : [event.text ?? '']
+    parts.forEach((text, index) => messages.push({ ...base, key: `${event.seq}:${index}`, text, unread }))
+  }
+  return messages.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.seq - b.seq)
+}
+
+export function turnStatus(events: EngineEvent[]): TurnStatus {
+  let status: TurnStatus = { running: false, failed: null }
+  for (const event of events) {
+    if (event.type === 'turn.started' || event.type === 'turn.retry_accepted') {
+      status = { running: true, failed: null }
+    } else if (event.type === 'reply.completed') {
+      status = { running: false, failed: null }
+    } else if (event.type === 'turn.failed') {
+      status = { running: false, failed: { turnId: event.turn_id!, attempt: event.attempt!,
+        retryable: event.retryable ?? false, detail: event.detail_code ?? event.code } }
+    } else if (event.type === 'input.accepted' || event.type === 'turn.scheduled') {
+      // 새 말이 들어오면 지난 실패 안내는 접는다.
+      status = { ...status, failed: null }
+    }
+  }
+  return status
+}
+
+export function buildRows(messages: ChatMessage[], outgoing: OutgoingMessage[], typing: boolean): Row[] {
+  type Item = { at: string; from: 'you' | 'seoha' } & ({ message: ChatMessage } | { outgoing: OutgoingMessage })
+  const items: Item[] = [
+    ...messages.map((message) => ({ at: message.at, from: message.from, message })),
+    ...outgoing.map((entry) => ({ at: entry.at, from: 'you' as const, outgoing: entry })),
+  ]
+  const joined = (a: Item | undefined, b: Item | undefined) => !!a && !!b && a.from === b.from
+    && Math.abs(Date.parse(b.at) - Date.parse(a.at)) < GROUP_MS && day(a.at) === day(b.at)
+  const rows: Row[] = []
+  items.forEach((item, index) => {
+    const before = items[index - 1]
+    if (!before || day(before.at) !== day(item.at)) rows.push({ kind: 'date', key: `date:${day(item.at)}`, at: item.at })
+    const first = !joined(before, item)
+    const last = !joined(item, items[index + 1])
+    rows.push('message' in item
+      ? { kind: 'message', key: item.message.key, message: item.message, first, last }
+      : { kind: 'outgoing', key: item.outgoing.id, outgoing: item.outgoing, first, last })
+  })
+  if (typing) rows.push({ kind: 'typing', key: 'typing', first: items.at(-1)?.from !== 'seoha' })
+  return rows
+}
+
+/** 쓰는 중을 보이는 시간: 글자 수 × 120ms, 0.8~4초. */
+export function typingDelay(text: string): number {
+  return Math.min(4000, Math.max(800, [...text].length * 120))
+}
+
+/** 사용자 PC의 날짜. */
+export function day(at: string): string {
+  const date = new Date(at)
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}

@@ -3,7 +3,7 @@
  * - 처음과 reset 뒤에는 ?tail=300, 끊겼다 다시 붙을 때는 Last-Event-ID.
  * - 붙은 직후 health.session_epoch가 달라졌으면 reset으로 처리한다(끊긴 동안의 wipe).
  */
-import type { EngineDelta, EngineEvent, EventsPage } from '../../shared/engine-types'
+import type { EngineDelta, EngineEvent, EventsPage, Presence } from '../../shared/engine-types'
 import type { EngineClient } from './engine'
 
 export interface SseFrame {
@@ -47,6 +47,7 @@ export class SseParser {
 export interface SseHandlers {
   onEvents(events: EngineEvent[]): void
   onDelta(delta: EngineDelta): void
+  onPresence?(presence: Presence): void
   onReset(): void
   onConnection(connected: boolean, epoch: string | null): void
 }
@@ -151,6 +152,8 @@ export class EventConnection {
       if (fresh.length) this.handlers.onEvents(fresh)
     } else if (frame.event === 'delta') {
       this.handlers.onDelta(JSON.parse(frame.data) as EngineDelta)
+    } else if (frame.event === 'presence') {
+      this.handlers.onPresence?.(JSON.parse(frame.data) as Presence)
     }
   }
 

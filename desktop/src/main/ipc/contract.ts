@@ -6,9 +6,23 @@ export const requests = {
   [CHANNEL.stateSnapshot]: { windows: ['app', 'overlay', 'call', 'ringing'], args: z.undefined() },
   [CHANNEL.convSend]: {
     windows: ['app', 'overlay', 'call'],
-    args: z.strictObject({ text: z.string().max(4000).refine((text) => text.trim().length > 0) }),
+    args: z.strictObject({
+      text: z.string().max(4000).refine((text) => text.trim().length > 0),
+      messageId: z.uuid(),
+    }),
   },
-  [CHANNEL.convPage]: { windows: ['app'], args: z.strictObject({ limit: z.int().min(1).max(200) }) },
+  [CHANNEL.convPage]: {
+    windows: ['app'],
+    args: z.strictObject({ limit: z.int().min(1).max(200), beforeAt: z.string().max(40).optional() }),
+  },
+  [CHANNEL.convRetry]: {
+    windows: ['app'],
+    args: z.strictObject({ turnId: z.string().min(1).max(100), attempt: z.int().min(1) }),
+  },
+  [CHANNEL.convSearch]: { windows: ['app'], args: z.strictObject({ query: z.string().min(1).max(200) }) },
+  [CHANNEL.convDelete]: { windows: ['app'], args: z.strictObject({ seq: z.int().min(1) }) },
+  [CHANNEL.convDraft]: { windows: ['app'], args: z.strictObject({ text: z.string().max(4000).optional() }) },
+  [CHANNEL.convSeen]: { windows: ['app'], args: z.undefined() },
   [CHANNEL.modelsPrepare]: { windows: ['app'], args: z.undefined() },
   [CHANNEL.modelsCancel]: { windows: ['app'], args: z.undefined() },
   [CHANNEL.overlayConfig]: { windows: ['overlay'], args: z.undefined() },

@@ -1,0 +1,54 @@
+/** 앱 뼈대(screens.md 1절): 왼쪽 레일, 머리글(서하가 지금 하는 일), 선택한 화면. */
+import { useEffect, useState } from 'react'
+import { useMainState } from '../shared/useCompanion'
+import { ChatScreen } from './chat/ChatScreen'
+import { ModelsPanel } from './ModelsPanel'
+
+type Screen = 'chat' | 'study'
+
+const SCREENS: { id: Screen; label: string; key: string }[] = [
+  { id: 'chat', label: '메시지', key: '1' },
+  { id: 'study', label: '서재', key: '5' },
+]
+
+export function App() {
+  const state = useMainState()
+  const [screen, setScreen] = useState<Screen>('chat')
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const found = event.ctrlKey && SCREENS.find((entry) => entry.key === event.key)
+      if (!found) return
+      event.preventDefault()
+      setScreen(found.id)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  if (!state) return <main className="loading">불러오는 중…</main>
+  const unread = state.conversation.unread
+  return (
+    <div className="app" data-connected={state.conversation.connected}>
+      <nav className="rail" aria-label="화면">
+        <div className="profile" aria-hidden="true">서</div>
+        {SCREENS.map((entry) => (
+          <button key={entry.id} type="button" className="quiet" aria-current={screen === entry.id ? 'page' : undefined}
+            title={`${entry.label} (Ctrl+${entry.key})`} onClick={() => setScreen(entry.id)}>
+            {entry.label}
+            {entry.id === 'chat' && unread > 0 && <span className="badge" aria-label={`안 읽은 말 ${unread}개`}>{unread}</span>}
+          </button>
+        ))}
+      </nav>
+      <main>
+        <header>
+          <h1>{screen === 'chat' ? '서하' : '서재'}</h1>
+          {screen === 'chat' && <p className="presence" data-testid="presence">{state.presence.current?.label ?? ''}</p>}
+        </header>
+        {/* 화면을 바꿔도 대화는 그대로 둔다. */}
+        <div className="screen" hidden={screen !== 'chat'}><ChatScreen state={state} /></div>
+        {screen === 'study' && <div className="screen study"><ModelsPanel models={state.models} /></div>}
+      </main>
+    </div>
+  )
+}

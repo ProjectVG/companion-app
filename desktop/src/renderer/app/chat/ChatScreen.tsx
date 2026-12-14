@@ -1,0 +1,254 @@
+/** 메시지 화면(screens.md 2절): 지난 말, 읽음, 쓰는 중, 보내기 실패, 답 실패 안내, 찾기와 날짜 이동. */
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import type { EngineEvent, SearchHit } from '../../../shared/engine-types'
+import type { MainState } from '../../../shared/ipc'
+import { Composer } from './Composer'
+import { MessageList } from './MessageList'
+import { buildRows, day, mergeEvents, toMessages, turnStatus, type ChatMessage, type OutgoingMessage } from './timeline'
+import { useReveal } from './useReveal'
+
+const PAGE = 100
+
+const FAILURES: Record<string, string> = {
+  auth_failed: 'API 키를 확인해 주세요. 서하의 답을 만들 수 없어요.',
+  missing_api_key: 'API 키가 없어요. 설정에서 넣어 주세요.',
+  quota_exceeded: 'API 사용 한도를 다 썼어요.',
+  daily_call_limit_reached: '오늘 쓸 수 있는 호출 수를 다 썼어요. 내일 이어 갈 수 있어요.',
+  rate_limited: '요청이 몰렸어요. 잠시 뒤에 다시 만들게요.',
+  network: '인터넷에 연결할 수 없어요. 연결되면 다시 만들게요.',
+  storage_full: '저장 공간이 부족해요.',
+  model_unavailable: '답을 만드는 모델이 연결되지 않았어요.',
+}
+
+export function ChatScreen({ state }: { state: MainState }) {
+  const conv = window.companion.conv!
+  const epoch = state.engine.sessionEpoch
+  const [events, setEvents] = useState<EngineEvent[]>([])
+  const [hasMore, setHasMore] = useState(false)
+  const [liveAfter, setLiveAfter] = useState<number | null>(null)
+  const [outgoing, setOutgoing] = useState<OutgoingMessage[]>([])
+  const [draft, setDraft] = useState('')
+  const [notice, setNotice] = useState('')
+  const [highlight, setHighlight] = useState<number | null>(null)
+  const [searching, setSearching] = useState(false)
+  const [menu, setMenu] = useState<{ message: ChatMessage; x: number; y: number } | null>(null)
+  const [removing, setRemoving] = useState<ChatMessage | null>(null)
+  const loadingOlder = useRef(false)
+  const eventsNow = useRef(events)
+  eventsNow.current = events
+
+  useEffect(() => conv.onEvents((fresh) => setEvents((previous) => mergeEvents(previous, fresh))), [conv])
+
+  // 연결될 때와 엔진 세션이 바뀔 때(재시작, 전체 삭제) 처음부터 다시 읽는다.
+  useEffect(() => {
+    if (!epoch) return
+    setEvents([])
+    setLiveAfter(null)
+    void conv.page(PAGE).then((result) => {
+      if (!result.ok) return setNotice(result.error.userMessage)
+      setEvents((previous) => mergeEvents(previous, result.data.events))
+      setHasMore(result.data.has_more)
+      setLiveAfter(result.data.events.reduce((max, event) => Math.max(max, event.seq), 0))
+    })
+  }, [conv, epoch])
+
+  useEffect(() => {
+    void conv.draft().then((result) => result.ok && setDraft(result.data))
+    const seen = () => void conv.seen()
+    seen()
+    window.addEventListener('focus', seen)
+    return () => window.removeEventListener('focus', seen)
+  }, [conv])
+
+  const changeDraft = useCallback((value: string) => {
+    setDraft(value)
+    void conv.draft(value)
+  }, [conv])
+
+  const messages = useMemo(() => toMessages(events), [events])
+  const status = useMemo(() => turnStatus(events), [events])
+  const { visible, revealing } = useReveal(messages, liveAfter !== null, liveAfter ?? 0)
+  const accepted = useMemo(() => new Set(events.map((event) => event.message_id)), [events])
+  const pending = outgoing.filter((entry) => !accepted.has(entry.id))
+  const rows = useMemo(() => buildRows(visible, pending, status.running || revealing),
+    [visible, pending.length, pending.map((entry) => entry.failed).join(), status.running, revealing]) // eslint-disable-line react-hooks/exhaustive-deps
+  const lastSeoha = [...visible].reverse().find((message) => message.from === 'seoha')
+
+  async function deliver(entry: OutgoingMessage) {
+    setOutgoing((list) => [...list.filter((other) => other.id !== entry.id), { ...entry, failed: false }])
+    const result = await conv.send(entry.text, entry.id)
+    if (!result.ok) {
+      setOutgoing((list) => list.map((other) => (other.id === entry.id ? { ...other, failed: true } : other)))
+    }
+  }
+
+  const send = (text: string) => {
+    setHighlight(null)
+    void deliver({ id: crypto.randomUUID(), text, at: new Date().toISOString(), failed: false })
+  }
+
+  /** 가장 오래된 말보다 앞의 한 쪽을 붙인다. 더 없으면 false. */
+  const older = useCallback(async (): Promise<boolean> => {
+    const oldest = toMessages(eventsNow.current)[0]
+    if (!oldest || loadingOlder.current) return false
+    loadingOlder.current = true
+    try {
+      const result = await conv.page(PAGE, oldest.at)
+      if (!result.ok) return false
+      const merged = mergeEvents(eventsNow.current, result.data.events)
+      eventsNow.current = merged
+      setEvents(merged)
+      setHasMore(result.data.has_more)
+      return result.data.has_more
+    } finally {
+      loadingOlder.current = false
+    }
+  }, [conv])
+
+  /** at의 말이 화면에 올 때까지 옛 쪽을 불러온다. */
+  const loadUntil = useCallback(async (reached: (oldest: ChatMessage) => boolean) => {
+    for (;;) {
+      const oldest = toMessages(eventsNow.current)[0]
+      if (!oldest || reached(oldest)) return
+      if (!(await older())) return
+    }
+  }, [older])
+
+  async function jumpTo(hit: SearchHit) {
+    await loadUntil((oldest) => Date.parse(oldest.at) <= Date.parse(hit.at))
+    setHighlight(null)
+    requestAnimationFrame(() => setHighlight(hit.seq))
+  }
+
+  async function jumpToDate(date: string) {
+    await loadUntil((oldest) => day(oldest.at) < date)
+    const first = toMessages(eventsNow.current).find((message) => day(message.at) >= date)
+    if (first) setHighlight(first.seq)
+  }
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        setSearching(true)
+      } else if (event.key === 'Escape') {
+        setSearching(false)
+        setHighlight(null)
+        setMenu(null)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  function openMenu(message: ChatMessage, event: MouseEvent) {
+    event.preventDefault()
+    if (!message.redacted) setMenu({ message, x: event.clientX, y: event.clientY })
+  }
+
+  async function remove(message: ChatMessage) {
+    const result = await conv.remove(message.seq)
+    if (!result.ok) setNotice(result.error.userMessage)
+    setRemoving(null)
+  }
+
+  const failed = status.failed
+  return (
+    <section className="chat" aria-label="메시지">
+      {state.engine.phase === 'failed' && (
+        <div className="banner error" role="alert">서하를 부르지 못했어요. 앱을 다시 켜 주세요.</div>
+      )}
+      {failed && (
+        <div className="banner warn" role="alert" data-testid="reply-failed">
+          <span>{FAILURES[failed.detail ?? ''] ?? '서하의 답을 만들지 못했어요.'}</span>
+          {failed.retryable && (
+            <button type="button" onClick={() => void conv.retry(failed.turnId, failed.attempt)}>다시 시도</button>
+          )}
+        </div>
+      )}
+      {notice && (
+        <div className="banner" role="status">
+          <span>{notice}</span>
+          <button type="button" className="quiet" onClick={() => setNotice('')}>닫기</button>
+        </div>
+      )}
+      {searching && (
+        <SearchBar onJump={jumpTo} onDate={jumpToDate} onClose={() => { setSearching(false); setHighlight(null) }} />
+      )}
+      <MessageList rows={rows} hasMore={hasMore} onOlder={() => void older()} onRetry={(entry) => void deliver(entry)}
+        onMenu={openMenu} highlight={highlight} />
+      <div className="visually-hidden" aria-live="polite">{lastSeoha && liveAfter !== null && lastSeoha.seq > liveAfter ? lastSeoha.text : ''}</div>
+      <Composer draft={draft} onDraft={changeDraft} onSend={send} />
+      {menu && (
+        <>
+          <div className="menu-backdrop" onClick={() => setMenu(null)} />
+          <div className="menu" role="menu" style={{ left: menu.x, top: menu.y }}>
+            <button type="button" role="menuitem" className="quiet" autoFocus onClick={() => {
+              void navigator.clipboard.writeText(menu.message.text)
+              setMenu(null)
+            }}>복사</button>
+            <button type="button" role="menuitem" className="quiet" onClick={() => {
+              setRemoving(menu.message)
+              setMenu(null)
+            }}>지우기</button>
+          </div>
+        </>
+      )}
+      {removing && <ConfirmRemove message={removing} onCancel={() => setRemoving(null)} onConfirm={() => void remove(removing)} />}
+    </section>
+  )
+}
+
+function SearchBar({ onJump, onDate, onClose }: {
+  onJump: (hit: SearchHit) => void
+  onDate: (date: string) => void
+  onClose: () => void
+}) {
+  const [query, setQuery] = useState('')
+  const [hits, setHits] = useState<SearchHit[] | null>(null)
+  return (
+    <div className="search" role="search">
+      <form onSubmit={(event) => {
+        event.preventDefault()
+        if (!query.trim()) return
+        void window.companion.conv!.search(query).then((result) => setHits(result.ok ? result.data : []))
+      }}>
+        <input value={query} autoFocus aria-label="찾을 말" placeholder="지난 말 찾기"
+          onChange={(event) => setQuery(event.target.value)} />
+        <button type="submit">찾기</button>
+        <input type="date" aria-label="날짜로 이동" onChange={(event) => event.target.value && onDate(event.target.value)} />
+        <button type="button" className="quiet" onClick={onClose}>닫기</button>
+      </form>
+      {hits && (
+        <ul data-testid="search-hits">
+          {hits.length === 0 && <li className="empty">찾는 말이 없어요.</li>}
+          {hits.map((hit) => (
+            <li key={hit.seq}>
+              <button type="button" className="quiet" onClick={() => onJump(hit)}>
+                <time dateTime={hit.at}>{day(hit.at)}</time> {hit.snippet}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function ConfirmRemove({ message, onCancel, onConfirm }: {
+  message: ChatMessage; onCancel: () => void; onConfirm: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => dialog.current?.showModal(), [])
+  return (
+    <dialog ref={dialog} onCancel={onCancel} aria-labelledby="remove-title">
+      <h2 id="remove-title">이 말을 지울까요?</h2>
+      <p>{message.from === 'seoha' ? '서하가 이 답에서 보낸 말이 모두 지워져요.' : '보낸 말의 내용이 지워져요.'} 되돌릴 수 없어요.
+        이 말에서 생긴 기억은 서재의 기억에서 따로 지워요.</p>
+      <div className="actions">
+        <button type="button" autoFocus onClick={onCancel}>그만두기</button>
+        <button type="button" className="danger" onClick={onConfirm}>지우기</button>
+      </div>
+    </dialog>
+  )
+}

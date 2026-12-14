@@ -46,10 +46,11 @@ try {
     page.on('pageerror', (error) => result.console.push(`${name} pageerror ${error.message}`))
   }
 
-  await main.getByTestId('connected').getByText('연결됨').waitFor({ timeout: 30_000 })
-  await main.getByLabel('메시지').fill('실측 시험')
+  await main.locator('.app[data-connected="true"]').waitFor({ timeout: 30_000 })
+  // "급해"는 사람 속도 대기를 줄인다. 첫 인사 다음의 답까지 기다린다.
+  await main.getByLabel('메시지 입력').fill('급해 실측 시험')
   await main.getByRole('button', { name: '보내기' }).click()
-  await main.getByTestId('events').getByText('reply.completed').first().waitFor({ timeout: 30_000 })
+  await main.locator('.line.seoha .bubble:not(.typing)').nth(1).waitFor({ timeout: 60_000 })
   result.roundTrip = 'ok'
   result.bridge = {
     app: await main.evaluate(() => Object.keys(window.companion).sort().join(',')),

@@ -51,8 +51,9 @@ describe('IPC 계약', () => {
 
   it('빈 글과 모르는 필드는 거부한다', () => {
     const { args } = requests[CHANNEL.convSend]
-    expect(args.safeParse({ text: '안녕' }).success).toBe(true)
-    for (const bad of [{ text: '  ' }, { text: 'a', extra: 1 }, {}, undefined]) {
+    const messageId = '00000000-0000-4000-8000-000000000000'
+    expect(args.safeParse({ text: '안녕', messageId }).success).toBe(true)
+    for (const bad of [{ text: '  ', messageId }, { text: 'a', messageId, extra: 1 }, { text: 'a' }, {}, undefined]) {
       expect(args.safeParse(bad).success).toBe(false)
     }
   })
@@ -65,7 +66,7 @@ describe('Store', () => {
     store.update('conversation', { lastSeq: 0 })
     store.update('conversation', { lastSeq: 2 })
     expect(patches).toEqual([{ rev: 1, ops: [{ op: 'replace', path: '/conversation',
-      value: { lastSeq: 2, connected: false, typing: false } }] }])
+      value: { lastSeq: 2, connected: false, typing: false, unread: 0 } }] }])
     expect(store.snapshot().rev).toBe(1)
   })
 })
