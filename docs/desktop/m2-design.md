@@ -1,6 +1,6 @@
 # M2 데스크톱 앱 설계
 
-2026-12-14 · Claude Sonnet 5.5 작성, 같은 날 Claude Opus 5.5가 오버레이·캐릭터·음성을 더해 고침. 이 문서의 2~6절(엔진·패키징·화면 골격)은 아직 Opus 검토 전이다. 구현·검증은 Claude Sonnet이 맡는다. 기준 요구사항은 [데스크톱 수용 기준](acceptance.md)과 [마일스톤](../product/companion-ai-milestones.md)이다.
+2026-12-14 · Claude Sonnet 5.5 작성, 같은 날 Claude Opus 5.5가 오버레이·캐릭터·음성을 더하고 설계 검토를 마쳤다(10절). 구현·검증은 Claude Sonnet이 맡는다. 기준 요구사항은 [데스크톱 수용 기준](acceptance.md)과 [마일스톤](../product/companion-ai-milestones.md)이다.
 
 **엔진 기준은 M1 마무리가 병합된 `origin/main`(`e45e667`, [PR 2](https://github.com/ProjectVG/companion-app/pull/2))이다.** 아래 `engine/...` 설명은 병합 전 브랜치 끝(`10859e7`)을 읽은 결과다.
 
@@ -86,8 +86,10 @@
    `python.exe -I -X utf8 -B -u -m companion_engine serve --managed --responder openai --openai-model <ID> --port 0 --data-dir <...> --app-version <V> --daily-call-limit <N> [--openai-price-file <...>]`
    환경변수: `OPENAI_API_KEY`, `COMPANION_TOKEN`, `HF_HOME`, `HF_HUB_OFFLINE=1`, `TIKTOKEN_CACHE_DIR`. `-I`는 사용자의 `PYTHON*` 환경을 무시한다. 엔진 경로는 동봉 Python의 `site-packages`에 `.pth`로 등록한다.
 4. 엔진이 stdout에 한 줄 `{"type":"ready","port":N,"api_version":1}`를 낸다. 60초 안에 없으면 시작 실패다.
-5. `/v1/health`의 예열 상태를 보며 "기억 준비 중"을 표시한다(M1 실측 약 11~39초). 입력은 받는다. 예열이 실패하면 "기억 검색이 제한됨"을 띄운다.
-6. `/v1/events?after_seq=0`으로 이력을 받는다.
+5. 목소리가 켜져 있고 음성 서버 경로가 있으면 음성 서버를 같은 방식(토큰, `--port 0`, ready 한 줄, stdin 종료)으로 켠다. 실패해도 엔진과 대화는 계속되고, 재시작 제한은 엔진과 따로 센다.
+6. `/v1/health`의 예열 상태를 보며 "기억 준비 중"을 표시한다(M1 실측 약 11~39초). 입력은 받는다. 예열이 실패하면 "기억 검색이 제한됨"을 띄운다.
+7. 최근 이력 200개를 `history.page`(E15)로 그리고, `/v1/events?after_seq=<마지막 seq>`로 이어지는 이벤트를 받는다. 위로 올리면 그 앞을 더 불러온다.
+8. 로그인 자동 실행은 `app.setLoginItemSettings`에 `--hidden`을 넘겨 창 없이 시작한다.
 
 ### 종료
 
@@ -96,7 +98,7 @@
 | 창 닫기 | 트레이로 숨김. 처음 한 번만 "계속 실행 중" 안내 |
 | 트레이 "종료" | 답하는 중이면 확인. 이후 Windows 종료와 같다 |
 | Windows 종료 | 묻지 않고 엔진 stdin을 닫음 → 엔진이 `server.stop()`·`companion.close()` → 10초 안에 안 끝나면 강제 종료 |
-| 앱이 죽음 | stdin이 끊겨 엔진도 끝난다(남는 프로세스 없음) |
+| 앱이 죽음 | stdin이 끊겨 엔진과 음성 서버도 끝난다(남는 프로세스 없음). P0에서 강제 종료로 확인한다 |
 | 엔진이 죽음 | 배너 표시, 자동 재시작. 10분 안에 2번 죽으면 멈추고 진단 화면(원인, "다시 시작", "로그 폴더 열기"). 자동 실행 중이면 PC 알림 1건 |
 | 새 버전 설치 | 설치 프로그램이 앱에 종료를 요청하고 기다린다 |
 
@@ -137,6 +139,8 @@
 - 사용 기록: 수집 항목 목록, 켬/끔(기본 끔), 삭제, 날짜·버전별 요약.
 - 정보: 앱·설정 버전, 오픈소스 라이선스.
 
+**보안 경계(창 공통)**: 기본 앱과 오버레이 두 창 모두 `contextIsolation`·`sandbox` 켬, `nodeIntegration` 끔, 엄격한 CSP. 캐릭터 팩 파일은 `file://`을 열지 않고 전용 프로토콜(예: `pack://`)로만 읽으며, main이 요청 경로가 사용자가 고른 팩 폴더 안인지 확인한다(`..`·링크로 밖을 읽지 못하게). 팩의 JSON은 값만 읽고 실행하지 않는다.
+
 **전체 삭제**는 문구를 직접 입력해 확인한다. 엔진 `data.wipe` 뒤 앱 쪽 파일(보내기 대기, 알림 커서, 로그, 선택 시 키)을 지운다.
 
 ### PC 알림
@@ -154,6 +158,7 @@
 - Python은 [python-build-standalone](https://docs.astral.sh/python-build-standalone/running/)의 Windows shared 빌드에 빌드 시점에 패키지를 설치해 통째로 넣는다. 대상 PC에는 아무것도 설치하지 않는다. VC++ 재배포 패키지가 필요할 수 있어 깨끗한 환경에서 확인한다.
 - **torch는 CPU판을 고정한다.** 현재 `.venv`의 CUDA판(`2.14.1+cu130`)은 torch만 약 3GB라 NSIS의 2GB 한계([NSIS 위키](https://nsis.sourceforge.io/Failure_when_compiling_a_big_installer))를 넘긴다. M1 현황 문서는 "CPU 빌드"라고 적었으므로 측정 때의 환경과 지금 `.venv`가 다른지 P0에서 확인한다.
 - 검색 모델 `BAAI/bge-m3`와 `BAAI/bge-reranker-v2-m3`는 가중치만 각 2.27GB다. 첫 실행 때 고정 revision으로 받는다(`companion_engine fetch-models`, 진행률·이어받기·해시 확인·디스크 여유 확인). 이미 받은 폴더를 가져오는 선택지도 둔다.
+- **Live2D Cubism Core**(`live2dcubismcore.min.js`)는 독점 라이선스라 저장소에 넣지 않는다. 빌드 때 공식 SDK에서 받아 넣고, 개인 사용(D1)에서는 출판 라이선스가 면제된다. 남에게 배포하기 전에 다시 확인한다([SDK 출판 라이선스](https://www.live2d.com/en/sdk/license/)).
 - tiktoken 인코딩 파일은 빌드 때 넣는다(memlab이 첫 사용 때 내려받으려 한다).
 - 서명하지 않은 설치 파일은 SmartScreen 경고가 뜬다. 개인 사용이므로 M2에서는 안내만 한다.
 - 라이선스: bge-m3 MIT([FlagEmbedding](https://github.com/FlagOpen/FlagEmbedding)), reranker Apache-2.0([모델 카드](https://huggingface.co/BAAI/bge-reranker-v2-m3)), kiwipiepy LGPL-3.0([Snyk 요약](https://snyk.io/advisor/python/kiwipiepy), 원문 확인 필요). 구현 때 동봉 패키지 전체를 목록으로 만든다(C-01). 앱을 남에게 배포하면 다시 검토한다.
@@ -178,6 +183,7 @@
 | E12 이력 찾기 | 화면에는 이력 일부만 있어 전체를 찾을 수 없다 | `history.search {q, limit}` → 맞는 `seq`와 앞뒤 일부. 날짜 목록 `history.days` |
 | E13 DB 형식 이전 | 새 버전에서 형식이 바뀌면 처리할 길이 없다 | 시작 때 형식 버전 확인, 옮기기 전 백업, 더 새 버전 DB는 열지 않음 |
 | E14 저장 실패 | 디스크가 가득 차면 예외가 `internal_error`로 묻힌다 | `detail_code: storage_full`, `quota_exceeded`(크레딧 소진, `rate_limited`와 구분) |
+| E15 이력 나눠 읽기 | 이벤트는 `after_seq`로 앞에서부터만 읽을 수 있어, 이력이 길어지면 시작이 느려진다(2026-12-14 `server.py` 확인) | `history.page {before_seq, limit}` → 그 앞의 확정 메시지 묶음 |
 | E2 보강 | 상한이 턴 도중에 걸리면 기억 추출만 빠질 수 있다. 상한·단가는 명령행 인자뿐 | 턴 시작 때 그 턴의 호출을 함께 예약. 상한·단가를 `settings.update`로 즉시 변경 |
 | E11 가짜 공급자 | 설치 앱에서 장애를 비용 없이 재현할 수 없다(URL 상수) | `COMPANION_OPENAI_URL`은 `http://127.0.0.1:*`만 허용. 이때 실제 키 대신 시험 키만 보낸다(앱 시험 모드) |
 
@@ -205,7 +211,7 @@
 | 지금 코드 | 무수정 | `._pth` 때문에 [`PYTHONPATH` 무시](https://mail.python.org/pipermail/python-bugs-list/2020-November/459377.html) | 상대 경로 수정 가능성 | 무수정 |
 | 대상 PC | 설치만 | 설치만 | 설치만 | 네트워크·시간·실패 지점 추가([ComfyUI Desktop](https://github.com/Comfy-Org/desktop)의 초기 방식) |
 
-**그 밖**: 저장소는 같은 저장소 `desktop/`(계약과 검증을 함께 바꾼다). 언어는 TypeScript, 빌드는 electron-vite + React(화면 셋과 스트리밍 상태 관리). `contextIsolation`·`sandbox` 켬, `nodeIntegration` 끔, 외부 주소 이동 차단.
+**그 밖**: 저장소는 같은 저장소 `desktop/`(계약과 검증을 함께 바꾼다). 언어는 TypeScript, 빌드는 electron-vite + React. renderer 진입점은 둘(기본 앱, 오버레이)이고, 이벤트 스트림은 main 하나가 받아 두 창에 나눠 준다. Live2D는 PixiJS + Cubism 5를 지원하는 pixi-live2d-display 계열 또는 Cubism Web SDK 중 P0에서 치쿠와 모델이 뜨는 쪽. `contextIsolation`·`sandbox` 켬, `nodeIntegration` 끔, 외부 주소 이동 차단.
 
 ## 5. 검증
 
@@ -213,7 +219,7 @@
 
 | 층 | 방법 |
 |---|---|
-| 엔진 E1~E14 | `unittest` 추가, 기존 회귀 268개 통과 유지 |
+| 엔진 E1~E15 | `unittest` 추가, 기존 회귀 268개 통과 유지 |
 | main 프로세스 | 가짜 엔진 프로세스로 ready·종료·강제 종료·재시작, 알림 dedupe, 보내기 재전송 단위 검사 |
 | 앱 전체 | Playwright의 Electron 구동 + 실제 엔진(`echo`) + 가짜 OpenAI 서버(정상 SSE, 401, 429, 500, 끊김) |
 | 설치본 | 새 Windows 사용자 계정에서 설치 파일로 확인(Windows 11 Home에는 Sandbox가 없다). `PATH`를 비우고 프로세스가 설치 폴더의 Python만 쓰는지 본다 |
@@ -226,6 +232,10 @@
 | DESK-04 | 정정·삭제(미리보기와 실제 결과 일치)·내보내기·전체 삭제 뒤 파일 잔존 검사 |
 | DESK-05 | 엔진 파일 훼손·데이터 폴더 잠김으로 시작 실패, 401→키 수정→재시도, 오프라인→복구→재시도 |
 | DESK-06 | 창 닫고 시험 일정으로 알림 1건, 클릭 이동, OS 알림 끔 0건, 기능 끔 생성 0건, 재시작 뒤 중복 0건 |
+| DESK-07 | 투명한 곳 클릭이 뒤 창으로, 캐릭터·말풍선 위 클릭은 오버레이로, 두 번 누르기·단축키로 입력, 말풍선 ×·고정, 표정 변화, 팩 없음·깨짐에도 시작 |
+| DESK-08 | 누르고 말하기 → 글자 → 전송, 목소리 재생과 입 움직임, 음성 서버를 죽였을 때 글자로 계속, Esc로 소리만 멈춤 |
+| DESK-09 | 메모장에 타자 중 답·먼저 온 말 도착 → 글자가 메모장에 계속, 잠금·전체 화면·방해 금지 중 온 말이 뒤에 1번 |
+| DESK-10 | 1만 메시지 합성 데이터에서 시작 2초 이내, 찾기 결과 이동, 날짜 이동, 초안 보관, 정정 되돌리기 |
 | 사용 흐름 | [사용자 흐름 점검](m2-user-flows.md)과 오버레이 "숨은 사항 점검"의 각 줄을 설치본에서 1회. 특히 크레딧 소진(가짜 서버 429 `insufficient_quota`), 디스크 가득 참(작은 가상 디스크), 엔진 반복 사망, 업데이트 설치, 제거 뒤 잔존 |
 | DESK-03 보강 | 재시작 전후 `state.get` 감정·관계 값 비교 |
 | NFR-05·16, CTRL-07 | 사용량 합계가 호출 기록과 일치, 기록 끔 뒤 신규 0건·삭제 뒤 잔존 0건, 내보내기에 담아야 할 항목이 다 있음 |
@@ -239,8 +249,8 @@
 
 | 단계 | 내용 | 끝났다고 보는 것 |
 |---|---|---|
-| P0 시험 | 동봉 Python+CPU torch+엔진을 새 계정에서 실행, 설치본에서 알림 1건과 클릭. 투명 오버레이에 치쿠와 모델을 띄워 클릭 통과·입 움직임, Warfarin TTS 첫 소리 시간과 GPU 메모리 | 크기·메모리·시작 시간 실측, 막히는 것 없음. **막히면 설계로 돌아온다** |
-| P1 | 엔진 E1~E14 | 엔진 검사 통과 |
+| P0 시험 | 동봉 Python+CPU torch+엔진을 새 계정에서 실행, 엔진+음성 서버를 함께 띄운 상주 메모리, 설치본에서 알림 1건과 클릭. 투명 오버레이에 치쿠와 모델을 띄워 클릭 통과·입 움직임, Warfarin TTS 첫 소리 시간과 GPU 메모리 | 크기·메모리·시작 시간 실측, 막히는 것 없음. **막히면 설계로 돌아온다** |
+| P1 | 엔진 E1~E15 | 엔진 검사 통과 |
 | P2 | `desktop/` 뼈대, 실행·종료·트레이·키 | DESK-03·05의 자동 검사 |
 | P3 | 대화 화면 | DESK-02 |
 | P4 | 기억·설정·데이터·사용 기록 | DESK-04, NFR-16 |
@@ -257,9 +267,9 @@ P1의 E1·E2는 앱과 무관하게 지금 엔진에도 필요한 수정이다.
 ```text
 제품·단계: M2 데스크톱(화면 m2-ui-design.md, 오버레이·캐릭터·음성 m2-overlay-design.md). 개발 명령 없이 아이콘으로 실행해 대화·기억·설정을 관리하고 알림을 받는다.
 목표·완료 기준: docs/desktop/m2-design.md 1절의 표와 5절의 검증. 실제 API 호출 금지(소유자 요청 시만).
-범위·제약: 캐릭터 팩(모델·목소리)은 개인 사용 범위라 저장소·설치 파일·픽스처에 넣지 않는다. 새 desktop/, engine의 3절 E1~E14, 관련 문서. vendor/memlab 원본, v1 기존 필드, DB의 기존 데이터는 바꾸지 않는다
+범위·제약: 캐릭터 팩(모델·목소리)은 개인 사용 범위라 저장소·설치 파일·픽스처에 넣지 않는다. Cubism Core도 저장소에 넣지 않는다. 새 desktop/, engine의 3절 E1~E15, 관련 문서. vendor/memlab 원본, v1 기존 필드, DB의 기존 데이터는 바꾸지 않는다
   (사용량 저장이 필요하면 별도 파일). 키·대화 원문을 로그·픽스처·커밋에 남기지 않는다.
-현재 상태: 설계 초안(Sonnet 작성), Opus 검토 대기. 브랜치 feat/m2-desktop(origin/main e45e667 기준). 검토 뒤 Claude Sonnet이 P0부터.
+현재 상태: Opus 설계 검토 완료(10절). 브랜치 feat/m2-desktop(origin/main e45e667 기준). Claude Sonnet이 P0부터. E1·E2는 다른 세션이 fix/engine-access-and-limits 브랜치에서 진행 중이므로(2026-12-14 커밋 전) 그 결과를 먼저 확인하고 겹쳐 만들지 않는다.
 결정·근거: 2·4절, 사용 흐름은 m2-user-flows.md. PyInstaller와 첫 실행 설치, 자동 문자열 매칭 삭제, renderer의 직접 HTTP는 쓰지 않는다.
 검증: 확인된 것은 E1의 요청 수락(임시 데이터)뿐이다. 앱·패키징은 아무것도 실행해 보지 않았다.
 남은 판단: 실제 API 사용 승인(P6 뒤, 8절 6번). 나머지 8절은 확정. P0 결과가 2절과 다르면 설계 검토를 다시 요청한다.
@@ -282,5 +292,29 @@ P1의 E1·E2는 앱과 무관하게 지금 엔진에도 필요한 수정이다.
 
 - 정정한 일정의 안부 시각이 원래 발화를 따르는 문제(M1 열린 항목)는 M2에서 고치지 않는다.
 - 삭제한 답변에서 이미 추출된 캐릭터 기억은 남는다(M1 열린 항목). 삭제 미리보기에 보이지 않을 수 있다.
-- 이력 전체를 한 번에 읽는다. 2주 사용에는 충분하다고 보며, 느려지면 페이지 읽기를 계약에 추가한다.
 - 이벤트 DB와 기억 DB는 한 트랜잭션이 아니다(M1 기록의 한계).
+
+## 10. 설계 검토 (Claude Opus 5.5, 2026-12-14)
+
+2~6절(Sonnet 초안)을 오버레이·음성·사용 흐름 개정과 맞춰 읽고, 엔진 코드(`origin/main`)로 주장 몇 가지를 확인했다. 큰 방향(Electron + 동봉 Python + 엔진 HTTP/SSE + DPAPI 키 + 첫 실행 모델 받기)은 유지한다. 고친 것:
+
+| # | 찾은 것 | 고침 |
+|---|---|---|
+| 1 | 시작할 때 `after_seq=0`으로 이력 전체를 읽는다. 엔진은 뒤에서부터 나눠 읽을 수 없다(`server.py`에 `after_seq`만 있음). 사용 흐름 점검의 "1만 메시지 2초"와 맞지 않았다 | E15 `history.page`, 실행 7번 수정, 9절의 "한 번에 읽는다" 삭제 |
+| 2 | 음성 서버를 언제 켜고 끄는지가 실행·종료에 없었다 | 실행 5번, 앱이 죽을 때 함께 끝남 |
+| 3 | 오버레이가 사용자가 고른 폴더의 파일을 읽는데 접근 경계가 없었다 | 전용 프로토콜과 경로 확인, 두 창 공통 보안 경계 |
+| 4 | Cubism Core는 독점 라이선스인데 저장소·빌드 처리가 없었다 | 저장소 제외, 빌드 때 받기 |
+| 5 | renderer가 "화면 셋"으로 적혀 있었다 | 진입점 둘, 이벤트는 main이 받아 나눔 |
+| 6 | 자동 실행 때 창을 띄우는지 정하지 않았다 | `--hidden` |
+| 7 | 5절 검증에 DESK-07~10이 없었다 | 네 줄 추가 |
+| 8 | E1·E2를 다른 세션이 이미 만들고 있다 | 인계에 확인 지시 |
+
+확인만 하고 그대로 둔 것:
+- 오버레이 표정: `state.get`이 `affect.character_mood`를 돌려준다(`runtime.py` `_c_state_get`). 엔진 계약을 바꾸지 않고 표정을 고를 수 있다. 값의 목록은 P0에서 본다.
+- 종료: stdin 끊김으로 자식 프로세스가 끝나는 방식은 Windows에서도 맞다. 다만 앱이 강제 종료될 때를 P0에서 실제로 확인한다(위 종료 표).
+- 키를 환경변수로 넘기는 것: 같은 계정의 프로그램은 볼 수 있지만, DPAPI의 한계(2절)와 같은 수준이라 받아들인다.
+
+남은 위험(P0에서 판정):
+- 엔진(CPU 검색 모델 약 4.5GB)과 음성 서버(GPU)를 함께 띄운 상주 메모리. 너무 크면 검색 모델을 늦게 올리거나 음성 서버를 쓸 때만 켠다.
+- 치쿠와 모델이 쓰는 `.moc3` v4를 고른 런타임이 읽는지.
+- 투명 창의 알파 판정 클릭 통과가 Live2D 캔버스에서도 Warfarin처럼 동작하는지.
