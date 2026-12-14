@@ -47,6 +47,7 @@ from .world import Pacer, Routine, is_urgent, presence_at
 from .world.life import DayLife
 from .world.photos import Photos
 from .world.channels import channel_instruction
+from .world.sns import Sns, SnsError
 
 APP_VERSION = "0.1.0-dev"
 log = logging.getLogger("companion_engine.runtime")
@@ -145,6 +146,7 @@ class Companion:
         self.pacer = Pacer(self.routine, rng=rng)
         self.photos = Photos.from_pack(pack_dir, self.character["id"])
         self.day_life = DayLife(self, planner=planner, photos=self.photos)
+        self.sns = Sns(self, pack_dir)     # pack_dir는 캐릭터 팩 폴더(읽기 전용)
         self.first_meeting = first_meeting
         self.availability = dict.fromkeys(_AVAILABILITY_FIELDS, False)
         self._presence_key = None
@@ -185,6 +187,31 @@ class Companion:
         self._apply_usage_settings()
         if self.first_meeting and self.routine is not None:
             self.engine.send_greeting(self._greeting())
+        self.sns.seed()
+
+    # SNS(L8)
+
+    def advance_feed(self):
+        """게시 시각이 된 글·댓글을 올리고 답 댓글을 만든다. 작업자가 부른다."""
+        try:
+            self.sns.advance()
+        except Exception as error:  # noqa: BLE001 - 피드가 실패해도 대화는 계속한다.
+            log.warning("feed failed (%s)", type(error).__name__)
+
+    def refresh_feed(self):
+        try:
+            self.sns.refresh()
+        except Exception as error:  # noqa: BLE001
+            log.warning("feed refresh failed (%s)", type(error).__name__)
+
+    def _add_feed_note(self, context, turn):
+        """채널 입력에만 최근 좋아요·댓글을 덧붙인다. direct 맥락은 바꾸지 않는다."""
+        if not turn.get("channel") or "channel_instruction" not in context:
+            return
+        with self.gate.lock:
+            note = self.sns.context_note()
+        if note:
+            context["channel_instruction"] += " " + note
 
     def _greeting(self):
         """지금 하는 일에 맞는 첫 인사. 없으면 캐릭터의 greeting."""
@@ -543,6 +570,7 @@ class Companion:
                                                 algorithms=self._algorithms)
             prepared["session_epoch"] = epoch
             self._add_channel(prepared, turn)
+            self._add_feed_note(prepared, turn)
             # 후처리에 넘길 값과 안전 값은 사용자 단계 전에 고정한다.
             post_context = {"scene": prepared.get("scene"), "session_epoch": epoch,
                             "turn": dict(prepared["turn"])}
@@ -743,6 +771,8 @@ class Companion:
         """정책이 허용하면 먼저 말을 건다. 결과와 이유 코드를 돌려준다."""
         self.advance_world()
         self.publish_presence()
+        self.refresh_feed()
+        self.advance_feed()
         result = self._tick_proactive()
         if not result["sent"]:
             # 약속·안부 같은 계기가 없을 때에만 하루 계획의 가벼운 말을 건넨다.
@@ -853,7 +883,11 @@ class Companion:
         "presence.get": set(),
         "availability.set": set(_AVAILABILITY_FIELDS),
         "network.restored": set(),
+        "sns.list": {"account", "limit"},
+        "sns.like": {"post_id", "liked"},
+        "sns.comment": {"post_id", "text"},
     }
+    _OPTIONAL_CONTROL_FIELDS = {"sns.list": {"before_id"}}
 
     def control(self, request):
         if not isinstance(request, dict):
@@ -863,7 +897,9 @@ class Companion:
         request_type = request.get("type")
         expected = self._CONTROL_FIELDS.get(request_type) if isinstance(
             request_type, str) else None
-        if expected is None or set(request) != expected | {"v", "type"}:
+        if expected is None or not (expected | {"v", "type"} <= set(request)
+                                    <= expected | {"v", "type"}
+                                    | self._OPTIONAL_CONTROL_FIELDS.get(request_type, set())):
             return _rejected("invalid_request")
         # 잠금 순서는 항상 memory_lock → lock이다. 기억 잠금 대기 중에는 전역 lock을
         # 잡지 않아 이벤트 읽기·사용자 입력이 막히지 않는다. 백엔드와 무관하게 같다.
@@ -877,7 +913,7 @@ class Companion:
     def _control_locked(self, request_type, request):
         try:
             response = getattr(self, "_c_" + request_type.replace(".", "_"))(request)
-        except (MemoryRuleError, SettingsError) as error:
+        except (MemoryRuleError, SettingsError, SnsError) as error:
             return _rejected(error.code)
         # 성공한 기억 변경만 revision을 올린다. 거부·실패한 요청은 진행 중 후처리를 건드리지 않는다.
         if (request_type in ("memory.correct", "memory.archive", "memory.restore",
@@ -993,6 +1029,12 @@ class Companion:
     def _c_history_redact(self, request):
         seqs = request["seqs"]
         events = self.engine.events()
+        if isinstance(seqs, list) and 0 < len(seqs) <= history.MAX_PAGE and all(
+                type(s) is int and 1 <= s <= len(events)
+                and self.sns.is_user_comment_event(events[s - 1]) for s in seqs):
+            redacted = self.sns.redact([events[s - 1] for s in sorted(set(seqs))])
+            self._storage.compact()
+            return _response("history.redact.receipt", redacted_seqs=redacted)
         if not (isinstance(seqs, list) and 0 < len(seqs) <= history.MAX_PAGE and all(
                 type(s) is int and 1 <= s <= len(events)
                 and events[s - 1]["type"] in history.PAGE_TYPES for s in seqs)):
@@ -1038,6 +1080,16 @@ class Companion:
             return _rejected("invalid_request")
         self.availability = {name: request[name] for name in _AVAILABILITY_FIELDS}
         return _response("availability.ack", ok=True)
+
+    def _c_sns_list(self, request):
+        return _response("sns.list", **self.sns.list(
+            request["account"], request["limit"], request.get("before_id")))
+
+    def _c_sns_like(self, request):
+        return _response("sns.like", **self.sns.like(request["post_id"], request["liked"]))
+
+    def _c_sns_comment(self, request):
+        return _response("sns.comment", **self.sns.comment(request["post_id"], request["text"]))
 
     def _c_network_restored(self, _):
         return _response("network.ack", retried=self.engine.hurry_auto_retry(self._now()))
@@ -1103,6 +1155,7 @@ class Companion:
             model_usage=(self.usage_meter.summary() if self.usage_meter else None),
             turn_metrics=rows["turn_metrics"],
             telemetry=self.telemetry.summary(),
+            sns=self.sns.export(),
         )
 
     def _c_data_wipe(self, request):
