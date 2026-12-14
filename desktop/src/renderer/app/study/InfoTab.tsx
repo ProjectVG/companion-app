@@ -18,7 +18,7 @@ export function InfoTab({ version, onError }: { version: string; onError: (messa
       </div>
       <p className="note">진단 파일에는 로그, 설정, 버전과 사용량 요약만 들어가요. 대화와 API 키는 넣지 않아요.</p>
       <h2>라이선스</h2>
-      <p className="note">Electron, React, PixiJS, zod, koffi (MIT) · bge-m3, bge-reranker-v2-m3 (MIT, Apache-2.0)</p>
+      <p className="note">Electron, React, PixiJS, zod, koffi (MIT) · Pretendard 글꼴 (OFL 1.1) · bge-m3, bge-reranker-v2-m3 (MIT, Apache-2.0)</p>
     </section>
   )
 }
