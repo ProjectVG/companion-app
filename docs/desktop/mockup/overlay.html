@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M2 시안 · 오버레이</title>
+<style>
+:root{--ink:#1C2523;--dim:#596763;--acc:#2F5D50;--mark:#A8660F;--bad:#A23B2E;--bub:#FFFFFF}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;overflow:hidden;font:15px/1.6 "Segoe UI","Malgun Gothic",sans-serif;color:var(--ink);
+ background:linear-gradient(160deg,#3A4E63,#22313F 60%,#1A2430)}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
+#note{position:relative;margin:12px 16px 0;max-width:430px;color:#DCE6EF;font-size:13px}
+#note b{color:#fff}
+#demo{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#demo button{background:#ffffff22;border:1px solid #ffffff55;color:#fff;border-radius:6px;padding:2px 9px;cursor:pointer}
+/* 뒤에 있는 다른 프로그램 창 */
+#behind{position:relative;margin:16px;width:min(460px,55vw);background:#F3F5F4;border-radius:8px;padding:14px;color:var(--ink)}
+#behind button{border:1px solid #ccc;border-radius:6px;background:#fff;padding:3px 10px}
+/* 오버레이 창의 영역(실제로는 투명) */
+#ov{position:absolute;right:40px;bottom:40px;width:260px;height:400px;outline:1px dashed #ffffff40;outline-offset:2px}
+#ov.hide-frame{outline:none}
+#ov .label{position:absolute;bottom:-22px;right:0;color:#ffffff88;font-size:12px}
+#char{position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:170px;height:250px;cursor:grab;touch-action:none}
+#char:active{cursor:grabbing}
+#bubble{position:absolute;bottom:262px;right:0;width:250px;background:var(--bub);border-radius:14px;padding:9px 13px;
+ box-shadow:0 6px 18px #0005;white-space:pre-wrap}
+#bubble .txt{display:block;max-height:8em;overflow:hidden;padding-right:14px}
+#bubble .x{position:absolute;top:2px;right:4px;border:0;background:none;color:var(--dim);font-size:16px;line-height:1;padding:3px 5px;cursor:pointer}
+#bubble.pinned{box-shadow:0 0 0 2px var(--acc),0 6px 18px #0005}
+#pend{position:absolute;right:6px;bottom:44px;background:var(--mark);color:#fff;border-radius:10px;font-size:12px;padding:0 8px}
+#qn{position:absolute;left:10px;bottom:44px;max-width:150px;background:var(--acc);color:#fff;border-radius:10px;font-size:12px;padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bubble:after{content:"";position:absolute;bottom:-9px;right:95px;border:9px solid transparent;border-top-color:var(--bub);border-bottom:0}
+#bubble.pro{border-left:5px solid var(--mark)}
+#bubble .tag{display:block;color:var(--mark);font-size:12px;font-weight:600}
+#bubble .more{display:block;text-align:right;font-size:12px;color:var(--dim);text-decoration:underline;border:0;background:none;padding:0;margin-left:auto;cursor:pointer}
+#think{position:absolute;bottom:262px;right:96px;background:var(--bub);border-radius:12px;padding:2px 12px;letter-spacing:3px}
+#think:after{content:"···";animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.3}}
+#strip{position:absolute;bottom:262px;right:0;width:250px;background:#2B2B2B;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px}
+#strip button{background:none;border:0;color:#F3C98B;text-decoration:underline;padding:0 3px;cursor:pointer}
+#input{position:absolute;bottom:-4px;right:0;width:250px;display:flex;gap:4px;background:var(--bub);border-radius:12px;padding:5px;box-shadow:0 6px 18px #0005}
+#input input{flex:1;border:0;outline:0;min-width:0}
+#input button{border:0;border-radius:8px;padding:2px 9px;background:var(--acc);color:#fff;cursor:pointer}
+#input .mic{background:#E7ECEA;color:var(--ink)}
+#input .mic[aria-pressed=true]{background:var(--bad);color:#fff}
+#dot{position:absolute;left:30px;bottom:230px;width:12px;height:12px;border-radius:50%;background:#E0A458;border:2px solid #fff}
+#menu{position:absolute;right:20px;bottom:120px;background:#fff;border-radius:8px;box-shadow:0 6px 18px #0006;padding:4px 0;min-width:170px}
+#menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:5px 14px;cursor:pointer}
+#menu button:hover{background:#EEF2F0}
+#toast{position:absolute;right:16px;bottom:16px;background:#fff;border-radius:10px;padding:10px 14px;width:280px;box-shadow:0 6px 24px #0007;text-align:left;border:0;cursor:pointer}
+#toast small{color:var(--dim)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){#think:after{animation:none}}
+.sr{position:absolute;left:-9999px}
+</style>
+
+<div id="note">
+ <b>오버레이 시안</b> · 말 걸기: 캐릭터 두 번 누르기 또는 Ctrl+Alt+Space. 닫기: Esc 또는 바깥 누르기. 오른쪽 아래 점선이 투명한 오버레이 창입니다(실제로는 보이지 않음). 캐릭터는 자리 표시용 그림이고, 실제로는 캐릭터 팩의 Live2D 모델이 그려집니다. 대화는 합성 예시입니다.
+ <div id="demo">
+  <button data-d="talk">대화 한 번</button>
+  <button data-d="long">긴 답</button>
+  <button data-d="pro">먼저 온 말</button>
+  <button data-d="fail">실패</button>
+  <button data-d="during">답하는 중에 또 보내기</button>
+  <button data-d="typing">입력 중 먼저 온 말</button>
+  <button data-d="hidden">숨긴 상태에서 먼저 온 말</button>
+  <button data-d="voice">목소리 켬/끔</button>
+  <button data-d="frame">창 테두리 보기</button>
+ </div>
+</div>
+
+<div id="behind"><strong>다른 프로그램</strong><p style="margin:6px 0">오버레이의 투명한 곳을 눌러도 이 창이 눌려야 합니다.</p><button id="bbtn">뒤 창 버튼</button> <span id="bcount">0번 눌림</span></div>
+
+<div id="ov" role="region" aria-label="캐릭터 오버레이">
+ <span class="label">오버레이 창</span>
+ <div id="bubble" hidden role="status" aria-live="off"></div>
+ <div id="think" hidden aria-hidden="true"></div>
+ <div id="strip" hidden></div>
+ <span id="dot" hidden title="기억을 펼치는 중"></span>
+ <svg id="char" viewBox="0 0 170 250" role="img" aria-label="캐릭터. 두 번 눌러 말 걸기, 오른쪽 눌러 메뉴">
+  <g id="body">
+   <path d="M30 250 Q30 150 85 145 Q140 150 140 250Z" fill="#4C6E66"/>
+   <path d="M60 150 L85 185 L110 150" fill="#E9EFEC"/>
+   <path d="M25 78 Q20 8 85 8 Q150 8 145 78 Q150 150 125 150 L45 150 Q20 150 25 78Z" fill="#3B2F2C"/>
+   <ellipse cx="85" cy="88" rx="47" ry="54" fill="#F6DCCB"/>
+   <path d="M38 70 Q60 22 132 62 Q118 40 85 36 Q48 36 38 70Z" fill="#3B2F2C"/>
+   <g id="eyes" fill="#2A2422"><ellipse cx="67" cy="90" rx="5" ry="7"/><ellipse cx="103" cy="90" rx="5" ry="7"/></g>
+   <path id="brows" d="M58 74 Q67 70 76 74 M94 74 Q103 70 112 74" stroke="#3B2F2C" stroke-width="3" fill="none"/>
+   <ellipse id="mouth" cx="85" cy="117" rx="8" ry="1.5" fill="#9C4A45"/>
+   <ellipse cx="58" cy="106" rx="7" ry="4" fill="#F2B8A8" opacity=".6"/><ellipse cx="112" cy="106" rx="7" ry="4" fill="#F2B8A8" opacity=".6"/>
+  </g>
+ </svg>
+ <span id="pend" hidden>먼저 온 말 1</span>
+ <span id="qn" hidden></span>
+ <form id="input" hidden>
+  <input id="text" aria-label="서하에게 할 말" placeholder="서하에게 말하기">
+  <button type="button" class="mic" aria-pressed="false" title="누르고 있는 동안 듣기">말하기</button>
+  <button id="sendb">보내기</button>
+ </form>
+ <div id="menu" hidden role="menu">
+  <button role="menuitem" data-m="talk">말 걸기</button>
+  <button role="menuitem" data-m="app">기본 앱 열기</button>
+  <button role="menuitem" data-m="outfit">옷 바꾸기</button>
+  <button role="menuitem" data-m="voice">목소리 켬/끔</button>
+  <button role="menuitem" data-m="hide">캐릭터 숨기기</button>
+ </div>
+</div>
+<button id="toast" hidden></button>
+<div class="sr" role="status" id="live"></div>
+
+<script>
+const $=s=>document.querySelector(s), sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const bubble=$('#bubble'),mouth=$('#mouth'),char=$('#char'),ov=$('#ov');
+let voice=true, busy=false, hideTimer=null, failNext=false, outfit=0;
+const outfits=['#4C6E66','#7A4B5C','#3F4F7A'];
+/* 대기 동작: 숨쉬기, 깜빡임 */
+let t0=performance.now();
+function idle(t){const s=1+Math.sin((t-t0)/900)*0.006;$('#body').setAttribute('transform',`translate(85 250) scale(1 ${s}) translate(-85 -250)`);requestAnimationFrame(idle)}
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches)requestAnimationFrame(idle);
+setInterval(()=>{$('#eyes').setAttribute('transform','translate(0 90) scale(1 .1) translate(0 -90)');setTimeout(()=>$('#eyes').removeAttribute('transform'),130)},3800);
+function face(kind){const b=$('#brows');
+ b.setAttribute('d',kind==='think'?'M58 72 Q67 68 76 74 M94 74 Q103 66 112 70':kind==='happy'?'M58 72 Q67 66 76 72 M94 72 Q103 66 112 72':kind==='sad'?'M58 72 Q67 76 76 76 M94 76 Q103 76 112 72':'M58 74 Q67 70 76 74 M94 74 Q103 70 112 74')}
+function setMouth(v){mouth.setAttribute('ry',(1.5+v*9).toFixed(1))}
+/* 말풍선 */
+function showBubble(text,tag){clearTimeout(hideTimer);$('#strip').hidden=true;bubble.className=tag?'pro':'';bubble.textContent='';
+ const x=document.createElement('button');x.className='x';x.textContent='×';x.setAttribute('aria-label','말풍선 닫기');x.onclick=e=>{e.stopPropagation();closeBubble()};bubble.append(x);
+ if(tag){const s=document.createElement('span');s.className='tag';s.textContent='먼저 온 말 · '+tag;bubble.append(s)}
+ const body=document.createElement('span');body.className='txt';bubble.append(body);bubble.hidden=false;return body}
+function linger(len){clearTimeout(hideTimer);if(bubble.classList.contains('pinned'))return;
+ hideTimer=setTimeout(function h(){if(bubble.matches(':hover')){hideTimer=setTimeout(h,800);return}bubble.hidden=true},Math.max(4000,len*120))}
+let speaking=false,hush=false;
+function closeBubble(){if(speaking)hush=true;bubble.hidden=true;bubble.classList.remove('pinned');clearTimeout(hideTimer)}
+bubble.onclick=e=>{if(e.target.closest('.more'))return;
+ if(bubble.classList.contains('pinned'))closeBubble();else{bubble.classList.add('pinned');clearTimeout(hideTimer)}};
+/* 답 말하기: 문장 단위, 목소리가 켜져 있으면 입이 음량을 따라 움직임(여기서는 흉내) */
+async function speak(text,tag){
+ $('#think').hidden=true;face('happy');const body=showBubble('',tag);speaking=true;hush=false;
+ const sentences=text.match(/[^.?!。]+[.?!。]?\s*/g)||[text];let shown='';
+ for(const s of sentences){
+  for(let i=0;i<s.length;i++){shown+=s[i];body.textContent=shown;
+   const v=voice&&!hush;if(v)setMouth(/[아어오우이에애]/.test(s[i])?0.5+Math.random()*0.5:Math.random()*0.35);
+   if(body.scrollHeight>body.clientHeight+2){body.textContent=s.slice(0,i+1);shown=s.slice(0,i+1);
+    if(!bubble.querySelector('.more')){const m=document.createElement('button');m.className='more';m.textContent='앱에서 보기';m.onclick=()=>say('기본 앱 대화 화면이 이 답 위치로 열려요. (시안)');bubble.append(m)}}
+   else setMouth(0);await sleep(v?55:28)}
+  setMouth(0);await sleep(voice&&!hush?250:80)}
+ speaking=false;setMouth(0);face('');$('#live').textContent='서하: '+text;if(!bubble.hidden)linger(text.length);busy=false;if(queued.length){const q=queued.join(' ');queued=[];$('#qn').hidden=true;await sleep(1200);send(q);return}flushPending()}
+let queued=[];
+async function send(text){if(!text.trim())return;if(busy){queued.push(text);$('#qn').hidden=false;$('#qn').textContent='이어서 들을게 · '+queued.length;$('#text').value='';return}
+ busy=true;closeInput();bubble.hidden=true;bubble.classList.remove('pinned');
+ face('think');$('#think').hidden=false;await sleep(1100);
+ if(failNext){failNext=false;$('#think').hidden=true;face('sad');const st=$('#strip');st.hidden=false;st.textContent='답을 만들지 못했어요. ';
+  const b=document.createElement('button');b.textContent='다시 시도';b.onclick=()=>{st.hidden=true;busy=false;send(text)};st.append(b);busy=false;return}
+ await speak(reply(text))}
+function reply(t){return t.length>20?'응, 끝까지 들었어. 그건 서두르지 말고 하나씩 해 보자. 오늘 할 수 있는 건 뭐야?':'응, 듣고 있어. 오늘은 좀 어땠어?'}
+/* 입력 */
+/* 입력칸: 열면 포커스, 닫으면 쓰던 글은 남김. 답하는 중에 보내도 막지 않고 이어서 답함 */
+function openInput(){ov.hidden=false;$('#input').hidden=false;$('#text').focus()}
+function closeInput(){if($('#input').hidden)return;$('#input').hidden=true;$('#text').blur();flushPending()}
+$('#input').onsubmit=e=>{e.preventDefault();const v=$('#text').value;if(!v.trim())return;$('#text').value='';send(v)};
+$('#text').onkeydown=e=>{if(e.key==='Enter'&&(e.isComposing||e.keyCode===229)){e.preventDefault();return}  /* 한글 조합 중 Enter는 보내지 않음 */
+ if(e.key==='Escape'){e.stopPropagation();closeInput()}};
+/* 입력 중에 먼저 온 말은 미뤘다가 입력칸이 닫히면 보여 줌 */
+let pending=null;
+function flushPending(){if(!pending||busy||!$('#input').hidden)return;const p=pending;pending=null;$('#pend').hidden=true;busy=true;speak(p,'약속')}
+addEventListener('keydown',e=>{
+ if(e.ctrlKey&&e.altKey&&e.code==='Space'){e.preventDefault();$('#input').hidden?openInput():closeInput();return}
+ if(e.key==='Escape'){if(!$('#input').hidden)closeInput();else if(speaking&&!hush)hush=true;else if(!bubble.hidden)closeBubble()}});
+const mic=$('#input .mic');
+mic.onpointerdown=()=>{mic.setAttribute('aria-pressed','true');mic.textContent='듣는 중';face('think')};
+mic.onpointerup=mic.onpointerleave=()=>{if(mic.getAttribute('aria-pressed')!=='true')return;mic.setAttribute('aria-pressed','false');mic.textContent='말하기';face('');
+ $('#text').value='오늘 좀 피곤해';$('#text').focus()};
+/* 누르기·끌기: 5픽셀 미만은 누르기 */
+let down=null,moved=false,clicks=0;
+char.onpointerdown=e=>{if(e.button!==0)return;down={x:e.clientX,y:e.clientY,r:ov.getBoundingClientRect()};moved=false;char.setPointerCapture(e.pointerId)};
+char.onpointermove=e=>{if(!down)return;const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.hypot(dx,dy)>=5)moved=true;
+ if(moved){ov.style.right=(innerWidth-down.r.right-dx)+'px';ov.style.bottom=(innerHeight-down.r.bottom-dy)+'px'}};
+char.onpointerup=e=>{const was=down;down=null;if(!was||moved)return;clicks++;
+ if(clicks===1)setTimeout(()=>{if(clicks===1){const y=(e.clientY-char.getBoundingClientRect().top)/char.clientHeight;
+   if(!busy){const body=showBubble('');body.textContent=y<0.45?'왜, 머리에 뭐 묻었어?':'간지러워.';face('happy');linger(30);setTimeout(()=>face(''),900)}}clicks=0},260);
+ else{clicks=0;openInput()}};
+char.oncontextmenu=e=>{e.preventDefault();$('#menu').hidden=false};
+addEventListener('pointerdown',e=>{if(!$('#menu').contains(e.target))$('#menu').hidden=true;
+ if(!$('#input').hidden&&!$('#input').contains(e.target)&&!char.contains(e.target))closeInput()});
+document.querySelectorAll('#menu button').forEach(b=>b.onclick=()=>{$('#menu').hidden=true;const m=b.dataset.m;
+ if(m==='talk')openInput();if(m==='app')say('기본 앱이 열려요. (시안)');if(m==='voice')toggleVoice();
+ if(m==='outfit'){outfit=(outfit+1)%outfits.length;$('#body path').setAttribute('fill',outfits[outfit])}
+ if(m==='hide'){ov.hidden=true;say('트레이에서 다시 보일 수 있어요.')}});
+/* 투명한 곳은 뒤 창으로 */
+let bc=0;$('#bbtn').onclick=()=>$('#bcount').textContent=(++bc)+'번 눌림';
+function say(t){const s=showBubble('');s.textContent=t;bubble.className='';linger(t.length)}
+function toggleVoice(){voice=!voice;say(voice?'목소리를 켰어요.':'목소리를 껐어요. 글자로만 보여 줘요.')}
+document.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{const d=b.dataset.d;ov.hidden=false;$('#toast').hidden=true;
+ if(d==='talk'){openInput();$('#text').value='오늘 좀 피곤해'}
+ if(d==='long'){send('내일 발표 준비를 아직 반도 못 했는데 어떻게 하지 너무 막막해')}
+ if(d==='pro'){if(busy)return;busy=true;face('happy');await speak('발표 어땠어? 끝났으면 천천히 말해 줘.','약속')}
+ if(d==='fail'){failNext=true;send('내일 잘할 수 있을까')}
+ if(d==='hidden'){ov.hidden=true;const t=$('#toast');t.innerHTML='<strong>서하</strong><br><small>먼저 말을 걸었어요</small>';t.hidden=false;
+  t.onclick=()=>{t.hidden=true;ov.hidden=false;busy=true;speak('발표 어땠어? 끝났으면 천천히 말해 줘.','약속')}}
+ if(d==='typing'){openInput();$('#text').value='있잖아, 오늘';pending='발표 어땠어? 끝났으면 천천히 말해 줘.';$('#pend').hidden=false;$('#text').focus()}
+ if(d==='voice')toggleVoice();
+ if(d==='during'){send('내일 발표 준비를 아직 반도 못 했는데 어떻게 하지 너무 막막해');await sleep(1500);openInput();$('#text').value='아 그리고 슬라이드도 남았어';$('#input').requestSubmit()}
+ if(d==='frame')ov.classList.toggle('hide-frame')});
+/* 첫 화면: 기억 예열 중 표시를 잠깐 */
+$('#dot').hidden=false;setTimeout(()=>$('#dot').hidden=true,3000);
+/* 처음 한 번만: 숨은 조작 알려 주기 */
+say('두 번 누르면 말을 걸 수 있어요. 다른 창에서는 Ctrl+Alt+Space.');
+</script>
+</html>

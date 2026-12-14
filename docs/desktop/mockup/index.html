@@ -63,6 +63,11 @@ label.row{flex-wrap:nowrap}
 .row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0;flex-wrap:wrap}
 dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;max-width:440px;padding:20px}
 dialog::backdrop{background:#0008}
+.hit .bub{outline:2px solid var(--mark)}
+#findbar{display:flex;gap:4px;align-items:center}
+#findn{font-size:12px;color:var(--dim);min-width:3.5em}
+.dates{display:flex;flex-wrap:wrap;gap:6px}
+.preview{border:1px dashed var(--line);border-radius:12px;height:150px;display:grid;place-items:center;color:var(--dim)}
 #toast{position:fixed;right:16px;bottom:130px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px;width:300px;text-align:left;box-shadow:0 6px 24px #0004}
 #setup{flex:1;overflow:auto;padding:32px 16px}
 #setup section{max-width:520px;padding:24px}
@@ -94,6 +99,7 @@ progress{width:100%;accent-color:var(--acc)}
 <nav aria-label="메뉴">
  <button data-go="chat" aria-current="page">대화</button>
  <button data-go="memory">기억</button>
+ <button data-go="character">캐릭터</button>
  <button data-go="settings">설정</button>
 </nav>
 
@@ -101,7 +107,8 @@ progress{width:100%;accent-color:var(--acc)}
  <header>
   <div class="ava" aria-hidden="true">서</div>
   <div style="flex:1"><strong>서하</strong><small id="status">연결됨</small></div>
-  <input type="text" id="find" placeholder="대화 찾기" aria-label="대화 찾기" style="width:130px">
+  <button id="dates" title="날짜로 가기">날짜</button>
+  <span id="findbar"><input type="search" id="find" placeholder="대화 찾기 (Ctrl+F)" aria-label="대화 찾기" style="width:150px"><span id="findn" aria-live="polite"></span><button id="fprev" aria-label="이전 결과" hidden>↑</button><button id="fnext" aria-label="다음 결과" hidden>↓</button></span>
  </header>
  <div id="log" role="log" aria-label="서하와의 대화" tabindex="0"></div>
  <button id="jump" class="main" hidden>새 메시지 ↓</button>
@@ -124,19 +131,45 @@ progress{width:100%;accent-color:var(--acc)}
  </div>
 </main>
 
+<main id="character" hidden>
+ <header><strong>캐릭터</strong><small>바탕화면에 뜨는 서하의 모습과 목소리예요.</small></header>
+ <div class="page">
+  <section><h2>오버레이</h2>
+   <label class="row">바탕화면에 캐릭터 보이기 (Ctrl+Alt+H)<input type="checkbox" id="ovshow" checked></label>
+   <div class="row"><span>위치</span><button data-say="캐릭터를 주 모니터 오른쪽 아래로 옮겼어요. (시안)">처음 자리로</button></div>
+   <div class="row"><label for="ovsize">크기</label><input type="range" id="ovsize" min="50" max="200" value="100"></div>
+   <label class="row">전체 화면 프로그램에서는 숨기기<input type="checkbox" checked></label>
+   <div class="row"><span>말 걸기 단축키</span><span class="meta">Ctrl+Alt+Space <button data-say="새 단축키를 누르세요. 다른 프로그램과 겹치면 알려 드려요. (시안)">바꾸기</button></span></div>
+  </section>
+  <section><h2>모습</h2>
+   <div class="row"><span>캐릭터 팩 <span class="meta">D:\…\ziraitikuwa · 개인 사용 범위</span></span><button data-say="폴더를 고르는 창이 열려요. 팩이 깨졌으면 어떤 파일이 문제인지 알려 드려요. (시안)">폴더 바꾸기</button></div>
+   <div class="preview" aria-label="미리 보기">미리 보기 (표정·옷을 고르면 여기서 바뀌어요)</div>
+   <div class="row"><label for="outfit">옷</label><select id="outfit"><option>기본</option><option>리본 없음</option><option>머리 길게</option></select></div>
+   <div class="row"><span>표정 확인</span><span><button>기쁨</button> <button>슬픔</button> <button>생각</button></span></div>
+  </section>
+  <section><h2>목소리</h2>
+   <label class="row">답을 목소리로 듣기<input type="checkbox" id="voiceon"></label>
+   <div class="row"><span>음성 서버</span><span class="meta" id="vstate">준비됨 · GPU 사용</span></div>
+   <div class="row"><label for="vol">음량</label><input type="range" id="vol" min="0" max="100" value="70"></div>
+   <div class="row"><span>목소리 들어 보기</span><button data-say="&quot;응, 듣고 있어.&quot; (시안: 소리 없음)">들어 보기</button></div>
+   <label class="row">말한 내용을 보내기 전에 확인<input type="checkbox"></label>
+  </section>
+ </div>
+</main>
+
 <main id="settings" hidden>
  <header><strong>설정</strong></header>
  <div class="page">
   <section><h2>모델 연결</h2>
    <div class="row"><span>API 키 <span class="meta">등록됨, 끝 4자리 ····</span></span><button data-say="시안에서는 키를 받지 않아요.">바꾸기</button></div>
-   <div class="row"><label for="mid">모델 ID</label><input type="text" id="mid" value="gpt-6.2-sol"></div>
+   <div class="row"><label for="mid">모델 ID</label><input type="text" id="mid" value="gpt-6.2-sol" data-save></div>
    <div class="row"><span>연결 상태</span><button data-say="모델과 키를 확인했어요. (시안)">연결 확인</button></div>
-   <div class="row"><label for="cap">하루 호출 한도</label><input type="text" id="cap" value="300" size="6"></div>
+   <div class="row"><label for="cap">하루 호출 한도</label><input type="number" id="cap" value="300" min="1" max="5000" style="width:6em" data-save></div>
    <div class="row meta">오늘 42회 사용, 금액은 단가를 넣으면 보여요.</div>
   </section>
   <section><h2>먼저 말 걸기</h2>
    <label class="row">서하가 먼저 말 걸기<input type="checkbox" checked></label>
-   <div class="row">조용히 있을 시간<span><input type="text" value="23:00" size="5" aria-label="시작"> ~ <input type="text" value="08:00" size="5" aria-label="끝"></span></div>
+   <div class="row">조용히 있을 시간<span><input type="time" value="23:00" aria-label="시작" data-save> ~ <input type="time" value="08:00" aria-label="끝" data-save></span></div>
    <div class="row"><label for="perday">하루 최대</label><select id="perday"><option>1번</option><option selected>2번</option><option>3번</option></select></div>
    <label class="row">가벼운 안부도 받기<input type="checkbox" checked></label>
   </section>
@@ -149,10 +182,14 @@ progress{width:100%;accent-color:var(--acc)}
    <div class="row">대화와 기억 내보내기<button data-say="저장 위치를 고르는 창이 열려요. (시안)">내보내기</button></div>
    <div class="row">모두 지우기<button class="bad" id="wipe">모두 지우기…</button></div>
   </section>
+  <section><h2>정보</h2>
+   <div class="row"><span>버전 <span class="meta">0.2.0 (시안)</span></span><button data-say="데이터 폴더를 탐색기로 열어요. (시안)">데이터 폴더 열기</button></div>
+   <div class="row"><span>문제가 생겼을 때</span><button data-say="대화 내용을 뺀 진단 기록을 파일로 저장해요. (시안)">진단 기록 저장</button></div>
+  </section>
   <section><h2>사용 기록</h2>
    <label class="row">품질 개선용 기록 (PC에만 저장)<input type="checkbox"></label>
    <div class="meta">답변 수, 걸린 시간, 정정·평가 횟수만 셉니다. 대화 내용은 담지 않아요.</div>
-   <div class="row"><button data-say="기간과 버전별 요약이 여기에 보여요. (시안)">요약 보기</button><button data-say="기록을 지웠어요. (시안)">기록 지우기</button></div>
+   <div class="row"><button data-say="기간과 버전별 요약이 여기에 보여요. (시안)">요약 보기</button><button id="logclear">기록 지우기…</button></div>
   </section>
  </div>
 </main>
@@ -176,7 +213,7 @@ function msg(who,text,time,tag){
  const meta=el('div','meta',time||'');const more=el('button','more','⋯');more.setAttribute('aria-label','메시지 메뉴');
  more.onclick=()=>menu(m);meta.append(more);m.append(meta);return add(m)}
 function menu(m){ask('이 메시지',['복사','캐릭터답지 않아요','감정이 갑자기 바뀌었어요','관계에 어울려요','지우기'],c=>{
- if(c==='지우기'){m.querySelector('.bub').textContent='지운 메시지예요';}else say(c==='복사'?'복사했어요. (시안)':'평가를 남겼어요.')})}
+ if(c==='지우기'){ask('이 메시지를 지울까요?',['영구 삭제','그만두기'],c2=>{if(c2==='영구 삭제')m.querySelector('.bub').textContent='지운 메시지예요'},'이 말에서 나온 기억 1건도 함께 지워져요.\n되돌릴 수 없어요.')}else say(c==='복사'?'복사했어요. (시안)':'평가를 남겼어요.')})}
 function seed(){log.textContent='';add(el('div','day','12월 12일 금요일'));
  msg('me','다음 주 월요일에 발표가 있어. 좀 떨리네','오후 9:10');
  msg('her','월요일이구나. 떨리는 건 신경 쓰고 있다는 거지.','');
@@ -197,12 +234,26 @@ async function reply(mine){
  const bub=wait.querySelector('.bub');bub.classList.remove('dots');
  for(let i=1;i<=full.length;i+=2){bub.textContent=full.slice(0,i);if(near())log.scrollTop=log.scrollHeight;await sleep(35)}
  wait.remove();msg('her',full,'지금');$('#live').textContent='답이 도착했어요'}
-$('#composer').onsubmit=e=>{e.preventDefault();const t=$('#text'),v=t.value.trim();if(!v||down)return;t.value='';
+$('#composer').onsubmit=e=>{e.preventDefault();const t=$('#text'),v=t.value.trim();if(!v||down)return;t.value='';syncSend();
  log.scrollTop=log.scrollHeight;const m=msg('me',v,'보내는 중');sleep(250).then(()=>{m.querySelector('.meta').firstChild.textContent='지금';reply(m)})};
 $('#text').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#composer').requestSubmit()}};
+const syncSend=()=>$('#send').disabled=down||!$('#text').value.trim();$('#text').addEventListener('input',syncSend);
 $('#jump').onclick=()=>{log.scrollTop=log.scrollHeight;$('#jump').hidden=true};
 log.onscroll=()=>{if(near())$('#jump').hidden=true};
-$('#find').oninput=e=>{const q=e.target.value.trim();log.querySelectorAll('.msg').forEach(m=>m.hidden=q&&!m.textContent.includes(q))};
+/* 찾기: 숨기지 않고 앞뒤 대화 속에서 결과를 차례로 보여 준다 */
+let hits=[],hi=-1;
+function findRun(){const q=$('#find').value.trim();log.querySelectorAll('.hit').forEach(m=>m.classList.remove('hit'));
+ hits=q?[...log.querySelectorAll('.msg')].filter(m=>m.querySelector('.bub').textContent.includes(q)):[];hi=hits.length-1;
+ $('#fprev').hidden=$('#fnext').hidden=hits.length<2;$('#findn').textContent=q?(hits.length?hits.length+'건':'없음'):'';showHit()}
+function showHit(){log.querySelectorAll('.hit').forEach(m=>m.classList.remove('hit'));if(hi<0)return;const m=hits[hi];m.classList.add('hit');m.scrollIntoView({block:'center'});$('#findn').textContent=(hi+1)+' / '+hits.length}
+$('#find').oninput=findRun;
+$('#find').onkeydown=e=>{if(e.key==='Enter'&&hits.length){e.preventDefault();hi=e.shiftKey?(hi+1)%hits.length:(hi-1+hits.length)%hits.length;showHit()}
+ if(e.key==='Escape'){$('#find').value='';findRun();$('#text').focus()}};
+$('#fprev').onclick=()=>{hi=(hi-1+hits.length)%hits.length;showHit()};$('#fnext').onclick=()=>{hi=(hi+1)%hits.length;showHit()};
+/* 날짜로 가기 */
+$('#dates').onclick=()=>{const days=[...log.querySelectorAll('.day')];const d=$('#dlg');d.textContent='';d.append(el('h2','','날짜로 가기'),el('p','meta','대화가 있는 날만 보여요. 오래된 대화는 올라가면 더 불러와요.'));
+ const box=el('div','dates');for(const day of days){const b=el('button','',day.textContent);b.onclick=()=>{d.close();day.scrollIntoView({block:'start'})};box.append(b)}
+ const close=el('button','','닫기');close.style.marginTop='12px';close.onclick=()=>d.close();d.append(box,close);d.showModal()};
 
 /* ---- 기억 ---- */
 const memories=[
@@ -225,11 +276,13 @@ function renderMem(){
  const see=el('button','link','대화에서 보기');see.onclick=()=>{go('chat');const t=m.src.slice(1,8);const hit=[...log.querySelectorAll('.msg')].find(x=>x.textContent.includes(t));
   if(hit){hit.scrollIntoView({block:'center'});hit.classList.add('flash');sleep(2000).then(()=>hit.classList.remove('flash'))}else say('시안의 대화에는 이 말이 없어요.')};
  const row=el('p');const edit=el('button','','고치기'),arc=el('button','',m.tab==='보관'?'되살리기':'보관'),del=el('button','bad','삭제…');
- edit.onclick=()=>{const i=el('input');i.type='text';i.value=m.text;i.style.width='100%';const s=el('button','main','저장');
-  s.onclick=()=>{if(!i.value.trim())return;m.text=i.value.trim();m.how='직접 고침';renderMem();say('고쳤어요. 이전 값은 앞으로 쓰지 않아요.')};d.querySelector('h2').replaceWith(i);row.replaceChildren(s);i.focus()};
+ edit.onclick=()=>{const i=el('input');i.type='text';i.value=m.text;i.style.width='100%';const s=el('button','main','저장'),cancel=el('button','','그만두기');
+  s.onclick=()=>{if(!i.value.trim())return;if(i.value.trim()===m.text){renderMem();return}m.text=i.value.trim();m.how='직접 고침';renderMem();say('고쳤어요. 이전 값은 앞으로 쓰지 않아요.')};
+  cancel.onclick=()=>renderMem();i.onkeydown=e=>{if(e.key==='Enter')s.click();if(e.key==='Escape')cancel.click()};
+  d.querySelector('h2').replaceWith(i);row.replaceChildren(s,' ',cancel);i.focus()};
  arc.onclick=()=>{m.tab=m.tab==='보관'?'사용 중':'보관';cur=null;renderMem()};
  del.onclick=()=>ask('이 기억을 영구 삭제할까요?',['영구 삭제','그만두기'],c=>{if(c!=='영구 삭제')return;memories.splice(memories.indexOf(m),1);cur=null;renderMem();say('지웠어요. 뒤의 답변에 같은 내용이 남았는지는 대화에서 찾아볼 수 있어요.')},
-  '함께 지워지는 것\n· 이 기억 1건\n· 같은 말에서 나온 다른 기억 1건\n· 원래 내 말 1개\n· 그에 대한 서하의 답 2개\n\n되돌릴 수 없어요.');
+  '지우지 않고 쓰지 않게만 하려면 "보관"을 쓰세요.\n\n함께 지워지는 것\n· 이 기억 1건\n· 같은 말에서 나온 다른 기억 1건\n· 원래 내 말 1개\n· 그에 대한 서하의 답 2개\n\n되돌릴 수 없어요.');
  row.append(edit,' ',arc,' ',del);if(m.tab==='이전 값')row.replaceChildren(del);d.append(see,row)}
 $('#mq').oninput=renderMem;
 
@@ -241,23 +294,29 @@ function go(id){for(const m of document.querySelectorAll('main'))m.hidden=m.id!=
  for(const b of document.querySelectorAll('nav button'))b.dataset.go===id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');if(id==='memory')renderMem()}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.go));
 document.querySelectorAll('[data-say]').forEach(b=>b.onclick=()=>say(b.dataset.say));
-addEventListener('keydown',e=>{if(!e.ctrlKey)return;const i={1:'chat',2:'memory',3:'settings'}[e.key];if(i){e.preventDefault();go(i)}if(e.key==='f'){e.preventDefault();go('chat');$('#find').focus()}});
-$('#wipe').onclick=()=>ask('대화와 기억을 모두 지울까요?',['영구 삭제','그만두기'],c=>{if(c==='영구 삭제'){log.textContent='';log.append(el('p','day','아직 나눈 이야기가 없어요. 서하에게 먼저 말을 걸어 보세요.'));memories.length=0;go('chat')}},'실제 앱에서는 "모두 삭제"를 직접 입력해야 해요.\n되돌릴 수 없어요.');
+addEventListener('keydown',e=>{if(!e.ctrlKey)return;const i={1:'chat',2:'memory',3:'character',4:'settings'}[e.key];if(i){e.preventDefault();go(i)}if(e.key==='f'){e.preventDefault();go('chat');$('#find').focus()}});
+$('#logclear').onclick=()=>ask('사용 기록을 지울까요?',['영구 삭제','그만두기'],c=>{if(c==='영구 삭제')say('사용 기록을 지웠어요. 대화와 기억은 그대로예요.')},'답변 수·걸린 시간·평가 기록이 지워져요. 대화와 기억은 그대로예요.');
+/* 설정은 바꾸는 즉시 저장하고 그 자리에 표시한다 */
+document.querySelectorAll('[data-save]').forEach(i=>i.onchange=()=>{const n=i.closest('.row');let t=n.querySelector('.saved');if(!t){t=el('span','meta saved');n.append(t)}
+ if(i.type==='number'&&(+i.value<1||+i.value>5000)){t.textContent='1~5000 사이로 넣어 주세요';return}t.textContent='저장됨'+(i.id==='mid'?' · 다음 답부터 적용':'');sleep(2500).then(()=>t.textContent='')});
+$('#wipe').onclick=()=>ask('대화와 기억을 모두 지울까요?',['먼저 내보내기','영구 삭제','그만두기'],c=>{if(c==='먼저 내보내기'){say('저장 위치를 고르는 창이 열려요. 내보낸 뒤 다시 지우기를 누르세요. (시안)');return}if(c==='영구 삭제'){log.textContent='';log.append(el('p','day','아직 나눈 이야기가 없어요. 서하에게 먼저 말을 걸어 보세요.'));memories.length=0;go('chat')}},'실제 앱에서는 "모두 삭제"를 직접 입력해야 해요.\n되돌릴 수 없어요.');
 
 /* ---- 첫 실행 ---- */
 const steps=[
  ['시작하기 전에','대화와 기억은 이 PC에 저장해요.\n답을 만들 때는 필요한 대화 내용이 OpenAI로 전송돼요.',null,'시작하기'],
  ['모델 연결','OpenAI API 키와 모델 ID를 넣어요. 시안에서는 입력받지 않아요.','key','연결 확인하고 다음'],
  ['검색 모델 받기','기억을 찾는 모델이에요. 약 4.5GB, 한 번만 받아요.','down','다음'],
+ ['캐릭터','바탕화면에 띄울 캐릭터 팩 폴더를 골라요. 없으면 건너뛰고 나중에 캐릭터 화면에서 넣을 수 있어요.','pack','다음'],
  ['알림과 시작','서하가 먼저 말을 걸면 알려 드려요.','opt','대화 시작']];
 function setup(i){const s=$('#setup');s.hidden=false;$('#app').hidden=true;s.textContent='';const [title,body,kind,next]=steps[i];
- const box=el('section');box.append(el('div','meta',(i+1)+' / 4'),el('h2','',title));const p=el('p','',body);p.style.whiteSpace='pre-line';box.append(p);
+ const box=el('section');box.append(el('div','meta',(i+1)+' / '+steps.length),el('h2','',title));const p=el('p','',body);p.style.whiteSpace='pre-line';box.append(p);
  const b=el('button','main',next);
  if(kind==='key'){for(const [l,v] of [['API 키','(시안)'],['모델 ID','gpt-6.2-sol']]){const r=el('label','row',l);const i2=el('input');i2.type='text';i2.value=v;i2.disabled=l==='API 키';r.append(i2);box.append(r)}}
  if(kind==='down'){const bar=el('progress');bar.max=100;bar.value=0;const t=el('div','meta','받는 중 0%');box.append(bar,t,el('button','link','이미 받은 폴더에서 가져오기'));b.disabled=true;
   const timer=setInterval(()=>{bar.value+=5;t.textContent='받는 중 '+bar.value+'%';if(bar.value>=100){clearInterval(timer);t.textContent='받기와 확인을 마쳤어요.';b.disabled=false}},150)}
+ if(kind==='pack'){const r=el('div','row');const pick=el('button','','폴더 고르기');pick.onclick=()=>say('폴더를 고르는 창이 열려요. (시안)');const skip=el('button','link','건너뛰기');skip.onclick=()=>setup(i+1);r.append(pick,skip);box.append(r)}
  if(kind==='opt'){for(const [l,on] of [['PC 알림',true],['알림에 메시지 내용 보이기',false],['로그인할 때 자동 실행',true]]){const r=el('label','row',l);const c=el('input');c.type='checkbox';c.checked=on;r.append(c);box.append(r)}}
- b.onclick=()=>{if(i<3)setup(i+1);else{s.hidden=true;$('#app').hidden=false;go('chat')}};
+ b.onclick=()=>{if(i<steps.length-1)setup(i+1);else{s.hidden=true;$('#app').hidden=false;go('chat')}};
  const row=el('div','row');if(i){const back=el('button','','이전');back.onclick=()=>setup(i-1);row.append(back)}row.append(b);box.append(row);s.append(box)}
 
 /* ---- 시안 조작 ---- */
@@ -270,11 +329,11 @@ document.querySelectorAll('[data-demo]').forEach(b=>b.onclick=async()=>{const k=
  if(k==='fail'){failNext=true;status('연결됨');$('#text').value='내일 잘할 수 있을까';$('#composer').requestSubmit()}
  if(k==='warm'){status('기억을 펼치는 중 (첫 답이 늦을 수 있어요)')}
  if(k==='down'){down=true;status('앱 안의 서버가 멈췄어요. "정상"을 누르면 다시 시작해요.');$('#send').disabled=true}
- if(k==='ok'){down=false;status('연결됨');$('#send').disabled=false}
+ if(k==='ok'){down=false;status('연결됨');syncSend()}
  if(k==='proactive'){log.querySelectorAll('.new').forEach(n=>n.remove());const mark=add(el('div','new','여기부터 새 메시지'));const m=msg('her','발표 어땠어? 끝났으면 천천히 말해 줘.','방금','약속');
   const t=$('#toast');t.textContent='서하\n'+($('#preview').checked?'발표 어땠어? 끝났으면…':'먼저 말을 걸었어요');t.style.whiteSpace='pre-line';t.hidden=false;
   t.onclick=()=>{t.hidden=true;go('chat');m.scrollIntoView({block:'center'});m.classList.add('flash');$('#text').focus();sleep(2000).then(()=>m.classList.remove('flash'))}}});
 if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark';
-seed();renderMem();
+seed();renderMem();syncSend();
 </script>
 </html>
