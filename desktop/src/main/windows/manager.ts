@@ -81,7 +81,7 @@ function windowOptions(kind: WindowKind): BrowserWindowConstructorOptions {
   const floating = { frame: false, resizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true }
   switch (kind) {
     case 'app':
-      return { width: 1100, height: 760, minWidth: 720, minHeight: 520, title: '서하' }
+      return { width: 1100, height: 760, minWidth: 760, minHeight: 560, title: '서하' }
     case 'overlay':
       return { ...corner(420, 640), ...floating, transparent: true, hasShadow: false, skipTaskbar: true,
         backgroundColor: '#00000000' }

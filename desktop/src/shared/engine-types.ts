@@ -11,6 +11,41 @@ export interface EngineEvent {
   retryable?: boolean
   redacted?: boolean
   messages?: { message_id: string; index: number; text: string }[]
+  channel?: string
+  /** message.read */
+  message_ids?: string[]
+  reply_to?: string[]
+  /** turn.failed의 원인(E5). */
+  detail_code?: string
+  /** turn.scheduled */
+  read_at?: string
+  not_before?: string
+  /** history.redacted, reply.truncated */
+  target_seq?: number
+  message_index?: number
+  chars?: number
+  truncated?: boolean
+  /** proactive.sent */
+  trigger?: { id: string; kind: string }
+}
+
+/** 서하가 지금 하는 일(세계 모델). SSE presence 프레임과 presence.get이 준다. */
+export interface Presence {
+  activity: string
+  label: string
+  place: string | null
+  outfit: string | null
+  busy: number
+  awake: boolean
+  props: string[]
+  pose: string | null
+}
+
+export interface SearchHit {
+  seq: number
+  at: string
+  snippet: string
+  channel: string
 }
 
 export interface EventsPage {

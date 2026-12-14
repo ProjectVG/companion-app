@@ -15,8 +15,13 @@ export const state: StateApi = {
 }
 
 export const conv: ConvApi = {
-  send: (text) => ipcRenderer.invoke(CHANNEL.convSend, { text }),
-  page: (limit) => ipcRenderer.invoke(CHANNEL.convPage, { limit }),
+  send: (text, messageId) => ipcRenderer.invoke(CHANNEL.convSend, { text, messageId }),
+  page: (limit, beforeAt) => ipcRenderer.invoke(CHANNEL.convPage, { limit, beforeAt }),
+  retry: (turnId, attempt) => ipcRenderer.invoke(CHANNEL.convRetry, { turnId, attempt }),
+  search: (query) => ipcRenderer.invoke(CHANNEL.convSearch, { query }),
+  remove: (seq) => ipcRenderer.invoke(CHANNEL.convDelete, { seq }),
+  draft: (text) => ipcRenderer.invoke(CHANNEL.convDraft, { text }),
+  seen: () => ipcRenderer.invoke(CHANNEL.convSeen),
   onEvents: (listener) => on(CHANNEL.convEvents, listener),
   onDelta: (listener) => on(CHANNEL.convDelta, listener),
 }

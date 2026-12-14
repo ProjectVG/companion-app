@@ -1,4 +1,4 @@
-import { app, session } from 'electron'
+import { app, powerMonitor, session } from 'electron'
 import { join } from 'node:path'
 import { CHANNEL, type WindowKind } from '../shared/ipc'
 import { loadConfig } from './config/env'
@@ -6,6 +6,7 @@ import { EventHub } from './hub/events'
 import { registerHandlers } from './ipc/handlers'
 import { Logger } from './log/logger'
 import { ModelPreparer } from './models/prepare'
+import { SettingsStore } from './settings/app-settings'
 import { packUrl } from './pack/path'
 import { handlePackProtocol, registerPackScheme } from './pack/protocol'
 import { Store } from './state/store'
@@ -38,7 +39,8 @@ async function main(): Promise<void> {
   await app.whenReady()
 
   const logger = new Logger(config.logs)
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) =>
+    callback(permission === 'clipboard-sanitized-write'))
   handlePackProtocol(config.packDir)
 
   const paths = { python: config.python, source: config.engineSource, dataDir: join(config.userData, 'engine') }
@@ -49,10 +51,15 @@ async function main(): Promise<void> {
   supervisor.on('status', (status) => logger.info('engine.phase', { phase: status.phase, detail: status.detail }))
 
   const store = new Store((patch) => windows.send(ALL, CHANNEL.statePatch, patch))
+  const settings = new SettingsStore(join(config.userData, 'app-settings.json'))
   const hub = new EventHub(supervisor, store, {
     events: (events) => windows.send(CONVERSATION, CHANNEL.convEvents, events),
     delta: (delta) => windows.send(CONVERSATION, CHANNEL.convDelta, delta),
+    watching: () => windows.get('app')?.isFocused() ?? false,
   })
+  hub.setAvailability({ dnd: settings.current.doNotDisturb })
+  powerMonitor.on('lock-screen', () => hub.setAvailability({ locked: true }))
+  powerMonitor.on('unlock-screen', () => hub.setAvailability({ locked: false }))
   const models = new ModelPreparer({
     dir: modelsDir(paths),
     launch: () => modelsLaunch(paths),
@@ -63,7 +70,7 @@ async function main(): Promise<void> {
     onStderr: (line) => logger.engineStderr(line),
   })
   registerHandlers({
-    windows, store, hub, models,
+    windows, store, hub, models, settings,
     overlayConfig: { modelUrl: config.packDir && config.model ? packUrl(config.model) : null },
   })
 
