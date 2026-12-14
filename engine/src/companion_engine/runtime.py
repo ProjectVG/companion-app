@@ -214,8 +214,14 @@ class Companion:
     # 전송 계약: 소켓 없이 쓰는 공개 스트림과 상태
 
     def health(self):
+        with self.gate.lock:
+            epoch = self.gate.epoch
         return {"ok": True, "config_version": self.config_version,
-                "memory_ready": self._memory_ready}
+                "memory_ready": self._memory_ready, "session_epoch": epoch}
+
+    def wait_ready(self, timeout=None):
+        """예열이 끝날 때까지(성공·실패 모두) 기다린다. 시한 안에 끝나면 True."""
+        return self._warmup_done.wait(timeout)
 
     def start_warmup(self, load):
         """검색 모델 같은 느린 준비를 백그라운드로 실행한다. 첫 턴은 끝날 때까지 기다린다.
@@ -236,8 +242,14 @@ class Companion:
 
         threading.Thread(target=run, daemon=True, name="warmup").start()
 
-    def open_stream(self, after_seq=0):
-        """확정 이벤트·휘발성 초안 스트림을 연다. 다 쓰면 close()를 부른다."""
+    def open_stream(self, after_seq=0, *, tail=None):
+        """확정 이벤트·휘발성 초안 스트림을 연다. 다 쓰면 close()를 부른다.
+
+        tail을 주면 after_seq 대신 마지막 tail개 앞에서 시작한다(seq는 1부터 1씩 늘어난다).
+        """
+        if tail is not None:
+            with self.gate.lock:
+                after_seq = max(0, self.engine.last_seq - tail)
         return EventStream(self, after_seq)
 
     def read_stream_page(self, cursor, seen_epoch):
