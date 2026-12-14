@@ -22,7 +22,9 @@ from pathlib import Path
 from .runtime import APP_VERSION, Companion, EchoResponder, UnconfiguredResponder
 from .search_models import (BACKENDS, DEFAULT_BACKEND, build_search_models, missing_models,
                             resolve_backend)
+from .datadir import DataDirLocked, lock_data_dir
 from .server import CompanionServer
+from .store import SchemaTooNew
 from .model import EvaluationBudget, GeminiModel
 from .openai_api import OpenAIModel, load_prices
 from .usage import DEFAULT_DAILY_CALL_LIMIT, DailyUsageMeter
@@ -76,6 +78,17 @@ def _emit(stream, payload):
         stream.flush()
     except (OSError, ValueError):
         pass
+
+
+FATAL_EXIT = {"data_locked": 3, "schema_too_new": 4}
+
+
+def _fatal(protocol, code):
+    """앱이 원인을 알 수 있게 알리고 끝낸다(E4·E13)."""
+    if protocol is not None:
+        _emit(protocol, {"event": "fatal", "code": code})
+    print(f"시작할 수 없습니다: {code}", file=sys.stderr)
+    return FATAL_EXIT[code]
 
 
 def main(argv=None):
@@ -136,6 +149,10 @@ def main(argv=None):
         threading.Thread(target=watch, daemon=True, name="stdin-watch").start()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    try:
+        data_lock = lock_data_dir(args.data_dir)    # 프로세스가 끝날 때까지 유지한다.
+    except DataDirLocked:
+        return _fatal(protocol, "data_locked")
     responder = EchoResponder() if args.responder == "echo" else UnconfiguredResponder()
     usage_meter = None
     model = None
@@ -171,10 +188,14 @@ def main(argv=None):
                                 embedder=embedder, reranker=reranker,
                                 persona=default_character()["persona"])
     analyzer = EventAnalyzer(model) if model is not None else None
-    companion = Companion(Path(args.data_dir) / "companion.sqlite3",
-                          responder=responder, analyzer=analyzer,
-                          memory_factory=memory_factory, usage_meter=usage_meter,
-                          app_version=args.app_version)
+    try:
+        companion = Companion(Path(args.data_dir) / "companion.sqlite3",
+                              responder=responder, analyzer=analyzer,
+                              memory_factory=memory_factory, usage_meter=usage_meter,
+                              app_version=args.app_version, first_meeting=args.managed)
+    except SchemaTooNew:
+        data_lock.close()
+        return _fatal(protocol, "schema_too_new")
     if warmup is not None:
         companion.start_warmup(warmup)
     token = os.environ.get("COMPANION_TOKEN") or None
@@ -195,6 +216,7 @@ def main(argv=None):
         finally:
             server.stop(join_timeout=1)
             companion.close()
+            data_lock.close()
             sys.stdout = protocol
         return 0
     print(f"서버 실행 중: {server.address}  (응답 생성기: {responder.name}, Ctrl+C로 종료)")
@@ -210,6 +232,7 @@ def main(argv=None):
     finally:
         server.stop()
         companion.close()
+        data_lock.close()
     return 0
 
 

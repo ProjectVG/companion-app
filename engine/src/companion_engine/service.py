@@ -8,6 +8,7 @@ next(timeout)의 반환값:
 - ("events", page, last_seq) : 확정 이벤트 페이지. last_seq가 새 커서다.
 - ("delta", payload)         : 진행 중인 답변 초안(휘발성).
 - ("reset", None)            : 클라이언트 사본을 비우고 처음부터 다시 읽어야 한다.
+- ("presence", payload)      : 캐릭터의 지금 상태(휘발성, 로그에 없음).
 - None                       : 보낼 것이 없다(keepalive 시점).
 
 불변 조건: 페이지 읽기와 epoch 확인은 한 lock 구간에서 한다(source가 보장). 소켓 쓰기는
@@ -42,6 +43,8 @@ class EventStream:
                 update = self._channel.get(timeout=timeout)
             except queue.Empty:
                 return None
+            if update.get("type") == "presence":
+                return ("presence", update)
             if (update.get("type") == "reply.delta"
                     and self._source.delta_is_current(update)):
                 # 밑줄로 시작하는 키는 내부 정보다. SSE v1 페이로드에는 싣지 않는다.

@@ -412,6 +412,19 @@ class MemlabMemory:
 
     def wipe(self):
         self.engine.delete_user(self.user_id)
+        self.store.conn.commit()
+        self.store.conn.execute("VACUUM")
+        self._wipe_vector_cache()
+
+    def _wipe_vector_cache(self):
+        """검색 벡터 캐시(memlab-cache)는 원문에서 만든 값이라 전체 삭제 때 함께 지운다."""
+        embedder = getattr(self.engine, "embedder", None)
+        disk, path = getattr(embedder, "_disk", None), getattr(embedder, "path", None)
+        if disk is None or path is None:
+            return
+        disk.clear()
+        embedder._dirty = False
+        Path(path).unlink(missing_ok=True)
 
     def close(self):
         self.store.conn.close()

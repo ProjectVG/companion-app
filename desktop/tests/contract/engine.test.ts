@@ -43,7 +43,8 @@ describe('엔진 관리 실행과 SSE', () => {
     const result = await hub.send('계약 시험')
     expect(result.ok).toBe(true)
     await vi.waitFor(() => expect(types()).toContain('reply.completed'), wait)
-    expect(types()[0]).toBe('input.accepted')
+    // 관리 실행은 대화가 없으면 서하의 첫 인사를 먼저 남긴다.
+    expect(types().slice(0, 2)).toEqual(['proactive.sent', 'input.accepted'])
     expect(store.current.conversation.lastSeq).toBe(received.at(-1)!.seq)
     expect(store.current.engine.sessionEpoch).toMatch(/^[0-9a-f]{32}$/)
     expect(hub.page(1)).toEqual({ events: [received.at(-1)], has_more: true })
@@ -53,8 +54,9 @@ describe('엔진 관리 실행과 SSE', () => {
     const before = store.current.engine.sessionEpoch
     await client().control({ type: 'data.wipe', confirm: 'DELETE_ALL' })
     await vi.waitFor(() => {
-      expect(hub.page(10).events).toEqual([])
-      expect(store.current.conversation.lastSeq).toBe(0)
+      // 지난 대화는 없고 첫 인사만 새로 남는다.
+      expect(hub.page(10).events.map((event) => [event.seq, event.type])).toEqual([[1, 'proactive.sent']])
+      expect(store.current.conversation.lastSeq).toBe(1)
       expect(store.current.engine.sessionEpoch).not.toBe(before)
       expect(store.current.conversation.connected).toBe(true)
     }, wait)
@@ -66,12 +68,13 @@ describe('엔진 관리 실행과 SSE', () => {
     await vi.waitFor(() => expect(types()).toContain('reply.completed'), wait)
     const before = store.current.engine.sessionEpoch
     const count = received.length
+    const total = hub.page(50).events.length
     process.kill(supervisor.pid!)
     await vi.waitFor(() => {
       expect(store.current.engine.sessionEpoch).not.toBe(before)
       expect(store.current.conversation.connected).toBe(true)
-      expect(hub.page(50).events).toHaveLength(count)
+      expect(hub.page(50).events).toHaveLength(total)
     }, wait)
-    expect(received.length).toBe(count * 2)
+    expect(received.length).toBe(count + total)
   })
 })

@@ -14,11 +14,14 @@ import time
 import urllib.error
 import urllib.request
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlsplit
 
 from .ports import ModelText, ResponderError, TextDelta
 
 API_URL = "https://api.openai.com/v1/responses"
 API_KEY_ENV = "OPENAI_API_KEY"
+URL_OVERRIDE_ENV = "COMPANION_OPENAI_URL"
+_LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 DEFAULT_TIMEOUT_SECONDS = 60.0
 MAX_OUTPUT_TOKENS = 2048
 _MTOK = Decimal(1_000_000)
@@ -37,6 +40,18 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 _OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def api_url(environ=None):
+    """기본 주소. 시험용 대체 주소(E11)는 키가 밖으로 나가지 않게 루프백만 받는다."""
+    environ = os.environ if environ is None else environ
+    override = (environ.get(URL_OVERRIDE_ENV) or "").strip()
+    if not override:
+        return API_URL
+    parts = urlsplit(override)
+    if parts.scheme != "http" or parts.hostname not in _LOOPBACK:
+        raise ValueError("COMPANION_OPENAI_URL must be a loopback http address")
+    return override
 
 
 def urllib_transport(url, headers, body, timeout):
@@ -82,10 +97,23 @@ def _events(response):
                 yield json.loads(payload)
 
 
-def _http_failure(status):
+def _quota_exhausted(response):
+    """429 본문의 error.code만 본다. 본문은 남기지 않는다."""
+    try:
+        body = json.loads(response.read(4096))
+        return body["error"]["code"] == "insufficient_quota"
+    except Exception:  # noqa: BLE001 - 모양을 알 수 없으면 일시 제한으로 본다.
+        return False
+
+
+def _http_failure(status, response=None):
     if status in (401, 403):
         return ResponderError("auth_failed", retryable=False)
+    if status == 404:
+        return ResponderError("model_not_found", retryable=False)
     if status == 429:
+        if _quota_exhausted(response):
+            return ResponderError("quota_exceeded", retryable=False)
         return ResponderError("rate_limited", retryable=True)
     if status >= 500:
         return ResponderError("provider_error", retryable=True)
@@ -108,6 +136,7 @@ class OpenAIModel:
         self.timeout = timeout
         self._transport = transport or urllib_transport
         self._environ = environ             # None이면 호출 시점의 os.environ
+        self.url = api_url(environ)
 
     def _api_key(self):
         environ = os.environ if self._environ is None else self._environ
@@ -154,11 +183,11 @@ class OpenAIModel:
         response = None
         try:
             try:
-                status, response = self._transport(API_URL, headers, body, self.timeout)
+                status, response = self._transport(self.url, headers, body, self.timeout)
                 del headers, body
                 timings["setup"] = elapsed()
                 if not 200 <= status < 300:
-                    raise _http_failure(status)     # 오류 본문은 읽지도 남기지도 않는다.
+                    raise _http_failure(status, response)   # 오류 본문은 남기지 않는다.
                 parts, final = [], None
                 for event in _events(response):
                     kind = event.get("type")

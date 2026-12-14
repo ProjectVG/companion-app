@@ -10,6 +10,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 
 from .store import ListEventStore
+from .world.channels import valid_channel, valid_context
 
 VERSION = 1
 MAX_ID_LENGTH = 128
@@ -20,11 +21,28 @@ TRIGGER_KINDS = frozenset(
     {"promise", "check_in", "long_gap", "anniversary", "character_life"}
 )
 TEXT_EVENT_TYPES = frozenset({"input.accepted", "reply.completed", "proactive.sent"})
+# (필수, 선택). 필수 ⊆ 요청 ⊆ 필수+선택이어야 하고 모르는 필드는 거부한다(engine-api 2절).
 _REQUEST_FIELDS = {
-    "input.submit": {"v", "type", "message_id", "text"},
-    "turn.retry": {"v", "type", "turn_id", "failed_attempt"},
-    "events.read": {"v", "type", "after_seq"},
+    "input.submit": ({"v", "type", "message_id", "text"}, {"channel", "context"}),
+    "turn.retry": ({"v", "type", "turn_id", "failed_attempt"}, set()),
+    "events.read": ({"v", "type", "after_seq"}, set()),
 }
+PACED_CHANNELS = frozenset({"messenger"})   # 사람 속도로 읽고 답하는 채널(L5)
+
+
+def _channel_fields(channel):
+    """응답 이벤트의 channel. direct(기본)면 생략한다(engine-api L4)."""
+    return {"channel": channel} if channel and channel != "direct" else {}
+
+
+def truncate_messages(messages, message_index, chars):
+    """message_index번째 메시지의 앞 chars글자까지만 남긴 본문 목록. 남는 게 없으면 []."""
+    kept = [m for m in messages[:message_index]]
+    if 0 <= message_index < len(messages):
+        head = messages[message_index][:chars]
+        if head.strip():
+            kept.append(head)
+    return kept
 
 
 def _utc_now():
@@ -77,15 +95,20 @@ class ConversationEngine:
         request_type = request.get("type")
         if not isinstance(request_type, str):
             return _rejected("invalid_request")
-        if set(request) != _REQUEST_FIELDS.get(request_type):
+        fields = _REQUEST_FIELDS.get(request_type)
+        if fields is None or not fields[0] <= set(request) <= fields[0] | fields[1]:
             return _rejected("invalid_request")
         if request_type == "input.submit":
-            return self._submit(request["message_id"], request["text"])
+            channel = request.get("channel", "direct")
+            context = request.get("context")
+            if not valid_channel(channel) or (context is not None and not valid_context(context)):
+                return _rejected("invalid_request")
+            return self._submit(request["message_id"], request["text"], channel, context)
         if request_type == "turn.retry":
             return self._retry(request["turn_id"], request["failed_attempt"])
         return self._read(request["after_seq"])
 
-    def _submit(self, message_id, text):
+    def _submit(self, message_id, text, channel="direct", context=None):
         if not (_is_id(message_id) and _is_text(text)):
             return _rejected("invalid_request")
         for event in self._events:
@@ -96,7 +119,9 @@ class ConversationEngine:
                 status = "duplicate"
                 break
         else:
-            event = self._append("input.accepted", message_id=message_id, text=text)
+            event = self._append("input.accepted", message_id=message_id, text=text,
+                                 **_channel_fields(channel),
+                                 **({"context": context} if context else {}))
             status = "accepted"
         return _response(
             "input.receipt", message_id=message_id, status=status, seq=event["seq"]
@@ -144,28 +169,79 @@ class ConversationEngine:
 
     # 엔진 내부: 응답 생성기와 선제 대화 정책이 호출한다.
 
-    def start_turn(self):
-        """생성할 턴을 시작해 turn.started 이벤트를 돌려준다. 없으면 None."""
+    def start_turn(self, now=None):
+        """생성할 턴을 시작해 turn.started 이벤트를 돌려준다. 없으면 None.
+
+        now(datetime)를 주면 사람 속도 채널의 not_before와 자동 재예약 시각을 지킨다.
+        """
         turn = self._latest_turn()
         if turn and turn["state"] == "running":
             return None
         if turn and turn["state"] == "queued":
             turn_id, attempt = turn["turn_id"], turn["attempt"]
-            reply_to = turn["reply_to"]
+            reply_to, channel = turn["reply_to"], turn["channel"]
         else:
-            reply_to = self._pending_inputs()
-            if not reply_to:
+            group = self.pending_group()
+            if not group:
+                if now is None or not self._due_auto_retry(turn, now):
+                    return None
+                self._append("turn.retry_accepted", turn_id=turn["turn_id"],
+                             attempt=turn["attempt"] + 1)
+                return self.start_turn(now)
+            channel = group[0].get("channel")
+            turn_id, attempt = self.next_turn_id(), 1
+            if now is not None and self._waiting(turn_id, group, now):
                 return None
-            started = {
-                e["turn_id"] for e in self._events if e["type"] == "turn.started"
-            }
-            turn_id, attempt = f"turn-{len(started) + 1}", 1
-        event = self._append(
-            "turn.started", turn_id=turn_id, attempt=attempt, reply_to=reply_to
-        )
+            reply_to = [e["message_id"] for e in group]
+        event = self._append("turn.started", turn_id=turn_id, attempt=attempt,
+                             reply_to=reply_to, **_channel_fields(channel))
         return deepcopy(event)
 
-    def complete_turn(self, turn_id, attempt, text, *, messages=None):
+    def _waiting(self, turn_id, group, now):
+        """사람 속도 대기 중인가. 뒤에 바로 답해야 할 다른 채널의 말이 쌓이면 더 기다리지 않는다."""
+        if group[0].get("channel") not in PACED_CHANNELS:
+            return False
+        if len(self._pending_inputs()) > len(group):
+            return False
+        scheduled = self.scheduled(turn_id)
+        return bool(scheduled) and now < datetime.fromisoformat(scheduled["not_before"])
+
+    def _due_auto_retry(self, turn, now):
+        if not turn or turn["state"] != "failed" or not turn["retryable"]:
+            return False
+        scheduled = self.scheduled(turn["turn_id"])
+        return bool(scheduled and scheduled.get("auto_retry")
+                    and scheduled.get("attempt") == turn["attempt"] + 1
+                    and now >= datetime.fromisoformat(scheduled["not_before"]))
+
+    def next_turn_id(self):
+        started = {e["turn_id"] for e in self._events if e["type"] == "turn.started"}
+        return f"turn-{len(started) + 1}"
+
+    def pending_group(self):
+        """아직 턴에 들지 않은 입력 중 맨 앞부터 채널이 같은 묶음(input.accepted 목록)."""
+        pending = set(self._pending_inputs())
+        group = []
+        for event in self._events:
+            if event["type"] != "input.accepted" or event["message_id"] not in pending:
+                continue
+            if group and event.get("channel") != group[0].get("channel"):
+                break
+            group.append(event)
+        return group
+
+    def scheduled(self, turn_id):
+        """turn_id의 마지막 turn.scheduled 이벤트. 없으면 None."""
+        for event in reversed(self._events):
+            if event["type"] == "turn.scheduled" and event["turn_id"] == turn_id:
+                return event
+        return None
+
+    def schedule_turn(self, turn_id, *, read_at, not_before, **extra):
+        return deepcopy(self._append("turn.scheduled", turn_id=turn_id,
+                                     read_at=read_at, not_before=not_before, **extra))
+
+    def complete_turn(self, turn_id, attempt, text, *, messages=None, truncated=False):
         """답변을 확정한다. 지난 시도의 늦은 결과는 버리고 False를 돌려준다."""
         if not _is_text(text):
             raise ValueError("reply text must not be empty")
@@ -174,20 +250,41 @@ class ConversationEngine:
             raise ValueError("invalid reply messages")
         if not self.is_running(turn_id, attempt):
             return False
-        reply_to = self._turn(turn_id)["reply_to"]
+        turn = self._turn(turn_id)
+        reply_to = turn["reply_to"]
+        if turn["channel"] in PACED_CHANNELS:
+            self._mark_read(turn_id)
         self._append(
             "reply.completed",
             turn_id=turn_id,
             attempt=attempt,
             reply_to=reply_to,
             text=text,
+            **_channel_fields(turn["channel"]),
+            **({"truncated": True} if truncated else {}),
             **({"messages": [{"message_id": f"{turn_id}:{attempt}:{index}",
                               "index": index, "text": message}
                              for index, message in enumerate(parts)]} if messages is not None else {}),
         )
         return True
 
-    def fail_turn(self, turn_id, attempt, code, *, retryable=True):
+    def _mark_read(self, turn_id):
+        """답이 성공했을 때만 읽음을 확정한다(L5). at은 읽었어야 할 시각(과거)이다."""
+        inputs = self.turn_inputs(turn_id)
+        read = {m for e in self._events if e["type"] == "message.read" for m in e["message_ids"]}
+        unread = [e for e in inputs["carried_over"] + inputs["reply_to"]
+                  if e.get("channel") in PACED_CHANNELS and e["message_id"] not in read]
+        if not unread:
+            return
+        now = datetime.fromisoformat(self._clock())
+        scheduled = self.scheduled(turn_id)
+        at = datetime.fromisoformat(scheduled["read_at"]) if scheduled else now
+        latest = max(datetime.fromisoformat(e["at"]) for e in unread)
+        at = min(max(at, latest), now)
+        self._append("message.read", message_ids=[e["message_id"] for e in unread],
+                     at=at.astimezone(timezone.utc).isoformat())
+
+    def fail_turn(self, turn_id, attempt, code, *, retryable=True, detail_code=None):
         """시도를 실패로 확정한다. 지난 시도의 늦은 결과는 버린다."""
         if code not in FAILURE_CODES:
             raise ValueError("unknown failure code")
@@ -199,10 +296,33 @@ class ConversationEngine:
             attempt=attempt,
             code=code,
             retryable=retryable,
+            **({"detail_code": detail_code} if detail_code else {}),
+            **_channel_fields(self._turn(turn_id)["channel"]),
         )
         return True
 
-    def send_proactive(self, trigger_id, trigger_kind, text):
+    def truncate_reply(self, seq, message_index, chars):
+        """이미 확정한 답을 말한 곳까지만 남긴다(E17). redact처럼 제자리에서 고친다."""
+        target = self._events[seq - 1]
+        parts = [m["text"] for m in target.get("messages") or []] or [target["text"]]
+        kept = truncate_messages(parts, message_index, chars)
+        if not kept or kept == parts:
+            return False
+        changed = {**deepcopy(target), "text": "\n\n".join(kept), "truncated": True}
+        if "messages" in changed:
+            changed["messages"] = [{**message, "text": text}
+                                   for message, text in zip(changed["messages"], kept)]
+        marker = self._make_event("reply.truncated", target_seq=seq,
+                                  message_index=message_index, chars=chars)
+        transaction = getattr(self._store, "transaction", None)
+        with transaction() if transaction else nullcontext():
+            self._store.replace(changed)
+            self._store.append(marker)
+        self._events[seq - 1] = changed
+        self._events.append(marker)
+        return True
+
+    def send_proactive(self, trigger_id, trigger_kind, text, *, channel=None):
         """계약의 불변 조건을 지킬 수 있을 때만 먼저 말을 건다. 아니면 None.
 
         허용 시간·빈도 판단(INIT-03)은 호출자인 정책의 책임이다.
@@ -225,8 +345,17 @@ class ConversationEngine:
             "proactive.sent",
             trigger={"id": trigger_id, "kind": trigger_kind},
             text=text,
+            **_channel_fields(channel),
         )
         return deepcopy(event)
+
+    def send_greeting(self, text, *, channel="messenger"):
+        """첫 만남 인사. 대화가 아직 없을 때만 남긴다(모델 호출 없음, 하루 횟수에 세지 않는다)."""
+        if any(e["type"] in TEXT_EVENT_TYPES for e in self._events) or not _is_text(text):
+            return None
+        return deepcopy(self._append(
+            "proactive.sent", trigger={"id": "first_meeting", "kind": "first_meeting"},
+            text=text, **_channel_fields(channel)))
 
     def redact(self, seq):
         """사용자가 요청한 원문 삭제(CTRL-04·07). 계약의 유일한 로그 변경 예외다.
@@ -302,7 +431,7 @@ class ConversationEngine:
 
     # 로그에서 상태 계산
 
-    def _make_event(self, event_type, **fields):
+    def _make_event(self, event_type, /, **fields):
         return {
             "seq": len(self._events) + 1,
             "type": event_type,
@@ -328,6 +457,7 @@ class ConversationEngine:
                 continue
             if event["type"] == "turn.started":
                 turns[turn_id] = {
+                    "channel": event.get("channel"),
                     "turn_id": turn_id,
                     "attempt": event["attempt"],
                     "reply_to": list(event["reply_to"]),
@@ -345,7 +475,8 @@ class ConversationEngine:
     def _latest_turn(self):
         # 재시도는 최신 턴에만 허용되므로 마지막 턴 이벤트가 최신 턴의 것이다.
         for event in reversed(self._events):
-            if "turn_id" in event:
+            # turn.scheduled는 아직 시작하지 않은 턴을 가리킬 수 있다.
+            if "turn_id" in event and event["type"] != "turn.scheduled":
                 return self._turn(event["turn_id"])
         return None
 

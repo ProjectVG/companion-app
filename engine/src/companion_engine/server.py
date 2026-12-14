@@ -163,6 +163,8 @@ class _Handler(BaseHTTPRequestHandler):
                     send("reset", {}, 0)
                 elif item[0] == "delta":
                     send("delta", item[1])
+                elif item[0] == "presence":
+                    send("presence", item[1])
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
         finally:
