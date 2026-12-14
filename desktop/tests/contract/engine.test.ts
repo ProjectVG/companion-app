@@ -1,0 +1,77 @@
+/** 실제 엔진(echo 응답기)을 관리 실행으로 띄워 main의 연결 계층과 왕복을 확인한다. 모델 호출 없음. */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { EngineClient } from '../../src/main/clients/engine'
+import { EventHub } from '../../src/main/hub/events'
+import { Store } from '../../src/main/state/store'
+import { engineLaunch } from '../../src/main/supervisor/engine'
+import { ProcessSupervisor } from '../../src/main/supervisor/process'
+import type { EngineEvent } from '../../src/shared/engine-types'
+
+const source = fileURLToPath(new URL('../../../engine/src', import.meta.url))
+const python = process.env.COMPANION_PYTHON || 'python'
+const wait = { timeout: 20_000, interval: 50 }
+
+describe('엔진 관리 실행과 SSE', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'contract-'))
+  const received: EngineEvent[] = []
+  const supervisor = new ProcessSupervisor({
+    launch: () => engineLaunch({ python, source, dataDir: dir }, 'echo', '0.0.0-test'),
+    restartDelaysMs: [50],
+  })
+  const store = new Store(() => {})
+  const hub = new EventHub(supervisor, store, { events: (events) => received.push(...events), delta: () => {} },
+    { backoffMs: [50] })
+  const client = () => new EngineClient(supervisor.status.endpoint!)
+  const types = () => received.map((event) => event.type)
+
+  beforeAll(async () => {
+    supervisor.start()
+    await vi.waitFor(() => expect(store.current.conversation.connected).toBe(true), wait)
+  })
+
+  afterAll(async () => {
+    hub.close()
+    await supervisor.stop()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('보낸 말의 답이 SSE로 온다', async () => {
+    const result = await hub.send('계약 시험')
+    expect(result.ok).toBe(true)
+    await vi.waitFor(() => expect(types()).toContain('reply.completed'), wait)
+    expect(types()[0]).toBe('input.accepted')
+    expect(store.current.conversation.lastSeq).toBe(received.at(-1)!.seq)
+    expect(store.current.engine.sessionEpoch).toMatch(/^[0-9a-f]{32}$/)
+    expect(hub.page(1)).toEqual({ events: [received.at(-1)], has_more: true })
+  })
+
+  it('wipe 뒤에는 reset하고 새 epoch를 쓴다', async () => {
+    const before = store.current.engine.sessionEpoch
+    await client().control({ type: 'data.wipe', confirm: 'DELETE_ALL' })
+    await vi.waitFor(() => {
+      expect(hub.page(10).events).toEqual([])
+      expect(store.current.conversation.lastSeq).toBe(0)
+      expect(store.current.engine.sessionEpoch).not.toBe(before)
+      expect(store.current.conversation.connected).toBe(true)
+    }, wait)
+  })
+
+  it('엔진이 죽으면 다시 띄우고 epoch가 달라 처음부터 다시 읽는다', async () => {
+    received.length = 0
+    await hub.send('재시작 전')
+    await vi.waitFor(() => expect(types()).toContain('reply.completed'), wait)
+    const before = store.current.engine.sessionEpoch
+    const count = received.length
+    process.kill(supervisor.pid!)
+    await vi.waitFor(() => {
+      expect(store.current.engine.sessionEpoch).not.toBe(before)
+      expect(store.current.conversation.connected).toBe(true)
+      expect(hub.page(50).events).toHaveLength(count)
+    }, wait)
+    expect(received.length).toBe(count * 2)
+  })
+})
