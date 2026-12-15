@@ -12,6 +12,10 @@ PACK = Path(__file__).resolve().parents[2] / "desktop" / "tests" / "fixtures" / 
 
 
 class VisitTest(CompanionTestCase):
+    def setUp(self):
+        super().setUp()
+        self.clock.set(2026, 12, 1, 14, 0)      # 화요일, 가게가 열린 시각(일과는 11~22시에 가게)
+
     def open(self, **options):
         options.setdefault("pack_dir", PACK)
         return super().open(**options)
@@ -41,8 +45,9 @@ class VisitTest(CompanionTestCase):
     # 열림·닫힘
 
     def test_shop_follows_opening_hours(self):
-        expected = {(2026, 12, 1, 9, 59): False, (2026, 12, 1, 10, 0): True, (2026, 12, 1, 19, 59): True,
-                    (2026, 12, 1, 20, 0): False, (2026, 12, 2, 1, 0): False,
+        # 여는 준비(11시)부터 마감(22시)까지 서하가 가게에 있어 들를 수 있다.
+        expected = {(2026, 12, 1, 10, 59): False, (2026, 12, 1, 11, 0): True, (2026, 12, 1, 21, 59): True,
+                    (2026, 12, 1, 22, 0): False, (2026, 12, 2, 1, 0): False,
                     (2026, 12, 7, 14, 0): False}       # 월요일 휴무
         for moment, is_open in expected.items():
             self.clock.set(*moment)
@@ -54,7 +59,7 @@ class VisitTest(CompanionTestCase):
                 self.assertEqual(self.enter()["code"], "place_closed", moment)
 
     def test_light_follows_time_of_day(self):
-        for hour, light, morning in ((10, "day", False), (15, "day", False), (16, "late", False),
+        for hour, light, morning in ((11, "day", False), (15, "day", False), (16, "late", False),
                                      (19, "evening", False)):
             self.clock.set(2026, 12, 1, hour, 0)
             shop = self.places()["shop"]
@@ -95,7 +100,7 @@ class VisitTest(CompanionTestCase):
         greeting = self.app.process_visit()
         self.assertEqual((greeting["channel"], greeting["trigger"]["kind"], greeting["place"]),
                          ("visit", "visit_greeting", "shop"))
-        self.assertIn("가게 여는 중", self.responder.last["channel_instruction"])
+        self.assertIn("가게 보는 중", self.responder.last["channel_instruction"])
 
         self.assertTrue(self.act(session)["reacts"])
         self.app.process_visit()

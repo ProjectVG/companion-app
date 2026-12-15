@@ -188,7 +188,10 @@ export function ChatScreen({ state, jump, onMemory, onSettings }: {
   return (
     <section className="chat" aria-label="메시지">
       {state.engine.phase === 'failed' && (
-        <div className="banner error" role="alert">서하를 부르지 못했어요. 앱을 다시 켜 주세요.</div>
+        <div className="banner error" role="alert">
+          <span>서하를 부르지 못했어요.</span>
+          <button type="button" onClick={() => void window.companion.models!.restartEngine()}>다시 시도</button>
+        </div>
       )}
       {failed && (
         <div className="banner warn" role="alert" data-testid="reply-failed">

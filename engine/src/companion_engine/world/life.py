@@ -23,6 +23,12 @@ def _utc(moment):
     return moment.astimezone(timezone.utc).isoformat()
 
 
+def _lines(plan):
+    """반복을 피하려고 다음 계획에 알려 주는 있었던 일과 게시물 글."""
+    return ([item["text"] for item in plan["happenings"]]
+            + [post["caption"] for post in plan.get("posts", [])])
+
+
 class DayLife:
     def __init__(self, companion, *, planner=None, photos=None):
         self.companion = companion
@@ -99,8 +105,8 @@ class DayLife:
                             today - timedelta(days=dayplan.CATCH_UP_DAYS))
                 missed = [first + timedelta(days=i) for i in range((today - first).days)]
             long_absence = last is not None and (today - dayplan.parse_day(last)).days > dayplan.CATCH_UP_DAYS
-            recent = [item["text"] for plan in store.days(since=(today - timedelta(days=3)).isoformat())
-                      if plan.get("status") != "planning" for item in plan["happenings"]]
+            recent = [line for plan in store.days(since=(today - timedelta(days=3)).isoformat())
+                      if plan.get("status") != "planning" for line in _lines(plan)]
             # 호출 전에 표시해 둔다. 생성 중에 꺼지면 다시 켤 때 모델을 또 부르지 않는다.
             interrupted = {day for day in (*missed, today)
                            if (store.get(day.isoformat()) or {}).get("status") == "planning"}
@@ -115,6 +121,11 @@ class DayLife:
                 plan["messages"] = []
                 plan["backfilled"] = True
             last_day = missed[-1]
+            # 지난 게시물은 가장 최근 것부터 모두 합쳐 3개까지만 남긴다.
+            room = dayplan.CATCH_UP_POSTS
+            for day in reversed(missed):
+                plans[day]["posts"] = plans[day]["posts"][:room]
+                room -= len(plans[day]["posts"])
             # 지난 말은 사용자의 조용한 시간을 피한 시각에 둔다.
             with companion.gate.lock:
                 settings = companion._settings("proactive")
@@ -126,7 +137,7 @@ class DayLife:
             if long_absence and plans[last_day]["messages"]:
                 plans[last_day]["messages"][0].update(
                     text=dayplan.absent_message(companion.character), photo_tag=None, min_closeness=0)
-            recent = recent + [i["text"] for plan in plans.values() for i in plan["happenings"]]
+            recent = recent + [line for plan in plans.values() for line in _lines(plan)]
         plans.update(self._make([today], now.tzinfo, recent, catch_up=False,
                                 ask=today not in interrupted))
         # 처음 켠 날은 지나간 말을 지난 말로 만들지 않는다. 오래 비웠다 돌아온 날은 인사 1개만 남긴다.
@@ -142,7 +153,7 @@ class DayLife:
                 store.put(day.isoformat(), plan)
             companion.engine.record_life(
                 "life.day_planned", life_day=today.isoformat(), weather=plans[today]["weather"],
-                happening_count=len(plans[today]["happenings"]), post_count=0,
+                happening_count=len(plans[today]["happenings"]), post_count=len(plans[today]["posts"]),
                 **({"backfilled_days": len(missed)} if missed else {}))
             companion._presence_key = None      # 날씨가 생겼으니 presence를 다시 보낸다.
         companion.publish_presence()
@@ -174,7 +185,7 @@ class DayLife:
             plan = answered.get(day) or dayplan.template_day(
                 companion.character, self.routine, day, tz, recent=used,
                 happenings=1 if catch_up else 2, message=False if catch_up else None)
-            used += [item["text"] for item in plan["happenings"]]
+            used += _lines(plan)
             plans[day] = plan
         return plans
 

@@ -70,9 +70,15 @@ describe('ProcessSupervisor', () => {
   })
 
   it('시한 안에 준비되지 않으면 죽이고 start_timeout을 남긴다', async () => {
-    const { supervisor, until } = make('silent', { startTimeoutMs: 300, restartDelaysMs: [] })
+    const delays: string[] = []
+    const { supervisor, until } = make('silent', { startTimeoutMs: 300, slowStartMs: 50, restartDelaysMs: [],
+      onStartDelay: (info) => delays.push(`${info.stage}:${info.timedOut}`) })
     supervisor.start()
     expect((await until('failed')).detail).toBe('start_timeout')
+    expect(delays).toEqual(['spawned:false', 'spawned:true'])
+    // 다시 시도: 실패한 뒤에도 start가 새로 띄운다.
+    supervisor.start()
+    expect(supervisor.status.phase).toBe('starting')
   })
 
   it('stdin을 닫아도 안 끝나면 강제 종료한다', async () => {

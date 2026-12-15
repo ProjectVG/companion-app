@@ -8,6 +8,8 @@
 import 'pixi.js/unsafe-eval' // CSP script-src 'self'에서 eval 없이 돌린다.
 import { Application, extensions, loadTextures, Ticker, UPDATE_PRIORITY, WebGLRenderer } from 'pixi.js'
 import { Live2DModel, Live2DPlugin } from 'untitled-pixi-live2d-engine/cubism'
+import { DEFAULT_PARAMS, type AvatarMap } from '../../shared/pack-schema'
+import type { AvatarRenderer, Params } from '../character/contract'
 
 const OPAQUE_ALPHA = 16
 
@@ -27,6 +29,7 @@ interface Internal {
   originalWidth: number
   originalHeight: number
   coreModel: {
+    setPartOpacityById(id: unknown, value: number): void
     getParameterIndex(id: unknown): number
     getParameterCount(): number
     getParameterMinimumValue(index: number): number
@@ -43,7 +46,17 @@ declare global {
   }
 }
 
-export async function startStage(canvas: HTMLCanvasElement, modelUrl: string): Promise<() => void> {
+export interface StageOptions {
+  map: AvatarMap | null
+  /** 말풍선·입력칸처럼 캔버스 밖 요소 위인가. 그 위에서는 클릭을 받는다. */
+  domHit(x: number, y: number): boolean
+  /** 누르거나 끄는 중에는 클릭 통과를 바꾸지 않는다. */
+  pressed(): boolean
+  /** 프레임마다 값을 만든다. dt는 초. */
+  frame(dt: number): Params
+}
+
+export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, options: StageOptions): Promise<AvatarRenderer> {
   const started = performance.now()
   // Pixi의 텍스처 작업자는 blob: 주소라 CSP(script-src 'self')에 막히고 로드가 끝나지 않는다.
   loadTextures.config!.preferWorkers = false
@@ -60,9 +73,10 @@ export async function startStage(canvas: HTMLCanvasElement, modelUrl: string): P
 
   const model = await Live2DModel.from(modelUrl, { ticker: Ticker.shared, autoHitTest: false, autoFocus: false })
   const internal = model.internalModel as unknown as Internal
+  // 위쪽은 말풍선 자리로 조금 비운다.
   const fit = () => {
     model.scale.set(1)
-    model.scale.set(Math.min(window.innerWidth / model.width, window.innerHeight / model.height))
+    model.scale.set(Math.min(window.innerWidth / model.width, (window.innerHeight * 0.82) / model.height))
     model.anchor.set(0.5, 1)
     model.position.set(window.innerWidth / 2, window.innerHeight)
   }
@@ -72,9 +86,25 @@ export async function startStage(canvas: HTMLCanvasElement, modelUrl: string): P
 
   let mouth: number | null = null
   let applied: number | null = null
-  const mouthId = internal.getIdSafe('ParamMouthOpenY')
+  const names = { ...DEFAULT_PARAMS, ...options.map?.params }
+  const mouthId = internal.getIdSafe(names.mouth_open!)
   const mouthIndex = internal.coreModel.getParameterIndex(mouthId)
+  // 표준 이름 → 모델에 있는 파라미터. 없는 것은 조용히 건너뛴다.
+  const known = new Map(Object.entries(names).map(([name, id]) => [name, internal.getIdSafe(id)] as const)
+    .filter(([, id]) => internal.coreModel.getParameterIndex(id) < internal.coreModel.getParameterCount()))
+  let frame: Params = {}
+  let parts: [unknown, number][] = []
+  const write = () => {
+    for (const [name, value] of Object.entries(frame)) {
+      const id = known.get(name)
+      if (id !== undefined) internal.coreModel.setParameterValueById(id, value)
+    }
+  }
+  // 모션 뒤(물리 앞)에 한 번 써서 머리카락이 따라오게 하고, 갱신 직전에 다시 써서 덮이지 않게 한다.
+  model.internalModel.on('afterMotionUpdate', write)
   model.internalModel.on('beforeModelUpdate', () => {
+    write()
+    for (const [id, opacity] of parts) internal.coreModel.setPartOpacityById(id, opacity)
     if (mouth !== null) internal.coreModel.setParameterValueById(mouthId, mouth)
     applied = mouthIndex < internal.coreModel.getParameterCount()
       ? internal.coreModel.getParameterValueByIndex(mouthIndex)
@@ -105,9 +135,12 @@ export async function startStage(canvas: HTMLCanvasElement, modelUrl: string): P
   window.addEventListener('mousemove', onMove)
   document.documentElement.addEventListener('mouseleave', onLeave)
 
+  // 값은 모델 갱신(NORMAL) 앞에서 만든다.
+  app.ticker.add((ticker) => { frame = options.frame(Math.min(0.1, ticker.deltaMS / 1000)) }, undefined, UPDATE_PRIORITY.HIGH)
   app.ticker.add(() => {
     for (const probe of probes.splice(0)) probe.done(readAlpha(probe.x, probe.y))
-    const next = !(cursor && readAlpha(cursor.x, cursor.y) >= OPAQUE_ALPHA)
+    const next = !(options.pressed()
+      || (cursor && (options.domHit(cursor.x, cursor.y) || readAlpha(cursor.x, cursor.y) >= OPAQUE_ALPHA)))
     if (next !== ignoring) {
       ignoring = next
       void window.companion.overlay!.setIgnoreMouse(next)
@@ -135,11 +168,30 @@ export async function startStage(canvas: HTMLCanvasElement, modelUrl: string): P
     loadMs: performance.now() - started,
   }
 
-  return () => {
-    window.removeEventListener('mousemove', onMove)
-    window.removeEventListener('resize', fit)
-    document.documentElement.removeEventListener('mouseleave', onLeave)
-    delete window.__companionStage
-    app.destroy({ removeView: false }, { children: true })
+  return {
+    setParams: (next) => { frame = next },
+    setParts: (next) => { parts = Object.entries(next).map(([id, opacity]) => [internal.getIdSafe(id), opacity]) },
+    playMotion: (name) => {
+      const groups = options.map?.motions[name]
+      const group = Array.isArray(groups) ? groups[Math.floor(Math.random() * groups.length)] : groups
+      if (!group) return false
+      void model.motion(group)
+      return true
+    },
+    hitTest: (x, y) => {
+      const bounds = model.getBounds()
+      if (x < bounds.x || x > bounds.x + bounds.width || y < bounds.y || y > bounds.y + bounds.height) return null
+      const ratio = (y - bounds.y) / bounds.height
+      const areas = Object.entries(options.map?.hit_areas ?? {})
+      const found = areas.find(([, area]) => ratio >= area.y[0] && ratio < area.y[1])
+      return found?.[0] ?? (ratio < 0.25 ? 'head' : 'body')
+    },
+    dispose: () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('resize', fit)
+      document.documentElement.removeEventListener('mouseleave', onLeave)
+      delete window.__companionStage
+      app.destroy({ removeView: false }, { children: true })
+    },
   }
 }

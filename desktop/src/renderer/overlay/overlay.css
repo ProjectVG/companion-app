@@ -1,4 +1,24 @@
 html, body, #root { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
-canvas { display: block; width: 100%; height: 100%; }
-p { position: fixed; inset: auto 8px 8px 8px; margin: 0; padding: 8px 10px; border-radius: 8px;
-  background: rgba(30, 30, 36, 0.85); color: #fff; font: 13px/1.5 'Malgun Gothic', sans-serif; }
+body { font: 14px/22px 'Malgun Gothic', sans-serif; color: #23292a; user-select: none; }
+.stage { position: relative; width: 100%; height: 100%; transition: transform 400ms ease, opacity 400ms ease;
+  animation: arrive 400ms ease; }
+.stage[data-leaving] { transform: translateY(24%); opacity: 0; transition-delay: 1100ms; }
+@keyframes arrive { from { transform: translateY(24%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .stage { animation: none; transition: none; } }
+canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.top { position: absolute; top: 8px; left: 12px; right: 12px; display: flex; justify-content: center; }
+.bubble { position: relative; max-width: 100%; padding: 10px 30px 10px 14px; border-radius: 14px; background: #fbfaf7;
+  box-shadow: 0 6px 24px rgba(20, 30, 25, .18); border: 1px solid #d9d5cc; }
+.bubble[data-pinned] { border: 2px solid #b7792b; }
+.bubble p { margin: 0; max-height: 110px; overflow: hidden; white-space: pre-wrap; word-break: break-word; cursor: pointer; }
+.bubble button { position: absolute; top: 4px; right: 6px; border: 0; background: none; color: #5b6461; cursor: pointer; }
+.bubble button.link { position: static; padding: 0; font-size: 12px; text-decoration: underline; }
+.bubble.thinking { padding-right: 14px; color: #5b6461; }
+.bottom { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
+.band { display: flex; gap: 8px; align-items: center; justify-content: center; padding: 6px 10px; border-radius: 8px;
+  background: rgba(30, 30, 36, .85); color: #fff; font-size: 13px; }
+.band button { border: 1px solid #fff; border-radius: 6px; background: none; color: #fff; cursor: pointer; font: inherit; }
+.input { padding: 6px; border-radius: 14px; background: #fbfaf7; box-shadow: 0 6px 24px rgba(20, 30, 25, .18); }
+textarea { box-sizing: border-box; width: 100%; resize: none; border: 1px solid #d9d5cc; border-radius: 8px;
+  padding: 6px 10px; font: inherit; user-select: text; }
+textarea:focus { outline: 2px solid #3f6b5e; }

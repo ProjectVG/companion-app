@@ -9,9 +9,11 @@ export function registerPackScheme(): void {
   ])
 }
 
-export function handlePackProtocol(root: string | null): void {
+/** 서재에서 팩을 바꾸면 다음 요청부터 새 폴더를 쓴다. */
+export function handlePackProtocol(root: () => string | null): void {
   protocol.handle('pack', async (request) => {
-    const file = root ? resolvePackFile(root, request.url) : null
+    const current = root()
+    const file = current ? resolvePackFile(current, request.url) : null
     if (!file) return new Response(null, { status: 400 })
     try {
       const source = await net.fetch(pathToFileURL(file).toString())

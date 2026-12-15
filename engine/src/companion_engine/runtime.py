@@ -1167,6 +1167,7 @@ class Companion(VisitControls):
     def _publish_session_presence(self):
         self._presence_key = None
         self.publish_presence()
+
     def _c_sns_list(self, request):
         return _response("sns.list", **self.sns.list(
             request["account"], request["limit"], request.get("before_id")))

@@ -31,6 +31,7 @@ export interface EngineEvent {
   context?: { place?: string }
   /** 방문 중 서하의 말과 visit.* 사건의 장소. */
   place?: string
+  /** <kind>.started·ended(L9) */
   session_id?: string
   attachments?: { type: string; photo_id: string }[]
   /** 꺼져 있던 동안의 말을 그때 시각으로 남긴 것. */

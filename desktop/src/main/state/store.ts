@@ -3,13 +3,17 @@ import type { MainState, Patch, Snapshot } from '../../shared/ipc'
 
 export const initialState = (): MainState => ({
   app: { onboarded: false, hasKey: false, model: '', notificationPreview: false, doNotDisturb: false,
-    theme: 'system', version: '', openChat: 0, feedNotification: false },
+    theme: 'system', version: '', openChat: 0, feedNotification: false,
+    voiceEnabled: false, voicePython: '', voiceExtraPath: '', voiceModelDir: '', voiceSpeaker: '' },
   engine: { phase: 'stopped', memoryReady: false, sessionEpoch: null },
   conversation: { lastSeq: 0, connected: false, typing: false, unread: 0 },
   presence: { current: null },
-  pack: { photos: {} },
   models: { phase: 'missing' },
   feed: { unseen: false, unlockSeen: false },
+  voice: { phase: 'off' },
+  overlay: { open: false, suppressed: false, appWatching: false, leaving: '', greet: 0, inputRequest: 0,
+    activity: 'idle', activityEndsAt: null, mood: 'neutral', scale: 1, alwaysOnTop: true, outfit: 'auto', volume: 0.8, speed: 1 },
+  pack: { status: 'none', dir: '', rev: 0, photos: {} },
 })
 
 export class Store {

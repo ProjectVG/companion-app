@@ -1,4 +1,4 @@
-import { app, dialog, nativeTheme, net, Notification, powerMonitor, safeStorage, session, shell } from 'electron'
+import { app, dialog, globalShortcut, Menu, nativeTheme, net, Notification, powerMonitor, safeStorage, screen, session, shell } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CHANNEL, type WindowKind } from '../shared/ipc'
@@ -9,15 +9,19 @@ import { registerHandlers } from './ipc/handlers'
 import { Logger } from './log/logger'
 import { ModelPreparer, modelsReady } from './models/prepare'
 import { Notifier } from './notify/notifier'
-import { packUrl } from './pack/path'
 import { loadPhotos } from './pack/photos'
 import { presenceLine } from '../shared/engine-types'
+import { overlayMenu } from './overlay/menu'
+import { OverlayController } from './overlay/controller'
+import { loadPack, type LoadedPack } from './pack/loader'
 import { handlePackProtocol, registerPackScheme } from './pack/protocol'
 import { SettingsStore } from './settings/app-settings'
 import { SecretStore } from './settings/secrets'
 import { Store } from './state/store'
 import { loadScenes } from './pack/scenes'
 import { exportDiagnostics } from './study/diagnostics'
+import { voiceLaunch } from './supervisor/voice'
+import { VoiceService } from './voice/service'
 import { Study } from './study/study'
 import { engineLaunch, modelsDir, modelsLaunch, type Responder } from './supervisor/engine'
 import { cleanupOrphan, recordEngine } from './supervisor/orphan'
@@ -46,6 +50,16 @@ registerPackScheme()
 if (!app.requestSingleInstanceLock()) app.quit()
 else void main()
 
+/** 메인 프로세스가 2초 넘게 멈췄으면 알린다(시작 지연의 원인을 가리기 위해). */
+function watchStalls(report: (ms: number) => void): void {
+  let last = Date.now()
+  setInterval(() => {
+    const now = Date.now()
+    if (now - last > 3000) report(now - last - 1000)
+    last = now
+  }, 1000).unref()
+}
+
 async function main(): Promise<void> {
   const windows = new WindowManager()
   app.on('second-instance', () => windows.open('app'))
@@ -53,13 +67,19 @@ async function main(): Promise<void> {
   await app.whenReady()
 
   const logger = new Logger(config.logs)
+  logger.info('app.start')
+  watchStalls((ms) => logger.warn('main.stall', { ms }))
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) =>
     callback(permission === 'clipboard-sanitized-write'))
-  handlePackProtocol(config.packDir)
 
   const paths = { python: config.python, source: config.engineSource, dataDir: join(config.userData, 'engine') }
   const settings = new SettingsStore(join(config.userData, 'app-settings.json'))
   const secrets = new SecretStore(join(config.userData, 'secrets.bin'), safeStorage)
+
+  // 팩(읽기 전용). 서재에서 고른 폴더가 우선이고, 없으면 개발용 환경 변수.
+  let pack: LoadedPack | null = null
+  const packDir = (): string | null => settings.current.packDir || config.packDir
+  handlePackProtocol(packDir)
 
   // 화면과 엔진을 띄우기 전에 지난번에 남은 엔진을 정리한다(데이터 폴더 잠금을 풀기 위해).
   const pidFile = join(config.userData, 'engine-process.json')
@@ -76,15 +96,17 @@ async function main(): Promise<void> {
   let responder = await chooseResponder()
 
   const supervisor = new ProcessSupervisor({
-    launch: () => engineLaunch(paths, responder, app.getVersion(), config.packDir),
+    launch: () => engineLaunch(paths, responder, app.getVersion(), packDir()),
     onStderr: (line) => logger.engineStderr(line),
     onProcess: (info) => recordEngine(pidFile, info),
     onForcedStop: (path, pid) => logger.warn('engine.stop.forced', { path, pid }),
+    onStartDelay: (info) => logger.warn('engine.start.delayed', info),
   })
   supervisor.on('status', (status) => logger.info('engine.phase', { phase: status.phase, detail: status.detail }))
 
   let reconnectWanted = false
   let reconnecting = false
+  let enginePackStale = false
   /** 답하는 중이면 끝난 뒤에 다시 띄운다. */
   async function reconnect(): Promise<void> {
     reconnectWanted = true
@@ -94,10 +116,11 @@ async function main(): Promise<void> {
       while (reconnectWanted && !quitting) {
         reconnectWanted = false
         const next = await chooseResponder()
-        if (JSON.stringify(next) === JSON.stringify(responder)) continue
+        if (!enginePackStale && JSON.stringify(next) === JSON.stringify(responder)) continue
         await supervisor.stop()
         // 멈춘 뒤에 바꾼다. 멈추지 못했으면 다음 요청에서 다시 시도한다.
         responder = next
+        enginePackStale = false
         if (!quitting) supervisor.start()
       }
     } catch (error) {
@@ -116,10 +139,6 @@ async function main(): Promise<void> {
       if (reconnectWanted && !store.current.conversation.typing) void reconnect()
     }
   })
-
-  const pack = loadPhotos(config.packDir)
-  if (pack.invalid) logger.warn('pack.photos.invalid')
-  store.replace('pack', { photos: pack.photos })
 
   const detectFullscreen = fullscreenDetector()
   let locked = false
@@ -145,7 +164,8 @@ async function main(): Promise<void> {
       notification.on('failed', () => logger.warn('notify.failed'))
       notification.show()
     },
-    watching,
+    // 오버레이가 보이면 말풍선이 먼저다(사용자 흐름 7절).
+    watching: () => watching() || overlay.visible,
     // 알리기 직전에 한 번 더 묻는다. 5초 주기 확인 사이에 전체 화면이 될 수 있다.
     blocked: () => locked || detectFullscreen() || settings.current.doNotDisturb,
     enabled: () => settings.current.onboarded,
@@ -155,9 +175,10 @@ async function main(): Promise<void> {
   })
 
   const seenAtStart = Date.parse(settings.current.notifiedAt) || Date.now()
-  const hub = new EventHub(supervisor, store, {
+  const hub: EventHub = new EventHub(supervisor, store, {
     events: (events) => {
       windows.send(CONVERSATION, CHANNEL.convEvents, events)
+      overlay.onEvents(events)
       notifier.accept(events)
       feed.accept(events)
     },
@@ -166,7 +187,8 @@ async function main(): Promise<void> {
   }, {}, () => seenAtStart)
 
   const feed: Feed = new Feed({
-    hub, settings, store, packDir: config.packDir, watching,
+    hub, settings, store, watching,
+    get packDir() { return packDir() },
     blocked: () => locked || detectFullscreen() || settings.current.doNotDisturb,
     notify: () => {
       if (!Notification.isSupported()) return
@@ -177,6 +199,89 @@ async function main(): Promise<void> {
   })
   store.update('feed', { unlockSeen: settings.current.feedUnlockSeen })
 
+  /** 전체 화면·잠금·방해 금지면 오버레이를 내려 두고 풀리면 다시 올린다. */
+  function syncOverlay(): void {
+    overlay.setSuppressed(locked || fullscreen || settings.current.doNotDisturb)
+    overlay.setAppWatching(watching())
+  }
+
+  function reloadPack(): void {
+    const dir = packDir()
+    const rev = store.current.pack.rev + 1
+    const { photos, invalid } = loadPhotos(dir)
+    if (invalid) logger.warn('pack.photos.invalid')
+    if (!dir) {
+      pack = null
+      store.replace('pack', { status: 'none', dir: '', rev, photos })
+    } else {
+      const result = loadPack(dir, { model: settings.current.packDir ? null : config.model })
+      pack = result.ok ? result.pack : null
+      if (!result.ok) logger.warn('pack.invalid', { detail: result.detail })
+      store.replace('pack', result.ok
+        ? { status: 'ok', dir, rev, photos, name: result.pack.name, version: result.pack.version, rights: result.pack.rights,
+          hasVoice: !!result.pack.voice, outfits: Object.keys(result.pack.avatarMap.outfits) }
+        : { status: 'invalid', dir, rev, photos, detail: result.detail })
+    }
+  }
+
+  const voice = new VoiceService({
+    launch: () => {
+      const current = settings.current
+      const fake = config.voice.engine === 'fake'
+      if (!fake && !current.voiceEnabled) return { missing: 'disabled' }
+      const python = fake ? config.python : config.voice.python || current.voicePython
+      const modelDir = pack?.voice?.modelDir || current.voiceModelDir || null
+      const speaker = pack?.voice?.speaker || current.voiceSpeaker || undefined
+      const refAudio = pack?.voice?.refAudio
+      if (!python || (!fake && (!modelDir || (!speaker && !refAudio)))) return { missing: 'not_configured' }
+      return { spec: voiceLaunch({ python, source: config.voice.source,
+        extraPath: config.voice.extraPath || current.voiceExtraPath, engine: config.voice.engine, modelDir, speaker,
+        language: pack?.voice?.language, refAudio, refText: pack?.voice?.ref_text }) }
+    },
+    publish: (state) => store.replace('voice', state),
+    keepAlive: () => overlay.isOpen,
+    log: (event, detail) => logger.info(event, detail),
+  })
+
+  const overlay: OverlayController = new OverlayController({
+    create: (bounds, alwaysOnTop) => {
+      const window = windows.open('overlay')
+      window.setBounds(bounds)
+      window.setFocusable(false)
+      window.setAlwaysOnTop(alwaysOnTop)
+      window.setSkipTaskbar(true)
+      window.once('closed', () => overlay.closed())
+      return {
+        setBounds: (next) => window.setBounds(next),
+        getBounds: () => window.getBounds(),
+        show: () => window.showInactive(),
+        hide: () => window.hide(),
+        close: () => {
+          window.removeAllListeners('closed')
+          windows.forget('overlay')
+          window.destroy()
+        },
+        reload: () => window.webContents.reload(),
+        setAlwaysOnTop: (on) => window.setAlwaysOnTop(on),
+        // 평소에는 포커스를 가져가지 않아 다른 창의 타자가 새지 않는다(DESK-09).
+        setTyping: (typing) => {
+          window.setFocusable(typing)
+          window.setSkipTaskbar(true)
+          if (typing) window.focus()
+          else window.blur()
+        },
+      }
+    },
+    areas: () => {
+      const primary = screen.getPrimaryDisplay()
+      return [primary, ...screen.getAllDisplays().filter((display) => display.id !== primary.id)].map((d) => d.workArea)
+    },
+    areaAt: (point) => screen.getDisplayNearestPoint(point).workArea,
+    cursor: () => screen.getCursorScreenPoint(),
+    store, settings, hub,
+    opened: () => void voice.ensure(),
+  })
+
   async function appChanged(): Promise<void> {
     const current = settings.current
     nativeTheme.themeSource = current.theme
@@ -184,7 +289,12 @@ async function main(): Promise<void> {
       onboarded: current.onboarded, hasKey: secrets.exists, model: current.model,
       notificationPreview: current.notificationPreview, doNotDisturb: current.doNotDisturb, theme: current.theme,
       version: app.getVersion(), openChat, feedNotification: current.feedNotification,
+      voiceEnabled: current.voiceEnabled, voicePython: current.voicePython, voiceExtraPath: current.voiceExtraPath,
+      voiceModelDir: current.voiceModelDir, voiceSpeaker: current.voiceSpeaker,
     })
+    overlay.applySettings()
+    syncOverlay()
+    void voice.ensure()
     hub.setAvailability({ dnd: current.doNotDisturb })
     tray?.refresh(store.current.conversation.unread)
     notifier.flush()
@@ -193,6 +303,7 @@ async function main(): Promise<void> {
   const setLocked = (value: boolean) => {
     locked = value
     hub.setAvailability({ locked })
+    syncOverlay()
     notifier.flush()
   }
   powerMonitor.on('lock-screen', () => setLocked(true))
@@ -205,6 +316,7 @@ async function main(): Promise<void> {
     if (next === fullscreen) return
     fullscreen = next
     hub.setAvailability({ fullscreen })
+    syncOverlay()
     notifier.flush()
   }, 5000)
 
@@ -225,6 +337,25 @@ async function main(): Promise<void> {
     wiped: () => {
       notifier.seen()
       feed.reset()
+    },
+    endSessions: async () => {
+      if (overlay.isOpen) overlay.hide()
+      await overlay.end()
+    },
+    packChanged: () => {
+      reloadPack()
+      overlay.packChanged()
+      feed.reloadPhotos()
+      // 엔진은 띄울 때 받은 팩의 사진·글을 쓰므로 다시 띄운다.
+      enginePackStale = true
+      void reconnect()
+      void voice.ensure()
+    },
+    choosePath: async (kind) => {
+      const options = { properties: [kind === 'file' ? 'openFile' as const : 'openDirectory' as const] }
+      const window = windows.get('app')
+      const result = await (window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options))
+      return result.canceled ? null : result.filePaths[0] ?? null
     },
     reconnect: () => void reconnect(),
     saveJson: async (name, data) => {
@@ -253,12 +384,55 @@ async function main(): Promise<void> {
     return result.canceled ? null : result.filePath
   }
 
-  const visit = new Visit(hub, () => loadScenes(config.packDir, 'default',
+  const visit = new Visit(hub, () => loadScenes(packDir(), 'default',
     (detail) => logger.warn('pack.invalid', { detail })))
 
   registerHandlers({
-    windows, store, hub, models, settings, study, visit, feed, seen: () => notifier.seen(),
-    overlayConfig: { modelUrl: config.packDir && config.model ? packUrl(config.model) : null },
+    restartEngine: () => supervisor.start(),
+    windows, store, hub, models, settings, study, visit, feed, seen: () => notifier.seen(), overlay, voice,
+    overlayConfig: () => ({ modelUrl: pack?.modelUrl ?? null, avatarMap: pack?.avatarMap ?? null }),
+    openApp: () => {
+      openChat += 1
+      void appChanged()
+      windows.open('app')
+    },
+    overlayMenu: () => Menu.buildFromTemplate(overlayMenu({
+      activity: store.current.overlay.activity, voiceEnabled: settings.current.voiceEnabled,
+      actions: {
+        input: () => overlay.requestInput(),
+        activity: (kind, minutes) => void overlay.activity(kind, minutes),
+        voice: (on) => {
+          settings.update({ voiceEnabled: on })
+          void appChanged()
+        },
+        resetScale: () => {
+          overlay.setScale(1)
+          settings.update({ overlayScale: 1 })
+        },
+        hide: () => overlay.hide(),
+        leave: () => overlay.leave('bye'),
+      },
+    })).popup({ window: windows.get('overlay') }),
+  })
+
+  app.on('browser-window-focus', () => overlay.setAppWatching(watching()))
+  app.on('browser-window-blur', () => overlay.setAppWatching(watching()))
+  screen.on('display-metrics-changed', () => overlay.reposition())
+  screen.on('display-removed', () => overlay.reposition())
+  screen.on('display-added', () => overlay.reposition())
+
+  // 다른 프로그램과 겹치면 등록이 실패한다. 조용히 넘기지 않고 알린다.
+  const shortcuts: [string, () => void][] = [
+    ['Control+Alt+S', () => overlay.toggle()],
+    ['Control+Alt+H', () => (overlay.isOpen ? overlay.hide() : overlay.open({ greet: false }))],
+    ['Control+Alt+Space', () => overlay.requestInput()],
+  ]
+  for (const [accelerator, run] of shortcuts) {
+    if (!globalShortcut.register(accelerator, run)) logger.warn('shortcut.taken', { accelerator })
+  }
+  app.on('will-quit', () => globalShortcut.unregisterAll())
+  supervisor.on('status', (status) => {
+    if (status.phase === 'ready') overlay.engineReady()
   })
 
   let quitting = false
@@ -277,7 +451,7 @@ async function main(): Promise<void> {
         resolve()
       }, 15_000)
     })
-    const stopped = Promise.all([models.cancel(), supervisor.stop()])
+    const stopped = Promise.all([models.cancel(), voice.close(), overlay.end().then(() => supervisor.stop())])
     void Promise.race([stopped, deadline]).finally(() => {
       clearTimeout(timer)
       logger.info('app.exit')
@@ -287,6 +461,12 @@ async function main(): Promise<void> {
 
   tray = createTray(windows, {
     presence: () => presenceLine(store.current.presence.current),
+    toggleOverlay: () => overlay.toggle(),
+    voiceEnabled: () => settings.current.voiceEnabled,
+    setVoice: (on) => {
+      settings.update({ voiceEnabled: on })
+      void appChanged()
+    },
     dnd: () => settings.current.doNotDisturb,
     setDnd: (on) => {
       settings.update({ doNotDisturb: on })
@@ -295,9 +475,13 @@ async function main(): Promise<void> {
     quit: () => app.quit(),
   })
   app.on('will-quit', () => tray?.tray.destroy())
-  await appChanged()
+  reloadPack()
+  await appChanged() // 음성 서버도 여기서 뒤에서 미리 올린다(R0 결정 6).
 
   windows.open('app') // 엔진 준비를 기다리지 않고 화면부터 연다.
-  for (const name of config.openWindows) if ((ALL as string[]).includes(name)) windows.open(name as WindowKind)
+  for (const name of config.openWindows) {
+    if (name === 'overlay') overlay.open({ greet: false })
+    else if ((ALL as string[]).includes(name)) windows.open(name as WindowKind)
+  }
   supervisor.start()
 }

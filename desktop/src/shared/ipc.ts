@@ -2,6 +2,7 @@
 import type { EngineDelta, EngineEvent, Presence, SearchHit } from './engine-types'
 import type { VisitApi } from './visit'
 import type { FeedRequest, FeedResults } from './feed'
+import type { AvatarMap } from './pack-schema'
 
 export const CHANNEL = {
   stateSnapshot: 'state:snapshot',
@@ -13,6 +14,7 @@ export const CHANNEL = {
   convDelete: 'conv:delete',
   convDraft: 'conv:draft',
   convSeen: 'conv:seen',
+  engineRestart: 'engine:restart',
   convEvents: 'conv:events',
   convDelta: 'conv:delta',
   study: 'study:request',
@@ -22,6 +24,17 @@ export const CHANNEL = {
   overlaySetIgnoreMouse: 'overlay:setIgnoreMouse',
   visit: 'visit:request',
   feed: 'feed:request',
+  overlayToggle: 'overlay:toggle',
+  overlayHide: 'overlay:hide',
+  overlayDrag: 'overlay:drag',
+  overlayScale: 'overlay:scale',
+  overlayMenu: 'overlay:menu',
+  overlayInput: 'overlay:input',
+  overlayOpenApp: 'overlay:openApp',
+  voiceSay: 'voice:say',
+  voiceStop: 'voice:stop',
+  audioChunk: 'audio:chunk',
+  audioEnd: 'audio:end',
 } as const
 
 export type WindowKind = 'app' | 'overlay' | 'call' | 'ringing'
@@ -51,6 +64,60 @@ export interface AppInfo {
   openChat: number
   /** 서하의 새 글을 PC 알림으로도 알린다(기본 끔). */
   feedNotification: boolean
+  voiceEnabled: boolean
+  voicePython: string
+  voiceExtraPath: string
+  voiceModelDir: string
+  voiceSpeaker: string
+}
+
+export interface VoiceState {
+  /** off: 꺼 둠(detail idle은 한동안 쓰지 않아 내림), unconfigured: 파이썬·모델 미설정 */
+  phase: 'off' | 'unconfigured' | 'loading' | 'ready' | 'failed'
+  /** failed의 원인: vram_low | load_failed | start_timeout | spawn_failed | exit_N */
+  detail?: string
+  /** full: 통화까지 가능한 그래픽 메모리, voice: 목소리만 */
+  tier?: 'full' | 'voice' | 'off'
+}
+
+export interface OverlayState {
+  open: boolean
+  /** 전체 화면·잠금·방해 금지로 잠시 내려가 있다. */
+  suppressed: boolean
+  /** 기본 앱 대화 화면이 앞에 있으면 말풍선 대신 말하는 동작만 한다. */
+  appWatching: boolean
+  /** 돌려보내는 중: 인사하고 내려간다. visit는 가게로 간 경우. */
+  leaving: '' | 'bye' | 'visit'
+  /** 첫 호출에만 늘어난다. "왔어" */
+  greet: number
+  /** 단축키·메뉴로 입력칸을 여닫을 때마다 늘어난다. */
+  inputRequest: number
+  activity: 'idle' | 'focus' | 'rest'
+  activityEndsAt: string | null
+  /** 감정 키(없으면 neutral). 팩의 mood_map이 표정으로 바꾼다. */
+  mood: string
+  scale: number
+  alwaysOnTop: boolean
+  /** auto면 일과의 옷 */
+  outfit: string
+  volume: number
+  speed: number
+}
+
+export interface PackState {
+  status: 'none' | 'ok' | 'invalid'
+  dir: string
+  name?: string
+  version?: string
+  rights?: string
+  /** invalid의 원인(character-pack.md 5절) */
+  detail?: string
+  hasVoice?: boolean
+  /** 팩 사진(id → 주소). 팩이 없으면 비어 있다. */
+  photos: Record<string, PackPhoto>
+  outfits?: string[]
+  /** 팩이 바뀌면 늘어난다. 오버레이가 다시 읽는다. */
+  rev: number
 }
 
 /** 엔진이 가진 대화 설정(settings.get). */
@@ -98,7 +165,8 @@ export type StudyRequest =
   | { op: 'history.days' }
   | { op: 'engine.settings' }
   | { op: 'engine.update'; changes: Partial<{ [K in keyof EngineSettings]: Partial<EngineSettings[K]> }> }
-  | { op: 'app.update'; changes: Partial<Pick<AppInfo, 'onboarded' | 'notificationPreview' | 'doNotDisturb' | 'theme' | 'model' | 'feedNotification'>> }
+  | { op: 'app.update'; changes: Partial<Pick<AppInfo, 'onboarded' | 'notificationPreview' | 'doNotDisturb' | 'theme' | 'model' | 'feedNotification'
+      | 'voiceEnabled' | 'voiceSpeaker'> & { voiceVolume: number; voiceSpeed: number; overlayScale: number; overlayOnTop: boolean; overlayOutfit: string }> }
   | { op: 'key.save'; key: string }
   | { op: 'key.clear' }
   | { op: 'model.check' }
@@ -106,6 +174,7 @@ export type StudyRequest =
   | { op: 'data.wipe'; clearKey: boolean }
   | { op: 'diagnostics.export' }
   | { op: 'folder.open' }
+  | { op: 'pack.choose' | 'pack.clear' | 'voice.choosePython' | 'voice.chooseExtra' | 'voice.chooseModel' }
 
 export interface StudyResults {
   'memory.list': Memory[]
@@ -126,6 +195,11 @@ export interface StudyResults {
   'data.wipe': null
   'diagnostics.export': boolean
   'folder.open': null
+  'pack.choose': null
+  'pack.clear': null
+  'voice.choosePython': null
+  'voice.chooseExtra': null
+  'voice.chooseModel': null
 }
 
 export interface StudyApi {
@@ -141,8 +215,9 @@ export interface MainState {
   presence: { current: Presence | null }
   /** unseen은 안 본 새 글, unlockSeen은 개인 계정이 열렸다는 띠를 닫았는가. */
   feed: { unseen: boolean; unlockSeen: boolean }
-  /** 팩 사진(id → 주소). 팩이 없으면 비어 있다. */
-  pack: { photos: Record<string, PackPhoto> }
+  voice: VoiceState
+  overlay: OverlayState
+  pack: PackState
 }
 
 export interface PackPhoto {
@@ -184,8 +259,9 @@ export interface Page {
 }
 
 export interface OverlayConfig {
-  /** pack://pack/... 형태의 model3.json 주소. 시험 모델이 없으면 null. */
+  /** pack://pack/... 형태의 model3.json 주소. 팩이 없으면 null. */
   modelUrl: string | null
+  avatarMap: AvatarMap | null
 }
 
 type Unsubscribe = () => void
@@ -197,7 +273,7 @@ export interface StateApi {
 
 export interface ConvApi {
   /** 다시 보내기는 같은 messageId를 써서 두 번 저장되지 않게 한다. */
-  send(text: string, messageId: string): Promise<Result<SendReceipt>>
+  send(text: string, messageId: string, channel?: 'overlay'): Promise<Result<SendReceipt>>
   /** beforeAt이 없으면 최근 말과 진행 중인 턴의 이벤트. */
   page(limit: number, beforeAt?: string): Promise<Result<Page>>
   /** 실패한 답을 다시 만든다. */
@@ -214,6 +290,8 @@ export interface ConvApi {
 }
 
 export interface ModelsApi {
+  /** 시작에 실패한 엔진을 다시 띄운다. */
+  restartEngine(): Promise<Result<null>>
   prepare(): Promise<Result<null>>
   cancel(): Promise<Result<null>>
 }
@@ -221,6 +299,35 @@ export interface ModelsApi {
 export interface OverlayApi {
   config(): Promise<Result<OverlayConfig>>
   setIgnoreMouse(ignore: boolean): Promise<Result<null>>
+  /** 부르기/돌려보내기. */
+  toggle(): Promise<Result<null>>
+  /** 인사 없이 바로 숨긴다. */
+  hide(): Promise<Result<null>>
+  drag(phase: 'start' | 'move' | 'end'): Promise<Result<null>>
+  setScale(scale: number): Promise<Result<null>>
+  menu(): Promise<Result<null>>
+  /** 입력칸이 열리면 창이 포커스를 받고, 닫히면 원래 창에 돌려준다. */
+  input(open: boolean): Promise<Result<null>>
+  openApp(): Promise<Result<null>>
+}
+
+export interface AudioChunk {
+  streamId: string
+  /** PCM16LE 24kHz mono */
+  pcm: Uint8Array
+}
+
+export interface AudioEnd {
+  streamId: string
+  truncated: boolean
+  error?: string
+}
+
+export interface VoiceApi {
+  say(streamId: string, text: string): Promise<Result<null>>
+  stop(): Promise<Result<null>>
+  onChunk(listener: (chunk: AudioChunk) => void): Unsubscribe
+  onEnd(listener: (end: AudioEnd) => void): Unsubscribe
 }
 
 export interface FeedApi {
@@ -236,4 +343,5 @@ export interface CompanionApi {
   overlay?: OverlayApi
   visit?: VisitApi
   feed?: FeedApi
+  voice?: VoiceApi
 }

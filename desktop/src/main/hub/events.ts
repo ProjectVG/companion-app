@@ -56,9 +56,10 @@ export class EventHub {
     supervisor.on('status', (status) => this.follow(status))
   }
 
-  async send(text: string, message_id: string): Promise<Result<SendReceipt>> {
-    const result = await this.call((client) =>
-      client.conversation({ type: 'input.submit', message_id, text, channel: 'messenger' }), 'input.receipt')
+  async send(text: string, message_id: string, channel: 'messenger' | 'overlay' = 'messenger',
+    context?: Record<string, unknown>): Promise<Result<SendReceipt>> {
+    const result = await this.call((client) => client.conversation(
+      { type: 'input.submit', message_id, text, channel, ...(context ? { context } : {}) }), 'input.receipt')
     return result.ok
       ? { ok: true, data: { message_id, status: result.data.status as SendReceipt['status'] } }
       : result

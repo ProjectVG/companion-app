@@ -1,5 +1,5 @@
 /** 앱 뼈대(screens.md 1절): 왼쪽 레일, 머리글(서하가 지금 하는 일), 선택한 화면. */
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { presenceLine } from '../../shared/engine-types'
 import type { Scene, Scenes } from '../../shared/visit'
 import { useMainState } from '../shared/useCompanion'
@@ -28,11 +28,12 @@ export function App() {
 
   // 팩에 장면이 없으면 놀러 가기 메뉴를 감춘다.
   const [scenes, setScenes] = useState<Scenes | null>(null)
+  const packRev = state?.pack.rev
   const [visiting, setVisiting] = useState<{ scene: Scene; sessionId: string; base: number } | null>(null)
   const [leaving, setLeaving] = useState(false)
   useEffect(() => {
     void window.companion.visit!.request({ op: 'scenes' }).then((result) => result.ok && setScenes(result.data))
-  }, [])
+  }, [packRev])
   const left = useCallback(() => {
     setVisiting(null)
     setLeaving(false)
@@ -66,14 +67,19 @@ export function App() {
     <div className="app" data-connected={state.conversation.connected}>
       <nav className="rail" aria-label="화면">
         <div className="profile" aria-hidden="true" title={presenceLine(state.presence.current)}>서</div>
-        {SCREENS.filter((entry) => entry.id !== 'visit' || hasScenes).map((entry) => (
-          <button key={entry.id} type="button" className="quiet" aria-current={screen === entry.id ? 'page' : undefined}
+        {SCREENS.filter((entry) => entry.id !== 'visit' || hasScenes).map((entry) => (<Fragment key={entry.id}>
+          {/* 같이 있기는 화면이 아니라 오버레이를 부르는 토글이고, 서재 바로 위에 둔다. */}
+          {entry.id === 'study' && (
+            <button type="button" className="quiet" aria-pressed={state.overlay.open} title="같이 있기 (Ctrl+Alt+S)"
+              onClick={() => void window.companion.overlay!.toggle()}>같이 있기</button>
+          )}
+          <button type="button" className="quiet" aria-current={screen === entry.id ? 'page' : undefined}
             title={`${entry.label} (Ctrl+${entry.key})`} onClick={() => setScreen(entry.id)}>
             {entry.label}
             {entry.id === 'chat' && unread > 0 && <span className="badge" aria-label={`안 읽은 말 ${unread}개`}>{unread}</span>}
             {entry.id === 'feed' && state.feed.unseen && <span className="dot" role="img" aria-label="새 글" />}
           </button>
-        ))}
+        </Fragment>))}
       </nav>
       <main>
         <header>

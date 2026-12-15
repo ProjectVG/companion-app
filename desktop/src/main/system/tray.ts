@@ -16,6 +16,9 @@ function placeholderIcon() {
 export interface TrayActions {
   /** 서하가 지금 하는 일. */
   presence: () => string
+  toggleOverlay: () => void
+  voiceEnabled: () => boolean
+  setVoice: (on: boolean) => void
   dnd: () => boolean
   setDnd: (on: boolean) => void
   quit: () => void
@@ -25,7 +28,8 @@ export function createTray(windows: WindowManager, actions: TrayActions): { tray
   const tray = new Tray(placeholderIcon())
   const menu = () => Menu.buildFromTemplate([
     { label: '열기', click: () => windows.open('app') },
-    { label: '같이 있기', click: () => windows.toggle('overlay') },
+    { label: '같이 있기', click: actions.toggleOverlay },
+    { label: '목소리', type: 'checkbox', checked: actions.voiceEnabled(), click: (item) => actions.setVoice(item.checked) },
     { label: '방해 금지', type: 'checkbox', checked: actions.dnd(), click: (item) => actions.setDnd(item.checked) },
     { type: 'separator' },
     { label: '끝내기', click: actions.quit },

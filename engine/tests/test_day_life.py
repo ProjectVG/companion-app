@@ -310,5 +310,66 @@ class PhotoTest(unittest.TestCase):
         self.assertIsNone(photos.pick("nothing", now, "clear", []))
 
 
+class FeedPlanTest(Base):
+    """하루 계획의 posts가 피드에 올라간다(world-model 4·10절). 모델 호출은 늘지 않는다."""
+
+    def planner(self, count=2):
+        class Posting(FakePlanner):
+            def plan(inner, brief):
+                answer = super().plan(brief)
+                for day in answer["days"]:
+                    number = int(day["date"][-2:])
+                    day["posts"] = [{"at": f"{12 + i}:00", "account": "shop", "photo_tag": "coffee",
+                                     "caption": f"{number}일 새 책 {i}",
+                                     "npc_comments": [{"at": f"{12 + i}:30", "author": "지은", "text": "장부는?"}]}
+                                    for i in range(count)]
+                return answer
+        return Posting()
+
+    def feed(self, companion):
+        return companion.control({"v": 1, "type": "sns.list", "account": "shop", "limit": 30})["posts"]
+
+    def test_planned_posts_appear_at_their_time_with_one_model_call(self):
+        planner = self.planner(count=3)
+        companion = self.open(planner=planner, pack_dir=PACK)
+        before = len(self.feed(companion))      # 팩의 첫 글
+        self.run_until(companion, at(1, 11, 50))
+        self.assertEqual(len(self.feed(companion)), before)
+        self.run_until(companion, at(1, 23, 0))
+        new = [p for p in self.feed(companion) if p["id"].startswith("plan-")]
+        self.assertEqual([p["caption"] for p in new], ["1일 새 책 1", "1일 새 책 0"])     # 하루 2개까지
+        self.assertEqual(new[-1]["photo_ids"], ["coffee-01"])
+        self.assertEqual([c["author"] for c in new[0]["comments"]], ["지은"])
+        self.assertEqual(self.events(companion, "life.day_planned")[0]["post_count"], 2)
+        self.assertEqual(len(planner.briefs), 1)
+
+    def test_catch_up_keeps_at_most_three_posts_and_tells_the_next_plan(self):
+        planner = self.planner()
+        companion = self.open(planner=planner, pack_dir=PACK)
+        companion.tick()
+        self.clock.now = at(5, 10, 0)
+        companion.tick()
+        plans = companion._storage.world().days(since="2026-12-02")
+        self.assertEqual([len(p["posts"]) for p in plans], [0, 1, 2, 2])      # 지난 3일 합쳐 3개 + 오늘
+        self.assertEqual(len(planner.briefs), 3)
+        self.assertEqual((planner.briefs[1]["max_posts_total"], planner.briefs[2]["max_posts_total"]), (3, 2))
+        self.assertIn("4일 새 책 0", planner.briefs[2]["recent"])
+
+    def test_bad_posts_reject_the_day_and_templates_fill_in(self):
+        routine = self.open().routine
+        happening = {"at": "15:00", "text": "일", "people": []}
+        base = {"happenings": [happening, happening], "messages": []}
+        good = {"at": "12:10", "account": "shop", "caption": "새 책"}
+        check = lambda post: dayplan.validate_day({**base, "posts": [post]}, routine, at(1, 8).date(), KST,
+                                                  people={"지은"}, tags=set())
+        self.assertEqual(check(good)["posts"][0]["id"], "p1")
+        for bad in ({**good, "account": "other"}, {**good, "at": "03:00"}, {**good, "caption": "너는 뭐 해"},
+                    {**good, "npc_comments": [{"at": "12:40", "author": "모르는 사람", "text": "안녕"}]}):
+            with self.assertRaises(ValueError):
+                check(bad)
+        template = dayplan.template_day(CHARACTER, routine, at(1, 8).date(), KST, post=True)
+        self.assertEqual(len(template["posts"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
