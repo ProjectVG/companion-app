@@ -26,7 +26,7 @@ export const studyRequest = z.discriminatedUnion('op', [
     op: z.literal('app.update'),
     changes: z.strictObject({ onboarded: z.boolean(), notificationPreview: z.boolean(), doNotDisturb: z.boolean(),
       theme: z.enum(['system', 'light', 'dark']), model: z.string().regex(/^[\w.:-]{1,100}$/),
-      feedNotification: z.boolean(),
+      feedNotification: z.boolean(), sttComputeType: z.enum(['int8_float16', 'float16']),
       voiceEnabled: z.boolean(), voiceSpeaker: z.string().max(100), voiceVolume: z.number().min(0).max(1),
       voiceSpeed: z.number().min(0.9).max(1.1), overlayScale: z.number().min(0.6).max(1.4),
       overlayOnTop: z.boolean(), overlayOutfit: z.string().max(60) }).partial(),
@@ -34,7 +34,7 @@ export const studyRequest = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('key.save'), key: z.string().min(8).max(500).regex(/^\S+$/) }),
   z.strictObject({ op: z.literal('data.wipe'), clearKey: z.boolean() }),
   z.strictObject({ op: z.enum(['key.clear', 'model.check', 'data.export', 'diagnostics.export', 'folder.open',
-    'pack.choose', 'pack.clear', 'voice.choosePython', 'voice.chooseExtra', 'voice.chooseModel']) }),
+    'pack.choose', 'pack.clear', 'voice.choosePython', 'voice.chooseExtra', 'voice.chooseModel', 'voice.chooseStt']) }),
 ])
 
 const place = z.enum(['shop', 'home'])
@@ -68,7 +68,7 @@ export const requests = {
     args: z.strictObject({
       text: z.string().max(4000).refine((text) => text.trim().length > 0),
       messageId: z.uuid(),
-      channel: z.literal('overlay').optional(),
+      channel: z.enum(['overlay', 'call']).optional(),
     }),
   },
   [CHANNEL.convPage]: {
@@ -86,7 +86,7 @@ export const requests = {
   [CHANNEL.engineRestart]: { windows: ['app'], args: z.undefined() },
   [CHANNEL.modelsPrepare]: { windows: ['app'], args: z.undefined() },
   [CHANNEL.modelsCancel]: { windows: ['app'], args: z.undefined() },
-  [CHANNEL.overlayConfig]: { windows: ['overlay'], args: z.undefined() },
+  [CHANNEL.overlayConfig]: { windows: ['overlay', 'call'], args: z.undefined() },
   [CHANNEL.overlaySetIgnoreMouse]: { windows: ['overlay'], args: z.strictObject({ ignore: z.boolean() }) },
   [CHANNEL.overlayToggle]: { windows: ['app', 'overlay'], args: z.undefined() },
   [CHANNEL.overlayHide]: { windows: ['overlay'], args: z.undefined() },
@@ -96,10 +96,31 @@ export const requests = {
   [CHANNEL.overlayInput]: { windows: ['overlay'], args: z.strictObject({ open: z.boolean() }) },
   [CHANNEL.overlayOpenApp]: { windows: ['overlay'], args: z.undefined() },
   [CHANNEL.voiceSay]: {
-    windows: ['overlay'],
+    windows: ['overlay', 'call'],
     args: z.strictObject({ streamId: z.string().regex(/^[\w.:-]{1,80}$/), text: z.string().min(1).max(120) }),
   },
-  [CHANNEL.voiceStop]: { windows: ['overlay'], args: z.undefined() },
+  [CHANNEL.voiceStop]: { windows: ['overlay', 'call'], args: z.undefined() },
+  [CHANNEL.callDial]: { windows: ['app'], args: z.strictObject({ video: z.boolean() }) },
+  [CHANNEL.callAnswer]: { windows: ['ringing'], args: z.strictObject({ accept: z.boolean() }) },
+  [CHANNEL.callHangup]: { windows: ['call'], args: z.undefined() },
+  [CHANNEL.callListen]: {
+    windows: ['call'],
+    args: z.strictObject({
+      // 2초 분량까지.
+      pcm: z.instanceof(Uint8Array).refine((pcm) => pcm.length <= 64_000 && pcm.length % 2 === 0),
+      speaking: z.boolean(), headphones: z.boolean(), ptt: z.boolean(), end: z.boolean(),
+    }),
+  },
+  [CHANNEL.callInterrupt]: {
+    windows: ['call'],
+    args: z.strictObject({ turnId: z.string().min(1).max(100), attempt: z.int().min(1),
+      messageIndex: z.int().min(0).max(10), chars: z.int().min(0).max(4000) }),
+  },
+  [CHANNEL.callPrefs]: {
+    windows: ['app', 'call'],
+    args: z.strictObject({ micId: z.string().max(300), headphones: z.boolean(), talkMode: z.enum(['open', 'ptt']),
+      subtitles: z.boolean(), ringSound: z.boolean() }).partial(),
+  },
 } satisfies Record<string, { windows: WindowKind[]; args: z.ZodType }>
 
 export type RequestChannel = keyof typeof requests

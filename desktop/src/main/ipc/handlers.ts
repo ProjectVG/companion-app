@@ -1,5 +1,7 @@
 import { ipcMain } from 'electron'
 import type { z } from 'zod'
+import type { CallPrefs } from '../../shared/call'
+import type { CallController } from '../call/controller'
 import { CHANNEL, type AppError, type OverlayConfig, type Result } from '../../shared/ipc'
 import type { Feed } from '../feed/feed'
 import type { OverlayController } from '../overlay/controller'
@@ -19,7 +21,8 @@ type Args<C extends RequestChannel> = z.infer<(typeof requests)[C]['args']>
 
 export function registerHandlers(deps: {
   windows: WindowManager; store: Store; hub: EventHub; models: ModelPreparer; settings: SettingsStore; study: Study; visit: Visit; seen: () => void; restartEngine: () => void; feed: Feed
-  overlay: OverlayController; voice: VoiceService; overlayConfig: () => OverlayConfig; openApp: () => void; overlayMenu: () => void
+  overlay: OverlayController; voice: VoiceService; calls: CallController; callPrefs: (change: Partial<CallPrefs>) => void; overlayConfig: () => OverlayConfig; openApp: () => void; overlayMenu: () => void
+  engineSettingsChanged: () => void
 }): void {
   const { windows, store, hub } = deps
 
@@ -36,8 +39,9 @@ export function registerHandlers(deps: {
   }
 
   handle(CHANNEL.stateSnapshot, () => ({ ok: true, data: store.snapshot() }))
-  handle(CHANNEL.convSend, ({ text, messageId, channel }) =>
-    hub.send(text, messageId, channel, channel === 'overlay' ? deps.overlay.context() : undefined))
+  handle(CHANNEL.convSend, ({ text, messageId, channel }) => hub.send(text, messageId, channel,
+    channel === 'overlay' ? deps.overlay.context()
+      : channel === 'call' ? { session_id: deps.calls.state.sessionId } : undefined))
   handle(CHANNEL.convPage, ({ limit, beforeAt }) => hub.page(limit, beforeAt))
   handle(CHANNEL.convRetry, ({ turnId, attempt }) => hub.retry(turnId, attempt))
   handle(CHANNEL.convSearch, ({ query }) => hub.search(query))
@@ -46,7 +50,11 @@ export function registerHandlers(deps: {
     if (text !== undefined) deps.settings.update({ draft: text })
     return { ok: true, data: deps.settings.current.draft }
   })
-  handle(CHANNEL.study, (request) => deps.study.handle(request))
+  handle(CHANNEL.study, async (request) => {
+    const result = await deps.study.handle(request)
+    if (request.op === 'engine.update' && result.ok) deps.engineSettingsChanged()
+    return result
+  })
   handle(CHANNEL.visit, (request) => deps.visit.handle(request))
   handle(CHANNEL.feed, (request) => deps.feed.handle(request))
   handle(CHANNEL.convSeen, () => {
@@ -78,12 +86,26 @@ export function registerHandlers(deps: {
   handle(CHANNEL.overlayMenu, () => done(deps.overlayMenu))
   handle(CHANNEL.overlayInput, ({ open }) => done(() => deps.overlay.setTyping(open)))
   handle(CHANNEL.overlayOpenApp, () => done(deps.openApp))
-  handle(CHANNEL.voiceSay, ({ streamId, text }) => {
-    // 만들어지는 대로 오버레이에 보낸다. 끝이나 실패는 audio:end로 알린다.
-    void deps.voice.say(streamId, text, (pcm) => windows.send(['overlay'], CHANNEL.audioChunk, { streamId, pcm }))
-      .then((end) => windows.send(['overlay'], CHANNEL.audioEnd, { streamId, ...end }))
+  ipcMain.handle(CHANNEL.voiceSay, (event, raw) => {
+    const parsed = requests[CHANNEL.voiceSay].args.safeParse(raw)
+    const kind = windows.kindOf(event.sender)
+    if (!kind || !allowed(CHANNEL.voiceSay, kind) || !parsed.success) return { ok: false, error: refused }
+    const { streamId, text } = parsed.data
+    // 만들어지는 대로 말을 시킨 창에 보낸다. 끝이나 실패는 audio:end로 알린다.
+    void deps.voice.say(streamId, text, (pcm) => windows.send([kind], CHANNEL.audioChunk, { streamId, pcm }))
+      .then((end) => windows.send([kind], CHANNEL.audioEnd, { streamId, ...end }))
     return { ok: true, data: null }
   })
+  handle(CHANNEL.callDial, ({ video }) => deps.calls.dial(video))
+  handle(CHANNEL.callAnswer, ({ accept }) => deps.calls.answer(accept))
+  handle(CHANNEL.callHangup, () => done(() => void deps.calls.hangup()))
+  handle(CHANNEL.callListen, async ({ pcm, ...flags }) => {
+    const { phase, sessionId } = deps.calls.state
+    if (phase !== 'active') return { ok: false, error: refused }
+    return { ok: true, data: await deps.voice.listen(sessionId, pcm, flags) }
+  })
+  handle(CHANNEL.callInterrupt, (spoken) => hub.interrupt(spoken))
+  handle(CHANNEL.callPrefs, (change) => done(() => deps.callPrefs(change)))
   handle(CHANNEL.voiceStop, () => done(() => void deps.voice.cancel()))
   handle(CHANNEL.overlaySetIgnoreMouse, ({ ignore }) => {
     windows.get('overlay')?.setIgnoreMouseEvents(ignore, { forward: true })

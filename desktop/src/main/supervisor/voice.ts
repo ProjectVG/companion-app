@@ -13,6 +13,8 @@ export interface VoiceOptions {
   language?: string
   refAudio?: string | null
   refText?: string
+  sttModelDir?: string
+  sttComputeType?: string
 }
 
 export function voiceLaunch(options: VoiceOptions): LaunchSpec {
@@ -22,7 +24,9 @@ export function voiceLaunch(options: VoiceOptions): LaunchSpec {
     args: ['-B', '-m', 'companion_voice', 'serve', '--port', '0', '--managed', '--engine', options.engine,
       ...flag('--model-dir', options.modelDir), ...flag('--speaker', options.speaker),
       ...flag('--language', options.language), ...flag('--ref-audio', options.refAudio),
-      ...flag('--ref-text', options.refText)],
+      ...flag('--ref-text', options.refText),
+      ...(options.sttModelDir
+        ? ['--stt-model-dir', options.sttModelDir, ...flag('--stt-compute-type', options.sttComputeType)] : [])],
     env: {
       PYTHONPATH: [options.source, options.extraPath].filter(Boolean).join(process.platform === 'win32' ? ';' : ':'),
       PYTHONUTF8: '1',

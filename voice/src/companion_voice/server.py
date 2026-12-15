@@ -3,11 +3,18 @@
 - GET  /v1/health
 - POST /v1/tts         {stream_id, text} → 프레임 조각 전송(frames.py)
 - POST /v1/tts/cancel  {stream_id} 또는 {all: true}
+- POST /v1/listen      {session, pcm(base64 16kHz PCM16), speaking?, headphones?, ptt?, end?} → {events}
+- POST /v1/listen/close {session}
+
+듣기는 설계의 WebSocket 대신 짧은 POST를 차례로 보내고 응답으로 결과를 받는다(표준 라이브러리만 쓴다).
 
 GPU 생성은 한 번에 하나만 돌린다(CUDA 그래프와 캐시는 공유 상태다).
 운영 기록에 말한 글을 남기지 않는다.
 """
 
+import base64
+import binascii
+import collections
 import hmac
 import json
 import logging
@@ -16,10 +23,12 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import frames
+from .listen import Listener, recognize
 from .tts import SAMPLE_RATE
 
 MAX_BODY = 8192
 MAX_TEXT = 120
+MAX_LISTENERS = 4
 _LOOPBACK_HOST = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", re.IGNORECASE)
 _STREAM_ID = re.compile(r"[\w.:-]{1,80}")
 log = logging.getLogger("companion_voice.server")
@@ -33,8 +42,12 @@ def max_bytes(text):
 class VoiceState:
     """한 서버의 상태. 로드는 밖(__main__)에서 하고 결과만 반영한다."""
 
-    def __init__(self, tts, *, tier="voice", free_mb=None):
+    def __init__(self, tts, *, stt=None, tier="voice", free_mb=None):
         self.tts = tts
+        self.stt = stt
+        self.listeners = {}
+        self.listen_lock = threading.Lock()         # 듣기 상태는 한 번에 하나씩 바꾼다.
+        self.spoken = collections.deque(maxlen=4)   # 에코를 가리는 데 쓴다. 기록에는 남기지 않는다.
         self.tier = tier
         self.free_mb = free_mb
         self.phase = "loading"
@@ -46,7 +59,8 @@ class VoiceState:
 
     def health(self):
         body = {"phase": self.phase, "tier": self.tier,
-                "tts": {"speaker": self.tts.speaker, "sr": SAMPLE_RATE}, "stt": None,
+                "tts": {"speaker": self.tts.speaker, "sr": SAMPLE_RATE},
+                "stt": {"engine": self.stt.engine, "compute_type": self.stt.compute_type} if self.stt else None,
                 "gpu": {"vram_free_mb": self.free_mb}}
         if self.detail:
             body["detail"] = self.detail
@@ -74,9 +88,23 @@ class VoiceState:
         with self._cancel_lock:
             return stream_id in self._cancelled
 
+    def listen(self, session, pcm, **flags):
+        with self.listen_lock:
+            listener = self.listeners.pop(session, None) or Listener(self.stt.vad())
+            self.listeners[session] = listener          # 최근에 쓴 것이 뒤로 간다.
+            while len(self.listeners) > MAX_LISTENERS:
+                self.listeners.pop(next(iter(self.listeners)))
+            events, utterance = listener.feed(pcm, **flags)
+            result = [{"type": "vad", "state": state} for state in events]
+            if utterance:
+                with self.gpu_lock:
+                    result.append(recognize(self.stt, listener, utterance, list(self.spoken)))
+        return result
+
     def speak(self, stream_id, text, write):
         """생성 결과를 프레임으로 write에 넘긴다. 연결이 끊기면 OSError가 올라온다."""
         sent, limit, truncated = 0, max_bytes(text), False
+        self.spoken.append(text)
         with self.gpu_lock:
             stream = self.tts.stream(text)
             try:
@@ -148,7 +176,7 @@ class _Handler(BaseHTTPRequestHandler):
         refused = self._guard()
         if refused:
             return self._reject(*refused)
-        if self.path not in ("/v1/tts", "/v1/tts/cancel"):
+        if self.path not in ("/v1/tts", "/v1/tts/cancel", "/v1/listen", "/v1/listen/close"):
             return self._reject(404, "not_found")
         if self.headers.get_content_type() != "application/json":
             return self._reject(415, "unsupported_media_type")
@@ -166,7 +194,44 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send(400, {"code": "invalid_request"})
         if self.path == "/v1/tts/cancel":
             return self._cancel(body)
+        if self.path == "/v1/listen":
+            return self._listen(body)
+        if self.path == "/v1/listen/close":
+            return self._close_listen(body)
         self._tts(body)
+
+    def _listen(self, body):
+        state = self.server.state
+        session, encoded = body.get("session"), body.get("pcm")
+        flags = {name: body.get(name, False) for name in ("speaking", "headphones", "ptt", "end")}
+        if not (set(body) <= {"session", "pcm", *flags} and isinstance(session, str)
+                and _STREAM_ID.fullmatch(session) and isinstance(encoded, str)
+                and all(type(value) is bool for value in flags.values())):
+            return self._send(400, {"code": "invalid_request"})
+        try:
+            pcm = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError):
+            return self._send(400, {"code": "invalid_request"})
+        if len(pcm) % 2:
+            return self._send(400, {"code": "invalid_request"})
+        if state.stt is None:
+            return self._send(503, {"code": "no_stt"})
+        if state.phase != "ready":
+            return self._send(503, {"code": "not_ready"})
+        try:
+            events = state.listen(session, pcm, **flags)
+        except Exception as error:  # noqa: BLE001 - 들은 말은 남기지 않는다.
+            log.warning("stt failed (%s)", type(error).__name__)
+            return self._send(500, {"code": "stt_failed"})
+        self._send(200, {"events": events})
+
+    def _close_listen(self, body):
+        session = body.get("session")
+        if set(body) != {"session"} or not isinstance(session, str):
+            return self._send(400, {"code": "invalid_request"})
+        with self.server.state.listen_lock:
+            self.server.state.listeners.pop(session, None)
+        self._send(200, {"closed": True})
 
     def _cancel(self, body):
         state = self.server.state

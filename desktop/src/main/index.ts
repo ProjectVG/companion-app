@@ -2,6 +2,8 @@ import { app, dialog, globalShortcut, Menu, nativeTheme, net, Notification, powe
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CHANNEL, type WindowKind } from '../shared/ipc'
+import type { CallPrefs } from '../shared/call'
+import { CallController } from './call/controller'
 import { loadConfig } from './config/env'
 import { Feed } from './feed/feed'
 import { EventHub } from './hub/events'
@@ -69,8 +71,13 @@ async function main(): Promise<void> {
   const logger = new Logger(config.logs)
   logger.info('app.start')
   watchStalls((ms) => logger.warn('main.stall', { ms }))
-  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) =>
-    callback(permission === 'clipboard-sanitized-write'))
+  // 마이크는 통화 창에만 준다. 카메라는 어디에도 주지 않는다.
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const types = (details as { mediaTypes?: string[] }).mediaTypes
+    callback(permission === 'clipboard-sanitized-write'
+      || (permission === 'media' && windows.kindOf(contents) === 'call' && !!types?.length
+        && types.every((type) => type === 'audio')))
+  })
 
   const paths = { python: config.python, source: config.engineSource, dataDir: join(config.userData, 'engine') }
   const settings = new SettingsStore(join(config.userData, 'app-settings.json'))
@@ -179,6 +186,7 @@ async function main(): Promise<void> {
     events: (events) => {
       windows.send(CONVERSATION, CHANNEL.convEvents, events)
       overlay.onEvents(events)
+      calls.onEvents(events)
       notifier.accept(events)
       feed.accept(events)
     },
@@ -201,7 +209,8 @@ async function main(): Promise<void> {
 
   /** 전체 화면·잠금·방해 금지면 오버레이를 내려 두고 풀리면 다시 올린다. */
   function syncOverlay(): void {
-    overlay.setSuppressed(locked || fullscreen || settings.current.doNotDisturb)
+    // 통화 중에는 서하가 통화 창에 있다.
+    overlay.setSuppressed(locked || fullscreen || settings.current.doNotDisturb || calls.state.phase === 'active')
     overlay.setAppWatching(watching())
   }
 
@@ -236,10 +245,16 @@ async function main(): Promise<void> {
       if (!python || (!fake && (!modelDir || (!speaker && !refAudio)))) return { missing: 'not_configured' }
       return { spec: voiceLaunch({ python, source: config.voice.source,
         extraPath: config.voice.extraPath || current.voiceExtraPath, engine: config.voice.engine, modelDir, speaker,
-        language: pack?.voice?.language, refAudio, refText: pack?.voice?.ref_text }) }
+        language: pack?.voice?.language, refAudio, refText: pack?.voice?.ref_text,
+        sttModelDir: config.voice.sttModelDir || current.sttModelDir, sttComputeType: current.sttComputeType }) }
     },
-    publish: (state) => store.replace('voice', state),
-    keepAlive: () => overlay.isOpen,
+    publish: (state) => {
+      store.replace('voice', state)
+      calls.refresh()
+      hub.setAvailability({ voice_ready: calls.state.blocked === '' })
+    },
+    // 서하가 전화할 수 있게 해 두었으면 내리지 않는다.
+    keepAlive: () => overlay.isOpen || calls.state.phase !== 'idle' || callsAllowed,
     log: (event, detail) => logger.info(event, detail),
   })
 
@@ -282,6 +297,61 @@ async function main(): Promise<void> {
     opened: () => void voice.ensure(),
   })
 
+  let callsAllowed = false
+  async function refreshCallsAllowed(): Promise<void> {
+    const result = await hub.control({ type: 'settings.get' }, 'settings.state')
+    if (!result.ok) return
+    callsAllowed = (result.data.calls as { enabled: boolean }).enabled
+    if (callsAllowed) void voice.ensure()
+  }
+
+  const callPrefs = (): CallPrefs => {
+    const current = settings.current
+    return { micId: current.callMicId, headphones: current.callHeadphones, talkMode: current.callTalkMode,
+      subtitles: current.callSubtitles, ringSound: current.callRingSound }
+  }
+  const saveCallPrefs = (change: Partial<CallPrefs>) => {
+    settings.update({
+      ...(change.micId === undefined ? {} : { callMicId: change.micId }),
+      ...(change.headphones === undefined ? {} : { callHeadphones: change.headphones }),
+      ...(change.talkMode === undefined ? {} : { callTalkMode: change.talkMode }),
+      ...(change.subtitles === undefined ? {} : { callSubtitles: change.subtitles }),
+      ...(change.ringSound === undefined ? {} : { callRingSound: change.ringSound }),
+    })
+    calls.refresh()
+  }
+
+  const closeWindow = (kind: WindowKind) => {
+    const window = windows.get(kind)
+    if (!window) return
+    windows.forget(kind)
+    window.removeAllListeners('closed')
+    window.destroy()
+  }
+  const calls: CallController = new CallController({
+    control: (request, expected) => hub.control(request, expected),
+    publish: (state) => store.replace('call', state),
+    voice: () => voice.current,
+    ensureVoice: () => void voice.ensure(),
+    stopVoice: (sessionId) => {
+      void voice.cancel()
+      void voice.closeListen(sessionId)
+    },
+    prefs: callPrefs,
+    windows: {
+      openCall: () => {
+        const created = !windows.get('call')
+        const window = windows.open('call')
+        // 창을 닫으면 끊는다.
+        if (created) window.once('closed', () => void calls.hangup())
+      },
+      closeCall: () => closeWindow('call'),
+      openRinging: () => void windows.open('ringing'),
+      closeRinging: () => closeWindow('ringing'),
+    },
+    changed: () => syncOverlay(),
+  })
+
   async function appChanged(): Promise<void> {
     const current = settings.current
     nativeTheme.themeSource = current.theme
@@ -291,6 +361,7 @@ async function main(): Promise<void> {
       version: app.getVersion(), openChat, feedNotification: current.feedNotification,
       voiceEnabled: current.voiceEnabled, voicePython: current.voicePython, voiceExtraPath: current.voiceExtraPath,
       voiceModelDir: current.voiceModelDir, voiceSpeaker: current.voiceSpeaker,
+      sttModelDir: current.sttModelDir, sttComputeType: current.sttComputeType,
     })
     overlay.applySettings()
     syncOverlay()
@@ -339,6 +410,7 @@ async function main(): Promise<void> {
       feed.reset()
     },
     endSessions: async () => {
+      await calls.hangup()
       if (overlay.isOpen) overlay.hide()
       await overlay.end()
     },
@@ -392,6 +464,8 @@ async function main(): Promise<void> {
   registerHandlers({
     restartEngine: () => supervisor.start(),
     windows, store, hub, models, settings, study, visit, feed, seen: () => notifier.seen(), overlay, voice,
+    calls, callPrefs: saveCallPrefs,
+    engineSettingsChanged: () => void refreshCallsAllowed(),
     overlayConfig: () => ({ modelUrl: pack?.modelUrl ?? null, avatarMap: pack?.avatarMap ?? null }),
     openApp: () => {
       openChat += 1
@@ -434,7 +508,10 @@ async function main(): Promise<void> {
   }
   app.on('will-quit', () => globalShortcut.unregisterAll())
   supervisor.on('status', (status) => {
-    if (status.phase === 'ready') overlay.engineReady()
+    if (status.phase === 'ready') {
+      overlay.engineReady()
+      void refreshCallsAllowed()
+    }
   })
 
   let quitting = false

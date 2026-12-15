@@ -15,7 +15,8 @@ const ROW_ESTIMATE = 48
 /** 끝의 몇 줄만 나타나는 움직임을 준다. 스크롤해 다시 그리는 옛 줄은 움직이지 않는다. */
 const ANIMATED_TAIL = 4
 
-export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight, onToggle, photos, onPhoto }: {
+export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight, onToggle, photos, onPhoto, onCallBack }: {
+  onCallBack: () => void
   rows: Row[]
   hasMore: boolean
   onOlder: () => void
@@ -69,7 +70,7 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
           <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} className="row-slot"
             style={{ transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)` }}>
             <Line row={rows[item.index]!} fresh={item.index >= rows.length - ANIMATED_TAIL} highlight={highlight}
-              onRetry={onRetry} onMenu={onMenu} onToggle={onToggle} photos={photos} onPhoto={onPhoto} />
+              onRetry={onRetry} onMenu={onMenu} onToggle={onToggle} photos={photos} onPhoto={onPhoto} onCallBack={onCallBack} />
           </div>
         ))}
       </div>
@@ -87,7 +88,8 @@ function Photo({ photo, onOpen }: { photo: PackPhoto | undefined; onOpen: () => 
   )
 }
 
-function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhoto }: {
+function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhoto, onCallBack }: {
+  onCallBack: () => void
   photos: Record<string, PackPhoto>
   onPhoto: (photoId: string) => void
   row: Row
@@ -109,6 +111,24 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
   }
   if (row.kind === 'date') return <div className="date">{dateFormat.format(new Date(row.at))}</div>
   const still = fresh ? '' : ' still'
+  if (row.kind === 'call') {
+    const { call } = row
+    const kind = call.video ? '영상 통화' : '음성 통화'
+    const text = call.status === 'missed' ? '부재중 전화' : call.status === 'declined' ? '거절한 전화'
+      : call.status === 'active' ? `${kind} 중`
+        : `${kind} · ${Math.floor(call.durationS / 60)}분 ${call.durationS % 60}초`
+    return (
+      <div className="date call-record" data-testid="call-record">
+        <span>{text} · <time dateTime={call.at}>{clock(call.at)}</time></span>
+        {row.count > 0 && (
+          <button type="button" className="quiet" aria-expanded={row.open} onClick={() => onToggle(call.sessionId)}>
+            {row.open ? '대화 접기' : `대화 ${row.count}개 보기`}
+          </button>
+        )}
+        {call.status === 'missed' && <button type="button" className="quiet" onClick={onCallBack}>다시 걸기</button>}
+      </div>
+    )
+  }
   if (row.kind === 'typing') {
     return (
       <div className={`line seoha${row.first ? ' first' : ''}`}>

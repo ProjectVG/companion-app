@@ -47,6 +47,7 @@ from .world import Pacer, Routine, is_urgent, presence_at
 from .world import sessions
 from .world.life import DayLife
 from .world.photos import Photos
+from .world import calls
 from .world.channels import channel_instruction
 from .world.sns import Sns, SnsError
 from .world.visits import VisitControls
@@ -191,6 +192,7 @@ class Companion(VisitControls):
         # 앱이 죽어 남은 세션은 마지막 활동 시각으로 닫는다(L9).
         for session_id, session in self.engine.open_sessions().items():
             self._end_session(session_id, session, at=session["last_at"])
+        self._miss_ringing()            # 울리다 앱이 꺼진 전화는 부재중이다.
         if self.first_meeting and self.routine is not None:
             self.engine.send_greeting(self._greeting())
         self._visit_job = None
@@ -785,6 +787,10 @@ class Companion(VisitControls):
     def tick(self):
         """정책이 허용하면 먼저 말을 건다. 결과와 이유 코드를 돌려준다."""
         self.advance_world()
+        self.advance_calls()
+        with self.gate.lock:
+            if sessions.current(self.engine.open_sessions()) == "call":
+                return {"sent": False, "reason": "in_call"}     # 통화 중에는 따로 말을 걸지 않는다.
         self.publish_presence()
         self.close_idle_visits()
         self.refresh_feed()
@@ -797,6 +803,58 @@ class Companion(VisitControls):
             if sent is not None:
                 return {"sent": True, "reason": "daily_life", "event": sent}
         return result
+
+    # 통화(L6·L9)
+
+    def advance_calls(self):
+        """울리는 전화의 시한, 말 없는 통화 끝내기, 서하가 거는 전화. 작업자가 자주 부른다."""
+        try:
+            with self.gate.lock:
+                self._advance_calls()
+        except Exception as error:  # noqa: BLE001 - 통화가 실패해도 대화는 계속한다.
+            log.warning("calls failed (%s)", type(error).__name__)
+
+    def _advance_calls(self):
+        events = self.engine.events()
+        now = self._now()
+        waiting = calls.ringing(events)
+        if waiting and now - datetime.fromisoformat(waiting["at"]) >= timedelta(seconds=calls.RING_SECONDS):
+            self._miss_ringing()
+        for session_id, session in self.engine.open_sessions().items():
+            idle = session["kind"] == "call" and now - calls.last_activity(
+                events, session["started_at"]) >= timedelta(minutes=calls.IDLE_MINUTES)
+            if idle:
+                self._end_session(session_id, session)
+                self._publish_session_presence()
+        video = calls.should_ring(now, self._settings("calls"), events=self.engine.events(),
+                                  availability=self.availability, routine=self.routine,
+                                  closeness=self.sns._closeness)
+        if video is not None:
+            self._publish(self.engine.record(
+                "call.ringing", session_id=f"s-{self.engine.last_seq + 1}", video=video, reason="daily"))
+
+    def _miss_ringing(self):
+        waiting = calls.ringing(self.engine.events())
+        if waiting:
+            self._publish(self.engine.record("call.missed", session_id=waiting["session_id"]))
+
+    def _c_call_answer(self, request):
+        session_id, accept = request["session_id"], request["accept"]
+        if not isinstance(session_id, str) or type(accept) is not bool:
+            return _rejected("invalid_request")
+        self._advance_calls()           # 시한이 지난 전화는 먼저 부재중으로 만든다.
+        waiting = calls.ringing(self.engine.events())
+        if waiting is None or waiting["session_id"] != session_id:
+            return _rejected("call_expired")
+        if not accept:
+            self._publish(self.engine.record("call.declined", session_id=session_id))
+            return _response("call.ack")
+        opened = self.engine.open_sessions()
+        for ending in sessions.to_end(opened, "call"):
+            self._end_session(ending, opened[ending])
+        self._publish(self.engine.record("call.started", session_id=session_id, video=waiting["video"]))
+        self._publish_session_presence()
+        return _response("call.ack")
 
     def _tick_proactive(self):
         gate = self.gate
@@ -905,6 +963,7 @@ class Companion(VisitControls):
         "session.start": {"kind"},
         "session.activity": {"session_id", "kind", "minutes"},
         "session.end": {"session_id"},
+        "call.answer": {"session_id", "accept"},
         **VisitControls._SESSION_FIELDS,
         "sns.list": {"account", "limit"},
         "sns.like": {"post_id", "liked"},
@@ -1122,6 +1181,8 @@ class Companion(VisitControls):
                 return _rejected(refused)
         for session_id in ending:
             self._end_session(session_id, opened[session_id])
+        if kind == "call":
+            self._miss_ringing()        # 사용자가 먼저 걸면 울리던 전화는 끝난다.
         session_id = f"s-{self.engine.last_seq + 1}"
         self._publish(self.engine.record(
             f"{kind}.started", session_id=session_id,

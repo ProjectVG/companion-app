@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react'
 import { presenceLine } from '../../shared/engine-types'
 import type { Scene, Scenes } from '../../shared/visit'
 import { useMainState } from '../shared/useCompanion'
+import { CallButtons, useDial } from './CallButtons'
 import { ChatScreen } from './chat/ChatScreen'
 import { FeedScreen } from './feed/FeedScreen'
 import { Onboarding } from './Onboarding'
@@ -25,6 +26,7 @@ export function App() {
   const [tab, setTab] = useState<StudyTab>('memory')
   const [focusSeq, setFocusSeq] = useState<number | null>(null)
   const [jump, setJump] = useState<{ date: string } | null>(null)
+  const dial = useDial(state)
 
   // 팩에 장면이 없으면 놀러 가기 메뉴를 감춘다.
   const [scenes, setScenes] = useState<Scenes | null>(null)
@@ -85,10 +87,12 @@ export function App() {
         <header>
           <h1>{screen === 'chat' ? '서하' : screen === 'feed' ? '피드' : screen === 'visit' ? '놀러 가기' : '서재'}</h1>
           {(screen === 'chat' || screen === 'visit') && <p className="presence" data-testid="presence">{presenceLine(state.presence.current)}</p>}
+          {screen === 'chat' && <CallButtons dial={dial} state={state}
+            onSettings={() => { setTab('character'); setScreen('study') }} />}
         </header>
         {/* 화면을 바꿔도 대화는 그대로 둔다. */}
         <div className="screen" hidden={screen !== 'chat'}>
-          <ChatScreen state={state} jump={jump}
+          <ChatScreen state={state} jump={jump} onCallBack={() => dial.call(false)}
             onMemory={(seq) => { setFocusSeq(seq); setTab('memory'); setScreen('study') }}
             onSettings={() => { setTab('settings'); setScreen('study') }} />
         </div>

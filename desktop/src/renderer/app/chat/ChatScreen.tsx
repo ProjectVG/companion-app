@@ -6,7 +6,7 @@ import { Confirm } from '../../shared/ui/Confirm'
 import { Composer } from './Composer'
 import { MessageList } from './MessageList'
 import { PhotoViewer } from './PhotoViewer'
-import { buildRows, day, mergeEvents, toMessages, turnStatus, type ChatMessage, type OutgoingMessage } from './timeline'
+import { buildRows, day, mergeEvents, toCalls, toMessages, turnStatus, type ChatMessage, type OutgoingMessage } from './timeline'
 import { useReveal } from './useReveal'
 
 const PAGE = 100
@@ -22,7 +22,8 @@ const FAILURES: Record<string, string> = {
   model_unavailable: '답을 만드는 모델이 연결되지 않았어요.',
 }
 
-export function ChatScreen({ state, jump, onMemory, onSettings }: {
+export function ChatScreen({ state, jump, onMemory, onSettings, onCallBack }: {
+  onCallBack: () => void
   state: MainState
   /** 서재의 기록에서 고른 날짜. */
   jump: { date: string } | null
@@ -76,20 +77,29 @@ export function ChatScreen({ state, jump, onMemory, onSettings }: {
 
   const messages = useMemo(() => toMessages(events), [events])
   const status = useMemo(() => turnStatus(events), [events])
-  const { visible, revealing } = useReveal(messages, liveAfter !== null, liveAfter ?? 0)
+  // 통화의 말은 귀로 들은 것이라 쓰는 척하며 풀지 않는다.
+  const written = useMemo(() => messages.filter((message) => !message.call), [messages])
+  const { visible: revealed, revealing } = useReveal(written, liveAfter !== null, liveAfter ?? 0)
+  const visible = useMemo(() => [...revealed, ...messages.filter((message) => message.call)]
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.seq - b.seq), [revealed, messages])
+  const calls = useMemo(() => toCalls(events), [events])
   const accepted = useMemo(() => new Set(events.map((event) => event.message_id)), [events])
   const pending = outgoing.filter((entry) => !accepted.has(entry.id))
   // 접수가 확인된 말은 버린다. 남겨 두면 지우기·전체 삭제 뒤에 '보내는 중'으로 다시 나타난다.
   useEffect(() => {
     setOutgoing((list) => (list.some((entry) => accepted.has(entry.id)) ? list.filter((entry) => !accepted.has(entry.id)) : list))
   }, [accepted])
-  const rows = useMemo(() => buildRows(visible, pending, status.running || revealing, openBundles),
-    [visible, pending.length, pending.map((entry) => entry.failed).join(), status.running, revealing, openBundles]) // eslint-disable-line react-hooks/exhaustive-deps
-  // 찾기로 온 말이 접힌 방문 묶음 안에 있으면 연다.
+  const rows = useMemo(() => buildRows(visible, pending, status.running || revealing, openBundles, calls),
+    [visible, pending.length, pending.map((entry) => entry.failed).join(), status.running, revealing, openBundles, calls]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 찾기로 온 말이 접힌 묶음(방문·통화) 안에 있으면 연다.
   useEffect(() => {
     if (highlight === null) return
-    const found = rows.find((row) => row.kind === 'bundle' && !row.open && row.seqs.includes(highlight))
-    if (found) setOpenBundles((open) => new Set(open).add(found.key))
+    for (const row of rows) {
+      if ((row.kind !== 'bundle' && row.kind !== 'call') || row.open || !row.seqs.includes(highlight)) continue
+      const key = row.kind === 'call' ? row.call.sessionId : row.key
+      setOpenBundles((open) => new Set(open).add(key))
+      return
+    }
   }, [highlight, rows])
   const toggleBundle = useCallback((key: string) => setOpenBundles((open) => {
     const next = new Set(open)
@@ -214,7 +224,7 @@ export function ChatScreen({ state, jump, onMemory, onSettings }: {
         <SearchBar onJump={jumpTo} onDate={jumpToDate} onClose={() => { setSearching(false); setHighlight(null) }} />
       )}
       <MessageList rows={rows} hasMore={hasMore} onOlder={() => void older()} onRetry={(entry) => void deliver(entry)}
-        onMenu={openMenu} highlight={highlight} onToggle={toggleBundle} photos={photos}
+        onMenu={openMenu} highlight={highlight} onToggle={toggleBundle} onCallBack={onCallBack} photos={photos}
         onPhoto={(photoId) => setViewing(shownPhotos.indexOf(photoId))} />
       {viewing !== null && shownPhotos[viewing] && (
         <PhotoViewer photos={shownPhotos.map((id) => photos[id]!)} index={viewing} onIndex={setViewing}

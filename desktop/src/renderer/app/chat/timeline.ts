@@ -19,6 +19,17 @@ export interface ChatMessage {
   place?: string
   /** 사진 말풍선이면 팩의 사진 id(text는 비어 있다). */
   photoId?: string
+  /** 통화에서 오간 말. 통화 줄을 펼쳐야 보인다. */
+  call?: boolean
+}
+
+/** 통화 한 번(받았거나 놓쳤거나 거절한 것). */
+export interface CallRecord {
+  sessionId: string
+  at: string
+  status: 'active' | 'ended' | 'missed' | 'declined'
+  video: boolean
+  durationS: number
 }
 
 /** 아직 엔진의 input.accepted를 받지 못했거나 보내지 못한 내 말. */
@@ -34,6 +45,7 @@ export type Row =
   | { kind: 'message'; key: string; message: ChatMessage; first: boolean; last: boolean }
   | { kind: 'outgoing'; key: string; outgoing: OutgoingMessage; first: boolean; last: boolean }
   | { kind: 'typing'; key: string; first: boolean }
+  | { kind: 'call'; key: string; call: CallRecord; count: number; seqs: number[]; open: boolean }
   /** 놀러 가서 나눈 말 묶음(screens.md 2절). 열면 그 아래에 말 줄이 이어진다. */
   | { kind: 'bundle'; key: string; at: string; place?: string; seqs: number[]; open: boolean }
 
@@ -86,6 +98,7 @@ export function toMessages(events: EngineEvent[]): ChatMessage[] {
     const from = event.type === 'input.accepted' ? 'you' : 'seoha'
     const place = event.place ?? event.context?.place
     const base = { seq: event.seq, at: event.at, from, redacted: event.redacted ?? false,
+      ...(event.channel === 'call' ? { call: true } : {}),
       ...(event.channel === 'visit' ? { channel: 'visit', ...(place ? { place } : {}) } : {}) } as const
     const id = event.message_id ?? ''
     const unread = from === 'you' && event.channel === 'messenger' && !read.has(id) && !answered.has(id)
@@ -100,9 +113,31 @@ export function toMessages(events: EngineEvent[]): ChatMessage[] {
   return messages.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.seq - b.seq)
 }
 
+export function toCalls(events: EngineEvent[]): CallRecord[] {
+  const calls = new Map<string, CallRecord>()
+  for (const event of events) {
+    const id = event.session_id
+    if (!id || !event.type.startsWith('call.')) continue
+    const known = calls.get(id)
+    if (event.type === 'call.started') {
+      calls.set(id, { sessionId: id, at: event.at, status: 'active', video: !!event.video, durationS: 0 })
+    } else if (event.type === 'call.ended') {
+      const durationS = event.duration_s ?? 0
+      // 앞쪽이 잘려 시작이 없으면 끝 시각에서 되짚는다.
+      const at = known?.at ?? new Date(Date.parse(event.at) - durationS * 1000).toISOString()
+      calls.set(id, { sessionId: id, at, status: 'ended', video: known?.video ?? false, durationS })
+    } else if (event.type === 'call.missed' || event.type === 'call.declined') {
+      calls.set(id, { sessionId: id, at: event.at, status: event.type === 'call.missed' ? 'missed' : 'declined',
+        video: false, durationS: 0 })
+    }
+  }
+  return [...calls.values()]
+}
+
 export function turnStatus(events: EngineEvent[]): TurnStatus {
   let status: TurnStatus = { running: false, failed: null }
   for (const event of events) {
+    if (event.channel === 'call') continue // 통화의 생성·실패는 통화 창에서 다룬다.
     if (event.type === 'turn.started' || event.type === 'turn.retry_accepted') {
       status = { running: true, failed: null }
     } else if (event.type === 'reply.completed') {
@@ -118,19 +153,40 @@ export function turnStatus(events: EngineEvent[]): TurnStatus {
   return status
 }
 
-export function buildRows(messages: ChatMessage[], outgoing: OutgoingMessage[], typing: boolean,
-  opened: ReadonlySet<string> = new Set()): Row[] {
-  type Item = { at: string; from: 'you' | 'seoha' } & ({ message: ChatMessage } | { outgoing: OutgoingMessage })
+export function buildRows(all: ChatMessage[], outgoing: OutgoingMessage[], typing: boolean,
+  opened: ReadonlySet<string> = new Set(), calls: CallRecord[] = []): Row[] {
+  type Item = { at: string; from: 'you' | 'seoha' }
+    & ({ message: ChatMessage } | { outgoing: OutgoingMessage } | { call: CallRecord; count: number; seqs: number[] })
+  // 통화 중의 말은 그 통화 줄 아래에 접는다. 어느 통화인지 모르면 그대로 보인다.
+  const started = [...calls].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+  const inside = new Map<string, ChatMessage[]>()
+  const messages: ChatMessage[] = []
+  for (const message of all) {
+    const at = Date.parse(message.at)
+    const call = message.call
+      ? [...started].reverse().find((entry) => Date.parse(entry.at) <= at && (entry.status === 'active' || entry.status === 'ended'))
+      : undefined
+    if (!call) messages.push(message)
+    else inside.set(call.sessionId, [...(inside.get(call.sessionId) ?? []), message])
+  }
   const items: Item[] = [
     ...messages.map((message) => ({ at: message.at, from: message.from, message })),
     ...outgoing.map((entry) => ({ at: entry.at, from: 'you' as const, outgoing: entry })),
+    ...started.flatMap((call) => {
+      const said = inside.get(call.sessionId) ?? []
+      const head: Item = { at: call.at, from: 'seoha', call, count: said.length, seqs: said.map((m) => m.seq) }
+      return [head, ...(opened.has(call.sessionId)
+        ? said.map((message) => ({ at: message.at, from: message.from, message })) : [])]
+    }),
   ]
   const visit = (item: Item | undefined) => !!item && 'message' in item && item.message.channel === 'visit'
-  const joined = (a: Item | undefined, b: Item | undefined) => !!a && !!b && a.from === b.from && visit(a) === visit(b)
+  const joined = (a: Item | undefined, b: Item | undefined) => !!a && !!b && a.from === b.from
+    && !('call' in a) && !('call' in b) && visit(a) === visit(b)
     && Math.abs(Date.parse(b.at) - Date.parse(a.at)) < GROUP_MS && day(a.at) === day(b.at)
   const sameVisit = (a: Item | undefined, b: Item | undefined) => visit(a) && visit(b)
     && Math.abs(Date.parse(b!.at) - Date.parse(a!.at)) < BUNDLE_MS && day(a!.at) === day(b!.at)
   const rows: Row[] = []
+  items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
   let folded = false
   items.forEach((item, index) => {
     const before = items[index - 1]
@@ -150,7 +206,10 @@ export function buildRows(messages: ChatMessage[], outgoing: OutgoingMessage[], 
     const last = !joined(item, items[index + 1])
     rows.push('message' in item
       ? { kind: 'message', key: item.message.key, message: item.message, first, last }
-      : { kind: 'outgoing', key: item.outgoing.id, outgoing: item.outgoing, first, last })
+      : 'call' in item
+        ? { kind: 'call', key: `call:${item.call.sessionId}`, call: item.call, count: item.count, seqs: item.seqs,
+          open: opened.has(item.call.sessionId) }
+        : { kind: 'outgoing', key: item.outgoing.id, outgoing: item.outgoing, first, last })
   })
   if (typing) rows.push({ kind: 'typing', key: 'typing', first: items.at(-1)?.from !== 'seoha' })
   return rows

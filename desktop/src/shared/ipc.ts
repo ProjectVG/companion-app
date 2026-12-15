@@ -1,4 +1,5 @@
 /** main ↔ renderer 계약의 유일한 원본. 채널 이름은 `영역:동작`. */
+import type { CallPrefs, CallState, Heard, ListenFlags, Spoken } from './call'
 import type { EngineDelta, EngineEvent, Presence, SearchHit } from './engine-types'
 import type { VisitApi } from './visit'
 import type { FeedRequest, FeedResults } from './feed'
@@ -35,6 +36,12 @@ export const CHANNEL = {
   voiceStop: 'voice:stop',
   audioChunk: 'audio:chunk',
   audioEnd: 'audio:end',
+  callDial: 'call:dial',
+  callAnswer: 'call:answer',
+  callHangup: 'call:hangup',
+  callListen: 'call:listen',
+  callInterrupt: 'call:interrupt',
+  callPrefs: 'call:prefs',
 } as const
 
 export type WindowKind = 'app' | 'overlay' | 'call' | 'ringing'
@@ -69,6 +76,8 @@ export interface AppInfo {
   voiceExtraPath: string
   voiceModelDir: string
   voiceSpeaker: string
+  sttModelDir: string
+  sttComputeType: 'int8_float16' | 'float16'
 }
 
 export interface VoiceState {
@@ -78,6 +87,8 @@ export interface VoiceState {
   detail?: string
   /** full: 통화까지 가능한 그래픽 메모리, voice: 목소리만 */
   tier?: 'full' | 'voice' | 'off'
+  /** 듣기(STT)까지 올라와 있다. */
+  listen?: boolean
 }
 
 export interface OverlayState {
@@ -166,7 +177,7 @@ export type StudyRequest =
   | { op: 'engine.settings' }
   | { op: 'engine.update'; changes: Partial<{ [K in keyof EngineSettings]: Partial<EngineSettings[K]> }> }
   | { op: 'app.update'; changes: Partial<Pick<AppInfo, 'onboarded' | 'notificationPreview' | 'doNotDisturb' | 'theme' | 'model' | 'feedNotification'
-      | 'voiceEnabled' | 'voiceSpeaker'> & { voiceVolume: number; voiceSpeed: number; overlayScale: number; overlayOnTop: boolean; overlayOutfit: string }> }
+      | 'voiceEnabled' | 'voiceSpeaker' | 'sttComputeType'> & { voiceVolume: number; voiceSpeed: number; overlayScale: number; overlayOnTop: boolean; overlayOutfit: string }> }
   | { op: 'key.save'; key: string }
   | { op: 'key.clear' }
   | { op: 'model.check' }
@@ -174,7 +185,8 @@ export type StudyRequest =
   | { op: 'data.wipe'; clearKey: boolean }
   | { op: 'diagnostics.export' }
   | { op: 'folder.open' }
-  | { op: 'pack.choose' | 'pack.clear' | 'voice.choosePython' | 'voice.chooseExtra' | 'voice.chooseModel' }
+  | { op: 'pack.choose' | 'pack.clear' | 'voice.choosePython' | 'voice.chooseExtra' | 'voice.chooseModel'
+      | 'voice.chooseStt' }
 
 export interface StudyResults {
   'memory.list': Memory[]
@@ -200,6 +212,7 @@ export interface StudyResults {
   'voice.choosePython': null
   'voice.chooseExtra': null
   'voice.chooseModel': null
+  'voice.chooseStt': null
 }
 
 export interface StudyApi {
@@ -218,6 +231,7 @@ export interface MainState {
   voice: VoiceState
   overlay: OverlayState
   pack: PackState
+  call: CallState
 }
 
 export interface PackPhoto {
@@ -273,7 +287,7 @@ export interface StateApi {
 
 export interface ConvApi {
   /** 다시 보내기는 같은 messageId를 써서 두 번 저장되지 않게 한다. */
-  send(text: string, messageId: string, channel?: 'overlay'): Promise<Result<SendReceipt>>
+  send(text: string, messageId: string, channel?: 'overlay' | 'call'): Promise<Result<SendReceipt>>
   /** beforeAt이 없으면 최근 말과 진행 중인 턴의 이벤트. */
   page(limit: number, beforeAt?: string): Promise<Result<Page>>
   /** 실패한 답을 다시 만든다. */
@@ -330,6 +344,18 @@ export interface VoiceApi {
   onEnd(listener: (end: AudioEnd) => void): Unsubscribe
 }
 
+export interface CallApi {
+  dial(video: boolean): Promise<Result<null>>
+  answer(accept: boolean): Promise<Result<null>>
+  hangup(): Promise<Result<null>>
+  /** 16kHz PCM16 조각. 앞 조각의 결과를 받은 뒤에 다음을 보낸다. */
+  listen(pcm: Uint8Array, flags: ListenFlags): Promise<Result<Heard[]>>
+  interrupt(spoken: Spoken): Promise<Result<null>>
+  prefs(change: Partial<CallPrefs>): Promise<Result<null>>
+  /** 통화 창의 캐릭터. */
+  config(): Promise<Result<OverlayConfig>>
+}
+
 export interface FeedApi {
   request<R extends FeedRequest>(request: R): Promise<Result<FeedResults[R['op']]>>
 }
@@ -344,4 +370,5 @@ export interface CompanionApi {
   visit?: VisitApi
   feed?: FeedApi
   voice?: VoiceApi
+  call?: CallApi
 }

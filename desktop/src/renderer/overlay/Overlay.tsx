@@ -167,7 +167,7 @@ export function Overlay() {
     }
     const onEvents = (events: EngineEvent[]) => {
       for (const event of events) {
-        if (Date.parse(event.at) < since) continue
+        if (Date.parse(event.at) < since || event.channel === 'call') continue
         if (event.type === 'turn.started') {
           flags.current.thinking = true
           setFailure(null)
@@ -189,7 +189,7 @@ export function Overlay() {
     }
     const offEvents = window.companion.conv!.onEvents(onEvents)
     const offDelta = window.companion.conv!.onDelta((delta: EngineDelta) =>
-      delta.messages.forEach((text, index) => speak(delta.turn_id, index, text, false)))
+      delta.channel !== 'call' && delta.messages.forEach((text, index) => speak(delta.turn_id, index, text, false)))
     return () => {
       offEvents()
       offDelta()

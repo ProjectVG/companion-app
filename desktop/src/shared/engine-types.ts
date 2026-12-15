@@ -36,6 +36,9 @@ export interface EngineEvent {
   attachments?: { type: string; photo_id: string }[]
   /** 꺼져 있던 동안의 말을 그때 시각으로 남긴 것. */
   backfilled?: boolean
+  /** call.ringing·started·ended */
+  video?: boolean
+  duration_s?: number
 }
 
 /** 서하가 지금 하는 일(세계 모델). SSE presence 프레임과 presence.get이 준다. */
@@ -79,6 +82,7 @@ export interface EngineDelta {
   attempt: number
   session_epoch: string
   messages: string[]
+  channel?: string
 }
 
 export interface EngineHealth {
