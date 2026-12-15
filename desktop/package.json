@@ -12,7 +12,7 @@
     "test": "vitest run",
     "fetch-cubism-core": "node scripts/fetch-cubism-core.mjs",
     "check-licenses": "node scripts/check-licenses.mjs",
-    "dist": "node scripts/fetch-python.mjs && node scripts/install-engine.mjs && node scripts/check-licenses.mjs && electron-vite build && electron-builder --publish never"
+    "dist": "node scripts/fetch-python.mjs && node scripts/install-engine.mjs && node scripts/check-licenses.mjs && electron-vite build && electron-builder --publish never && node scripts/check-bundle.mjs"
   },
   "dependencies": {
     "koffi": "^2.16.4",
