@@ -1,5 +1,6 @@
 /** 장면 화면(screens.md 5절): 배경, 물건, 먼지, 서하, 말풍선 3개, 입력칸, 나가기. 창 전체를 덮는다. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { AvatarModel } from '../../../shared/avatar'
 import type { EngineEvent } from '../../../shared/engine-types'
 import type { MainState } from '../../../shared/ipc'
 import type { PlaceState, Scene, SceneObject } from '../../../shared/visit'
@@ -15,9 +16,10 @@ const REFRESH_MS = 30_000
 const FAREWELL_MS = 2400
 const CAPTION_MS = 3500
 
-export function SceneView({ scene, faces, sessionId, base, state, leaving, onLeave }: {
+export function SceneView({ scene, faces, avatar, sessionId, base, state, leaving, onLeave }: {
   scene: Scene
   faces: Record<string, string>
+  avatar: AvatarModel | null
   /** 들어올 때 연 방문 세션. */
   sessionId: string
   /** 들어오기 직전의 마지막 seq. 그 뒤의 말만 장면에 보인다. */
@@ -41,12 +43,18 @@ export function SceneView({ scene, faces, sessionId, base, state, leaving, onLea
   const [caption, setCaption] = useState('')
   const [petted, setPetted] = useState(0)
   const [out, setOut] = useState(false)
+  /** 방문 중에 같이 있기를 불렀다. 서하가 따라 나온다. */
+  const [invited, setInvited] = useState(false)
 
   useEffect(() => {
     const add = (fresh: EngineEvent[]) =>
       setEvents((previous) => mergeEvents(previous, fresh.filter((event) => event.seq > base)))
     const off = conv.onEvents((fresh) => {
-      if (fresh.some((event) => event.type === 'visit.ended' && event.session_id === session.current)) closed.current = true
+      if (fresh.some((event) => event.type === 'visit.ended' && event.session_id === session.current)) {
+        closed.current = true
+        // 초대 때문에 끝났으면 같은 묶음에 invite.started가 온다(겹침 규칙, engine-api L9).
+        if (fresh.some((event) => event.type === 'invite.started')) setInvited(true)
+      }
       add(fresh)
     })
     // 화면이 뜨기 전에 온 인사도 놓치지 않는다.
@@ -108,6 +116,12 @@ export function SceneView({ scene, faces, sessionId, base, state, leaving, onLea
   }, [out, onLeave])
   useEffect(() => { if (leaving) void leave() }, [leaving, leave])
   useEffect(() => {
+    if (!invited) return
+    exiting.current = true      // 나가는 동안 누른 것으로 방문을 다시 열지 않는다.
+    const timer = setTimeout(() => setOut(true), FAREWELL_MS)
+    return () => clearTimeout(timer)
+  }, [invited])
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // 한글 조합 중의 Esc는 조합을 취소하는 것이지 나가는 것이 아니다.
       if (event.key === 'Escape' && !event.isComposing) void leave()
@@ -117,6 +131,7 @@ export function SceneView({ scene, faces, sessionId, base, state, leaving, onLea
   }, [leave])
 
   async function press(object: SceneObject) {
+    if (exiting.current) return
     const verb = object.actor === 'cat' && object.verbs.includes('pet') ? 'pet' : object.verbs[0]!
     if (object.actor === 'cat') setPetted((count) => count + 1)
     setNotice('')
@@ -134,7 +149,7 @@ export function SceneView({ scene, faces, sessionId, base, state, leaving, onLea
 
   async function say() {
     const text = draft.trim()
-    if (!text) return
+    if (!text || exiting.current) return
     setNotice('')
     if (!(await ensureSession())) return
     setDraft('')
@@ -167,7 +182,7 @@ export function SceneView({ scene, faces, sessionId, base, state, leaving, onLea
         {sky === 'rain' && scene.rain && <div className="light rain" data-testid="rain" />}
         {place?.present && (
           <SceneCharacter scene={scene} outfit={outfit} asleep={place.asleep} speaking={revealing}
-            label={place.label} faceUrl={faces[outfit] ?? null} />
+            label={place.label} faceUrl={faces[outfit] ?? null} avatar={avatar} presence={state.presence.current} />
         )}
         {scene.objects.map((object) => {
           const [x, y, w, h] = object.rect
@@ -199,6 +214,7 @@ export function SceneView({ scene, faces, sessionId, base, state, leaving, onLea
             </li>
           ))}
           {speaking && <li className="seoha typing" data-testid="scene-typing">…</li>}
+          {invited && <li className="seoha" data-testid="scene-along"><span className="who">서하</span>같이 갈게</li>}
         </ul>
         <form className="scene-input" onSubmit={(event) => { event.preventDefault(); void say() }}>
           <input value={draft} maxLength={4000} aria-label="말하기" disabled={away} autoFocus

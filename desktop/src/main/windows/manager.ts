@@ -2,6 +2,7 @@
 import { BrowserWindow, screen, type BrowserWindowConstructorOptions, type WebContents } from 'electron'
 import { join } from 'node:path'
 import type { WindowKind } from '../../shared/ipc'
+import { isAvatarPage } from './avatar-page'
 
 export class WindowManager {
   private readonly windows = new Map<WindowKind, BrowserWindow>()
@@ -30,6 +31,9 @@ export class WindowManager {
     this.windows.set(kind, window)
     window.setMenuBarVisibility(false)
     window.webContents.on('will-navigate', (event) => event.preventDefault())
+    window.webContents.on('will-frame-navigate', (event) => {
+      if (!event.isMainFrame && !isAvatarPage(event.url, window.webContents.getURL())) event.preventDefault()
+    })
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     window.once('ready-to-show', () => {
       if (kind === 'overlay' || kind === 'ringing') window.showInactive()

@@ -4,6 +4,7 @@
  * - 클릭 통과: 창은 기본으로 마우스를 흘려보내고(forward로 이동만 받는다), 커서 아래 픽셀의
  *   alpha가 있을 때만 받는다. 렌더 직후(UTILITY 순서)에 읽어 preserveDrawingBuffer 없이 된다.
  * - 입 모양: beforeModelUpdate(물리 뒤, 모델 갱신 앞)에서 매 프레임 써야 모션에 덮이지 않는다.
+ * - overlay는 창 전체 크기와 클릭 통과를 쓴다. embedded(아바타 문서)는 담는 상자를 따르고 클릭 통과가 없다.
  */
 import 'pixi.js/unsafe-eval' // CSP script-src 'self'에서 eval 없이 돌린다.
 import { Application, extensions, loadTextures, Ticker, UPDATE_PRIORITY, WebGLRenderer } from 'pixi.js'
@@ -46,17 +47,36 @@ declare global {
   }
 }
 
-export interface StageOptions {
+interface CommonOptions {
   map: AvatarMap | null
-  /** 말풍선·입력칸처럼 캔버스 밖 요소 위인가. 그 위에서는 클릭을 받는다. */
-  domHit(x: number, y: number): boolean
-  /** 누르거나 끄는 중에는 클릭 통과를 바꾸지 않는다. */
-  pressed(): boolean
   /** 프레임마다 값을 만든다. dt는 초. */
   frame(dt: number): Params
 }
 
-export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, options: StageOptions): Promise<AvatarRenderer> {
+export interface OverlayStageOptions extends CommonOptions {
+  mode: 'overlay'
+  /** 말풍선·입력칸처럼 캔버스 밖 요소 위인가. 그 위에서는 클릭을 받는다. */
+  domHit(x: number, y: number): boolean
+  /** 누르거나 끄는 중에는 클릭 통과를 바꾸지 않는다. */
+  pressed(): boolean
+}
+
+export interface EmbeddedStageOptions extends CommonOptions {
+  mode: 'embedded'
+}
+
+export type StageOptions = OverlayStageOptions | EmbeddedStageOptions
+
+export interface EmbeddedStage extends AvatarRenderer {
+  /** 담는 상자가 바뀌면 크기를 다시 맞춘다. */
+  refit(): void
+}
+
+export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, options: StageOptions): Promise<EmbeddedStage> {
+  const box = options.mode === 'embedded' ? canvas.parentElement! : null
+  const size = () => box
+    ? { width: box.clientWidth, height: box.clientHeight }
+    : { width: window.innerWidth, height: window.innerHeight }
   const started = performance.now()
   // Pixi의 텍스처 작업자는 blob: 주소라 CSP(script-src 'self')에 막히고 로드가 끝나지 않는다.
   loadTextures.config!.preferWorkers = false
@@ -66,19 +86,21 @@ export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, op
     canvas,
     preference: 'webgl',
     backgroundAlpha: 0,
-    resizeTo: window,
+    resizeTo: box ?? window,
     autoDensity: true,
     resolution: window.devicePixelRatio || 1,
   })
 
   const model = await Live2DModel.from(modelUrl, { ticker: Ticker.shared, autoHitTest: false, autoFocus: false })
   const internal = model.internalModel as unknown as Internal
-  // 위쪽은 말풍선 자리로 조금 비운다.
+  // 오버레이는 위쪽을 말풍선 자리로 조금 비운다.
+  const headroom = box ? 1 : 0.82
   const fit = () => {
+    const { width, height } = size()
     model.scale.set(1)
-    model.scale.set(Math.min(window.innerWidth / model.width, (window.innerHeight * 0.82) / model.height))
+    model.scale.set(Math.min(width / model.width, (height * headroom) / model.height))
     model.anchor.set(0.5, 1)
-    model.position.set(window.innerWidth / 2, window.innerHeight)
+    model.position.set(width / 2, height)
   }
   fit()
   window.addEventListener('resize', fit)
@@ -126,49 +148,63 @@ export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, op
     return pixel[3]!
   }
 
-  let ignoring = true
-  void window.companion.overlay!.setIgnoreMouse(true)
-  let cursor: { x: number; y: number } | null = null
-  const probes: { x: number; y: number; done: (alpha: number) => void }[] = []
-  const onMove = (event: MouseEvent) => { cursor = { x: event.clientX, y: event.clientY } }
-  const onLeave = () => { cursor = null }
-  window.addEventListener('mousemove', onMove)
-  document.documentElement.addEventListener('mouseleave', onLeave)
-
   // 값은 모델 갱신(NORMAL) 앞에서 만든다.
   app.ticker.add((ticker) => { frame = options.frame(Math.min(0.1, ticker.deltaMS / 1000)) }, undefined, UPDATE_PRIORITY.HIGH)
-  app.ticker.add(() => {
-    for (const probe of probes.splice(0)) probe.done(readAlpha(probe.x, probe.y))
-    const next = !(options.pressed()
-      || (cursor && (options.domHit(cursor.x, cursor.y) || readAlpha(cursor.x, cursor.y) >= OPAQUE_ALPHA)))
-    if (next !== ignoring) {
-      ignoring = next
-      void window.companion.overlay!.setIgnoreMouse(next)
-    }
-  }, undefined, UPDATE_PRIORITY.UTILITY)
 
-  let lastProbe = 0
-  window.__companionStage = {
-    app,
-    setMouth: (value) => { mouth = value },
-    alphaAt: (x, y) => {
-      // 다음 렌더 뒤에 읽어 두고, 직전 값을 돌려준다(두 번 부르면 최신 값).
-      probes.push({ x, y, done: (alpha) => { lastProbe = alpha } })
-      return lastProbe
-    },
-    ignoring: () => ignoring,
-    fps: () => app.ticker.FPS,
-    info: () => ({
-      canvas: [internal.originalWidth, internal.originalHeight],
-      mouthRange: mouthIndex < internal.coreModel.getParameterCount()
-        ? [internal.coreModel.getParameterMinimumValue(mouthIndex), internal.coreModel.getParameterMaximumValue(mouthIndex)]
-        : null,
-      mouth: applied,
-    }),
-    loadMs: performance.now() - started,
+  let release = () => {}
+  if (options.mode === 'overlay') {
+    const overlay = options
+    let ignoring = true
+    void window.companion.overlay!.setIgnoreMouse(true)
+    let cursor: { x: number; y: number } | null = null
+    const probes: { x: number; y: number; done: (alpha: number) => void }[] = []
+    const onMove = (event: MouseEvent) => { cursor = { x: event.clientX, y: event.clientY } }
+    const onLeave = () => { cursor = null }
+    window.addEventListener('mousemove', onMove)
+    document.documentElement.addEventListener('mouseleave', onLeave)
+
+    app.ticker.add(() => {
+      for (const probe of probes.splice(0)) probe.done(readAlpha(probe.x, probe.y))
+      const next = !(overlay.pressed()
+        || (cursor && (overlay.domHit(cursor.x, cursor.y) || readAlpha(cursor.x, cursor.y) >= OPAQUE_ALPHA)))
+      if (next !== ignoring) {
+        ignoring = next
+        void window.companion.overlay!.setIgnoreMouse(next)
+      }
+    }, undefined, UPDATE_PRIORITY.UTILITY)
+
+    let lastProbe = 0
+    window.__companionStage = {
+      app,
+      setMouth: (value) => { mouth = value },
+      alphaAt: (x, y) => {
+        // 다음 렌더 뒤에 읽어 두고, 직전 값을 돌려준다(두 번 부르면 최신 값).
+        probes.push({ x, y, done: (alpha) => { lastProbe = alpha } })
+        return lastProbe
+      },
+      ignoring: () => ignoring,
+      fps: () => app.ticker.FPS,
+      info: () => ({
+        canvas: [internal.originalWidth, internal.originalHeight],
+        mouthRange: mouthIndex < internal.coreModel.getParameterCount()
+          ? [internal.coreModel.getParameterMinimumValue(mouthIndex), internal.coreModel.getParameterMaximumValue(mouthIndex)]
+          : null,
+        mouth: applied,
+      }),
+      loadMs: performance.now() - started,
+    }
+    release = () => {
+      window.removeEventListener('mousemove', onMove)
+      document.documentElement.removeEventListener('mouseleave', onLeave)
+      delete window.__companionStage
+    }
   }
 
   return {
+    refit: () => {
+      app.resize()
+      fit()
+    },
     setParams: (next) => { frame = next },
     setParts: (next) => { parts = Object.entries(next).map(([id, opacity]) => [internal.getIdSafe(id), opacity]) },
     playMotion: (name) => {
@@ -187,10 +223,8 @@ export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, op
       return found?.[0] ?? (ratio < 0.25 ? 'head' : 'body')
     },
     dispose: () => {
-      window.removeEventListener('mousemove', onMove)
+      release()
       window.removeEventListener('resize', fit)
-      document.documentElement.removeEventListener('mouseleave', onLeave)
-      delete window.__companionStage
       app.destroy({ removeView: false }, { children: true })
     },
   }

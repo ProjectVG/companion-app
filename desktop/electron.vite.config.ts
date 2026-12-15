@@ -22,7 +22,11 @@ export default defineConfig({
     publicDir: resolve(__dirname, 'vendor/renderer-public'),
     build: {
       rollupOptions: {
-        input: Object.fromEntries(windows.map((name) => [name, resolve(__dirname, `src/renderer/${name}/index.html`)])),
+        input: {
+          ...Object.fromEntries(windows.map((name) => [name, resolve(__dirname, `src/renderer/${name}/index.html`)])),
+          // 창이 아니라 앱·통화 창이 틀로 넣는 문서.
+          avatar: resolve(__dirname, 'src/renderer/avatar/avatar.html'),
+        },
       },
     },
   },

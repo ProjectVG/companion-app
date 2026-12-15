@@ -384,8 +384,10 @@ async function main(): Promise<void> {
     return result.canceled ? null : result.filePath
   }
 
-  const visit = new Visit(hub, () => loadScenes(packDir(), 'default',
-    (detail) => logger.warn('pack.invalid', { detail })))
+  const visit = new Visit(hub, () => ({
+    ...loadScenes(packDir(), 'default', (detail) => logger.warn('pack.invalid', { detail })),
+    avatar: pack?.modelUrl ? { modelUrl: pack.modelUrl, avatarMap: pack.avatarMap } : null,
+  }))
 
   registerHandlers({
     restartEngine: () => supervisor.start(),

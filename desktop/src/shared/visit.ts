@@ -1,4 +1,5 @@
 /** 놀러 가기(screens.md 5절)의 타입. 열림·닫힘은 엔진이, 그림과 물건 자리는 팩이 정한다. */
+import type { AvatarModel } from './avatar'
 import type { Result, SendReceipt } from './ipc'
 
 export type Place = 'shop' | 'home'
@@ -55,6 +56,8 @@ export interface Scenes {
   scenes: Scene[]
   /** 팩의 정지 얼굴. 키는 옷 이름(shop, home, out). */
   faces: Record<string, string>
+  /** 팩의 Live2D 모델. 없으면 장면은 정지 그림을 쓴다. */
+  avatar?: AvatarModel | null
 }
 
 export type VisitRequest =

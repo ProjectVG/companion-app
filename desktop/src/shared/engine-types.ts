@@ -48,6 +48,8 @@ export interface Presence {
   awake: boolean
   props: string[]
   pose: string | null
+  /** 서하의 감정 키 → 세기(0..1). */
+  mood?: Record<string, number>
   weather: { sky: string; temp_c: number } | null
 }
 

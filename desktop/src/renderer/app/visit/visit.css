@@ -28,6 +28,7 @@
 .character[data-speaking='true'] .figure { animation: nod 620ms var(--ease-in-out) infinite; }
 .character[data-asleep='true'] .figure { animation: breathe 7s var(--ease-in-out) infinite; transform: rotate(-8deg);
   opacity: .75; }
+.character .avatar-frame { position: absolute; inset: 0; display: block; }
 .sleeping { position: absolute; top: 8%; right: 0; color: #e6e4de; font: var(--t-title); }
 @keyframes look-up { from { transform: translateY(2%) scale(.985); opacity: 0; } }
 @keyframes breathe { 50% { transform: scale(1.008, 1.014); } }
