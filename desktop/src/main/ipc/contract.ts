@@ -33,7 +33,7 @@ export const studyRequest = z.discriminatedUnion('op', [
   }),
   z.strictObject({ op: z.literal('key.save'), key: z.string().min(8).max(500).regex(/^\S+$/) }),
   z.strictObject({ op: z.literal('data.wipe'), clearKey: z.boolean() }),
-  z.strictObject({ op: z.enum(['key.clear', 'model.check', 'data.export', 'diagnostics.export', 'folder.open',
+  z.strictObject({ op: z.enum(['key.clear', 'model.check', 'data.export', 'diagnostics.export', 'folder.open', 'releases.open',
     'pack.choose', 'pack.clear', 'voice.choosePython', 'voice.chooseExtra', 'voice.chooseModel', 'voice.chooseStt']) }),
 ])
 

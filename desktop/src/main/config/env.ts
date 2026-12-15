@@ -23,7 +23,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, dirs: {
     userData,
     logs: env.COMPANION_USER_DATA ? join(userData, 'logs') : join(dirs.localAppData, 'SeohaCompanion', 'logs'),
     python: dirs.packaged ? join(dirs.resources, 'python', 'python.exe') : env.COMPANION_PYTHON || 'python',
-    engineSource: dirs.packaged ? join(dirs.resources, 'engine')
+    engineSource: dirs.packaged ? join(dirs.resources, 'engine', 'src')
       : env.COMPANION_ENGINE_SRC || join(dirs.appPath, '..', 'engine', 'src'),
     responder: env.COMPANION_RESPONDER === 'none' || env.COMPANION_RESPONDER === 'echo' ? env.COMPANION_RESPONDER : 'auto',
     packDir: env.COMPANION_PACK_DIR || null,

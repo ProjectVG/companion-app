@@ -27,7 +27,7 @@ describe('서재 요청과 모델 연결', () => {
     })
     control.mockReset().mockResolvedValue({ ok: true, data: { type: 'data.wiped' } })
     deps = { hub: { control } as unknown as EventHub, settings, secrets, appChanged: vi.fn(), wiped: vi.fn(), reconnect: vi.fn(),
-      saveJson: vi.fn(), saveDiagnostics: vi.fn(), openDataFolder: vi.fn() }
+      saveJson: vi.fn(), saveDiagnostics: vi.fn(), openDataFolder: vi.fn(), openReleases: vi.fn() }
   })
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
 

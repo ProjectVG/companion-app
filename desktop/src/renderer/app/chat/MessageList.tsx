@@ -164,7 +164,9 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
       {message.photoId ? (
         <Photo photo={photos[message.photoId]} onOpen={() => onPhoto(message.photoId!)} />
       ) : (
-        <div className={`bubble${still}${message.redacted ? ' removed' : ''}`} onContextMenu={(event) => onMenu(message, event)}>
+        <div className={`bubble${still}${message.redacted ? ' removed' : ''}`}
+          // 키보드로도 메뉴(Shift+F10·메뉴 키)를 열 수 있어야 한다.
+          tabIndex={message.redacted ? undefined : 0} onContextMenu={(event) => onMenu(message, event)}>
           {message.redacted ? '지운 메시지' : message.text}
         </div>
       )}
