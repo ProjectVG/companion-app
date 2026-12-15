@@ -445,6 +445,7 @@ async function main(): Promise<void> {
       })
       return true
     },
+    openReleases: () => shell.openExternal('https://github.com/ProjectVG/companion-app/releases'),
     openDataFolder: async () => {
       await shell.openPath(config.userData)
     },

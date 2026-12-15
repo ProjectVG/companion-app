@@ -185,6 +185,7 @@ export type StudyRequest =
   | { op: 'data.wipe'; clearKey: boolean }
   | { op: 'diagnostics.export' }
   | { op: 'folder.open' }
+  | { op: 'releases.open' }
   | { op: 'pack.choose' | 'pack.clear' | 'voice.choosePython' | 'voice.chooseExtra' | 'voice.chooseModel'
       | 'voice.chooseStt' }
 
@@ -207,6 +208,7 @@ export interface StudyResults {
   'data.wipe': null
   'diagnostics.export': boolean
   'folder.open': null
+  'releases.open': null
   'pack.choose': null
   'pack.clear': null
   'voice.choosePython': null

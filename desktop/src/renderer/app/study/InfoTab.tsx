@@ -8,7 +8,10 @@ export function InfoTab({ version, onError }: { version: string; onError: (messa
   const [status, setStatus] = useState('')
   return (
     <section aria-label="정보">
-      <p>버전 {version}</p>
+      <div className="row">
+        <span>버전 {version}</span>
+        <button type="button" onClick={() => void ask({ op: 'releases.open' }, onError)}>새 버전 확인</button>
+      </div>
       <p>이 앱은 AI 모델로 서하의 말을 만들어요. {AI_NOTICE}</p>
       <div className="row">
         <button type="button" onClick={() => void ask({ op: 'folder.open' }, onError)}>데이터 폴더 열기</button>

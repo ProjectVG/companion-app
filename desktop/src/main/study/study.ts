@@ -19,6 +19,8 @@ export interface StudyDeps {
   saveJson(name: string, data: unknown): Promise<boolean>
   saveDiagnostics(): Promise<boolean>
   openDataFolder(): Promise<void>
+  /** 새 버전 확인(자동 업데이트는 서명 뒤에 켠다). */
+  openReleases(): Promise<void>
   /** 열린 통화·방문·같이 있기를 끝낸다. 열려 있으면 엔진이 삭제를 거부한다. */
   endSessions?(): Promise<void>
   /** 팩이 바뀌었다. */
@@ -131,6 +133,9 @@ export class Study {
         }
         return ok(null)
       }
+      case 'releases.open':
+        await this.deps.openReleases()
+        return ok(null)
       case 'folder.open':
         await this.deps.openDataFolder()
         return ok(null)
