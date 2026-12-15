@@ -4,9 +4,6 @@ import type { EngineEvent } from '../../shared/engine-types'
 import type { Heard } from '../../shared/call'
 import type { MainState } from '../../shared/ipc'
 import { Player } from '../audio/player'
-import type { AvatarRenderer } from '../character/contract'
-import { Director } from '../character/director'
-import { loadCubismCore } from '../overlay/core'
 import { useMainState } from '../shared/useCompanion'
 import { openMic, tone } from './sound'
 import { Talk } from './talk'
@@ -258,7 +255,7 @@ function Live({ state }: { state: MainState }) {
         <h1>서하</h1>
         <p>{ringing ? status : clock}</p>
       </header>
-      <Character video={call.video} state={latest} level={() => player.current.level()} />
+      <Character video={call.video} level={() => player.current.level()} />
       <p className="subtitle" aria-live="polite">{prefs.subtitles ? subtitle : ''}</p>
       {(micError || notice) && <p className="notice" role="status">{micError || notice}</p>}
       {!ringing && <p className="mode">{status}</p>}
@@ -298,59 +295,26 @@ function Live({ state }: { state: MainState }) {
   )
 }
 
-/** 음성 통화는 둥근 얼굴과 목소리 크기의 빛, 영상 통화는 상반신. 캐릭터가 없으면 글자. */
-function Character({ video, state, level }: { video: boolean; state: { current: MainState }; level: () => number }) {
+/**
+ * 캐릭터 자리. 음성 통화는 둥근 얼굴과 목소리 크기의 빛, 영상 통화는 장소 배경이다.
+ * Live2D는 아바타 전용 문서(avatar.html, r0-decisions 2절)를 iframe으로 넣기 전까지 글자로 둔다.
+ */
+function Character({ video, level }: { video: boolean; level: () => number }) {
   const host = useRef<HTMLDivElement>(null)
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
-    let renderer: AvatarRenderer | null = null
-    let gone = false
     let frame = 0
     const glow = () => {
       host.current?.style.setProperty('--level', String(level()))
       frame = requestAnimationFrame(glow)
     }
     glow()
-    void (async () => {
-      const config = await window.companion.call!.config()
-      if (!config.ok || !config.data.modelUrl || gone) return
-      const director = new Director({ map: config.data.avatarMap ?? undefined })
-      await loadCubismCore()
-      const { startStage } = await import('../overlay/stage')
-      const started = await startStage(canvas.current!, config.data.modelUrl, {
-        map: config.data.avatarMap,
-        host: host.current!,
-        upper: video ? 0.46 : 0.34,
-        passThrough: false,
-        domHit: () => false,
-        pressed: () => false,
-        frame: (dt) => {
-          const mouth = level()
-          const { presence, overlay } = state.current
-          return director.update(dt, { activity: presence.current?.activity ?? 'day_off', mood: overlay.mood,
-            together: 'idle', listening: mouth === 0, thinking: false, speaking: mouth > 0, mouth, pointer: null })
-        },
-      })
-      if (gone) return started.dispose()
-      renderer = started
-      const outfit = state.current.presence.current?.outfit
-      const parts = outfit ? config.data.avatarMap?.outfits[outfit]?.parts : undefined
-      if (parts) started.setParts(parts)
-      setLoaded(true)
-    })().catch((error: unknown) => console.error('call_stage_failed', error))
-    return () => {
-      gone = true
-      cancelAnimationFrame(frame)
-      renderer?.dispose()
-    }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- 창마다 한 번만 만든다.
+    return () => cancelAnimationFrame(frame)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- level은 ref만 읽는다.
 
   return (
     <div className={video ? 'scene' : 'face'} ref={host}>
-      <canvas ref={canvas} />
-      {!loaded && <span aria-hidden="true">서</span>}
+      <span aria-hidden="true">서</span>
     </div>
   )
 }

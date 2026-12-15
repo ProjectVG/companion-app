@@ -14,8 +14,7 @@ export function csp(): Plugin {
     name: 'companion-csp',
     apply: 'build',
     transformIndexHtml(html, context) {
-      // 통화 창도 캐릭터를 그린다.
-      const window = /\/(overlay|call)\//.test(context.filename.replaceAll('\\', '/')) ? 'overlay' : 'other'
+      const window = context.filename.replaceAll('\\', '/').includes('/overlay/') ? 'overlay' : 'other'
       return html.replace('<head>', `<head>\n    <meta http-equiv="Content-Security-Policy" content="${policy(window)}">`)
     },
   }

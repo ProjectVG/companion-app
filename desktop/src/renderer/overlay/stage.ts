@@ -54,12 +54,6 @@ export interface StageOptions {
   pressed(): boolean
   /** 프레임마다 값을 만든다. dt는 초. */
   frame(dt: number): Params
-  /** 창 대신 이 요소에 맞춘다(통화 창). */
-  host?: HTMLElement
-  /** 위에서부터 이 비율만큼만 크게 보인다(0.4면 얼굴, 0.6이면 상반신). */
-  upper?: number
-  /** false면 클릭 통과를 건드리지 않는다. 기본은 true(오버레이). */
-  passThrough?: boolean
 }
 
 export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, options: StageOptions): Promise<AvatarRenderer> {
@@ -72,7 +66,7 @@ export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, op
     canvas,
     preference: 'webgl',
     backgroundAlpha: 0,
-    resizeTo: options.host ?? window,
+    resizeTo: window,
     autoDensity: true,
     resolution: window.devicePixelRatio || 1,
   })
@@ -82,20 +76,9 @@ export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, op
   // 위쪽은 말풍선 자리로 조금 비운다.
   const fit = () => {
     model.scale.set(1)
-    const width = options.host?.clientWidth ?? window.innerWidth
-    const height = options.host?.clientHeight ?? window.innerHeight
-    if (options.upper) {
-      // 머리가 위에 오게 두고 아래는 화면 밖으로 보낸다. 기준점이 그려지는 상자와 어긋나므로 상자로 맞춘다.
-      model.position.set(0, 0)
-      const box = model.getBounds()
-      const k = (height * 0.92) / (options.upper * box.height)
-      model.scale.set(k)
-      model.position.set(width / 2 - (box.x + box.width / 2) * k, height * 0.06 - box.y * k)
-      return
-    }
-    model.scale.set(Math.min(width / model.width, (height * 0.82) / model.height))
+    model.scale.set(Math.min(window.innerWidth / model.width, (window.innerHeight * 0.82) / model.height))
     model.anchor.set(0.5, 1)
-    model.position.set(width / 2, height)
+    model.position.set(window.innerWidth / 2, window.innerHeight)
   }
   fit()
   window.addEventListener('resize', fit)
@@ -143,9 +126,8 @@ export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, op
     return pixel[3]!
   }
 
-  const passThrough = options.passThrough !== false
   let ignoring = true
-  if (passThrough) void window.companion.overlay!.setIgnoreMouse(true)
+  void window.companion.overlay!.setIgnoreMouse(true)
   let cursor: { x: number; y: number } | null = null
   const probes: { x: number; y: number; done: (alpha: number) => void }[] = []
   const onMove = (event: MouseEvent) => { cursor = { x: event.clientX, y: event.clientY } }
@@ -159,7 +141,7 @@ export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, op
     for (const probe of probes.splice(0)) probe.done(readAlpha(probe.x, probe.y))
     const next = !(options.pressed()
       || (cursor && (options.domHit(cursor.x, cursor.y) || readAlpha(cursor.x, cursor.y) >= OPAQUE_ALPHA)))
-    if (passThrough && next !== ignoring) {
+    if (next !== ignoring) {
       ignoring = next
       void window.companion.overlay!.setIgnoreMouse(next)
     }

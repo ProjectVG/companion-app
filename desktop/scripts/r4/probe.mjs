@@ -68,7 +68,6 @@ async function call(main, video, seconds, name) {
     await sleep(150)
   }
   if (!shot) await page.screenshot({ path: join(out, `${name}.png`) })
-  seen.stageLoaded = await page.locator('.face span, .scene span').count() === 0
   seen.mics = await page.locator('select option').count()
   seen.changes = await page.evaluate(() => window.__said)
   await page.getByRole('button', { name: '끊기' }).click()
