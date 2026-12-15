@@ -200,6 +200,14 @@ def main(argv=None):
         threading.Thread(target=watch, daemon=True, name="stdin-watch").start()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    started = time.monotonic()
+
+    def stage(name):
+        """시작이 늦을 때 어디서 걸렸는지 남긴다."""
+        logging.getLogger("companion_engine.startup").info(
+            "stage=%s ms=%d", name, (time.monotonic() - started) * 1000)
+
+    stage("begin")
     try:
         data_lock = lock_data_dir(args.data_dir)    # 프로세스가 끝날 때까지 유지한다.
     except DataDirLocked:
@@ -220,6 +228,7 @@ def main(argv=None):
         from .codex_subscription import CodexSubscriptionModel
         model = CodexSubscriptionModel(model=args.codex_model)
         responder = PersonaResponder(model)
+    stage("locked")
     memory_factory = warmup = None
     if model is not None:
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
@@ -249,6 +258,7 @@ def main(argv=None):
     except SchemaTooNew:
         data_lock.close()
         return _fatal(protocol, "schema_too_new")
+    stage("opened")
     if warmup is not None:
         companion.start_warmup(warmup)
     token = os.environ.get("COMPANION_TOKEN") or None

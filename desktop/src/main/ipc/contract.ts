@@ -72,6 +72,7 @@ export const requests = {
   [CHANNEL.convDelete]: { windows: ['app'], args: z.strictObject({ seq: z.int().min(1) }) },
   [CHANNEL.convDraft]: { windows: ['app'], args: z.strictObject({ text: z.string().max(4000).optional() }) },
   [CHANNEL.convSeen]: { windows: ['app'], args: z.undefined() },
+  [CHANNEL.engineRestart]: { windows: ['app'], args: z.undefined() },
   [CHANNEL.modelsPrepare]: { windows: ['app'], args: z.undefined() },
   [CHANNEL.modelsCancel]: { windows: ['app'], args: z.undefined() },
   [CHANNEL.overlayConfig]: { windows: ['overlay'], args: z.undefined() },
