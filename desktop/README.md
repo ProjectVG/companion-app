@@ -30,7 +30,15 @@ Cubism Core와 모델은 커밋하지 않는다(`vendor/`는 git 제외).
 $env:COMPANION_PACK_DIR = "$PWD\tests\fixtures\scene-pack"; $env:COMPANION_RESPONDER = "echo"; npm run dev
 ```
 
-가게는 서하의 일과상 가게에 있을 때(화~일 10~20시)만 열리고, 집은 친밀도 0.5부터 열립니다.
+가게는 서하의 일과상 가게에 있을 때(화~일 11~22시)만 열리고, 집은 친밀도 0.5부터 열립니다.
+
+## 아바타 문서
+
+`src/renderer/avatar/avatar.html`은 Live2D만 그리는 문서다. 방문 장면과 영상 통화가 `character/AvatarFrame.tsx`로 틀에 넣는다.
+
+- wasm과 `pack:` 읽기는 이 문서와 오버레이에만 열려 있다(`csp.ts`). 담는 창은 `frame-src 'self'`만 더하고, 틀 안의 이동은 이 문서 하나만 허용한다.
+- 말은 `shared/avatar.ts`의 `load`·`state`·`speech`·`resize` 네 가지뿐이고 zod로 검사한다. 대화 글은 넘기지 않는다. 아바타는 `load`의 성공 여부만 답한다.
+- 팩에 모델이 없거나 Cubism Core가 없으면 담는 화면의 정지 그림이 그대로 남는다.
 
 ## 검색 모델
 

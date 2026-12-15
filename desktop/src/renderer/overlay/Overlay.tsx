@@ -5,6 +5,7 @@ import type { MainState, OverlayConfig } from '../../shared/ipc'
 import { Player } from '../audio/player'
 import type { AvatarRenderer } from '../character/contract'
 import { Director } from '../character/director'
+import { partsFor } from '../character/parts'
 import { useMainState } from '../shared/useCompanion'
 import { loadCubismCore } from './core'
 import { SentenceFeeder } from './sentences'
@@ -108,6 +109,7 @@ export function Overlay() {
         await loadCubismCore()
         const { startStage } = await import('./stage')
         const renderer = await startStage(canvas.current!, modelUrl, {
+          mode: 'overlay',
           map: config.avatarMap,
           domHit: (x, y) => !!document.elementFromPoint(x, y)?.closest('[data-hit]'),
           pressed: () => !!press.current,
@@ -150,12 +152,7 @@ export function Overlay() {
   useEffect(() => {
     const map = config?.avatarMap
     if (!map || !stage.current) return
-    const parts: Record<string, number> = { ...(outfit ? map.outfits[outfit]?.parts : {}) }
-    const holding = reading ? ['book'] : props.split(',')
-    for (const [name, prop] of Object.entries(map.props)) {
-      for (const [id, value] of Object.entries(prop.parts)) parts[id] = holding.includes(name) ? value : 0
-    }
-    stage.current.setParts(parts)
+    stage.current.setParts(partsFor(map, outfit, reading ? ['book'] : props.split(',')))
   }, [config, outfit, props, reading, notice])
 
   // 확정된 말과 흐르는 초안.
