@@ -21,5 +21,6 @@ if (actual !== sha256) {
     : `python-runtime.json의 sha256이 비어 있어요. 릴리스의 SHA256SUMS와 대조해 넣어 주세요. 받은 파일: ${actual}`)
 }
 rmSync(at('../build/python'), { recursive: true, force: true })
-execFileSync('tar', ['-xzf', archive, '-C', at('../build')], { stdio: 'inherit' })
+// 상대 이름으로 부른다. PATH의 tar가 GNU tar면 'D:'를 원격 호스트로 읽는다.
+execFileSync('tar', ['-xzf', 'python.tar.gz'], { cwd: at('../build'), stdio: 'inherit' })
 console.log('build/python 준비됨')

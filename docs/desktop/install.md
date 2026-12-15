@@ -1,6 +1,6 @@
 # 설치본
 
-2026-12-15 · R7. **설치본은 아직 한 번도 만들어 보지 않았다.** 설정과 스크립트만 있고, 아래 "남은 일"이 먼저다.
+2026-12-15 · R7. 서명하지 않은 설치본을 한 번 만들어 개발 PC(Windows 11)에서 확인했다.
 
 ## 만들기
 
@@ -10,14 +10,31 @@ npm ci
 npm run dist
 ```
 
-`dist/SeohaCompanion-Setup-<버전>.exe`가 나온다. `dist`는 Python 런타임 받기 → 엔진 의존성 설치 → 라이선스 검사 → 앱 빌드 → NSIS 순서다.
+`dist/SeohaCompanion-Setup-<버전>.exe`가 나온다. `dist`는 Python 런타임 받기(해시 확인) → 잠금 파일로 엔진 의존성 설치 → 라이선스 검사 → 앱 빌드 → NSIS → 담긴 파일 검사 순서다.
 
-남은 일(내려받기가 필요해 아직 안 함):
+- 저장소가 USB 디스크에 있으면 electron-builder가 `Unable to update lock` 으로 끝났다. 결과를 내장 디스크에 만든다: `npx electron-builder --publish never -c.directories.output=C:\build\seoha`
+- 잠금 파일을 새로 만들 때는 `engine/requirements-desktop.in` 머리말의 명령을 쓴다.
+- 금지 파일 검사(`scripts/check-bundle.mjs`)는 `app.asar` 안까지 보고, Live2D·Cubism Core·모델 가중치·음성 파일이 있으면 실패한다.
 
-1. `npm install -D electron-builder@26.18` — 개발 의존성에 추가한다.
-2. `desktop/scripts/python-runtime.json`의 `sha256`을 릴리스의 SHA256SUMS와 대조해 넣는다. 비어 있으면 `fetch-python`이 멈춘다.
-3. `engine/requirements-desktop.in` 머리말의 명령으로 `requirements-desktop.lock`(해시 고정)을 만든다.
-4. 번들 Python 3.12·torch 2.15로 엔진 시험을 돌린다. R0 실측은 3.13·torch 2.13이었다.
+## 확인 결과 (2026-12-15)
+
+| 항목 | 값 | 목표 |
+|---|---|---|
+| 설치 파일 | 440MB | 600MB 미만 |
+| 설치 뒤 크기 | 약 1.5GB | - |
+| 설치 시간 | 148초(파일 약 3만 개) | - |
+| 담긴 파일 중 금지 파일 | 31,351개 중 0개 | 0 |
+| 첫 화면 | 설치 직후 1.2초, 다시 켤 때 0.3초 | 2초 |
+| 검색 모델 받기·변환(첫 실행) | 74초(이 PC의 회선), 모델 2.7GB | - |
+| 다시 켤 때 기억까지 준비 | 4~5초(디스크 캐시가 있을 때, 재부팅 직후는 재지 않음) | - |
+| 앱 메모리(메인+오버레이 창, 모델 없는 팩) | 500~520MB | 1.2GB |
+| 엔진 메모리, 검색 전 | 2.3GB | 2.5GB |
+| 엔진 메모리, 검색 뒤 | **3.0GB** (커밋 3.8GB) | 2.5GB **초과** |
+
+- 첫 실행 → 메시지 → 답 → 모두 지우기를 새 사용자 폴더로 했다. 모델은 이 PC의 가짜 서버(`COMPANION_OPENAI_URL`)라 실제 호출은 없다. 지운 뒤 데이터 폴더에 보낸 글이 남지 않았다.
+- 번들 Python 3.12.16·torch 2.15.0으로 엔진 시험 435개 통과(1개 건너뜀). torch는 첫 실행의 모델 변환에만 올라간다.
+- **엔진 메모리 초과의 원인:** 검색 모델 둘은 2.36GB(R0 실측 2.37GB)인데, memlab이 첫 회상 때 올리는 Kiwi 형태소 분석기가 약 400MB를 더한다. R0 측정에는 빠져 있었다. 줄이면 기억 품질이 달라질 수 있어 설계 결정이 필요하다.
+- 답장 속도가 "현실적"이면 서하가 바쁠 때 답이 몇 분 뒤에 온다. 첫 실행에서 답이 3분 안에 오지 않을 수 있다(확인 때 약 5분 뒤로 예약됐다).
 
 ## 서명
 
@@ -27,7 +44,7 @@ npm run dist
 
 | 항목 | 위치 |
 |---|---|
-| 앱, Python 런타임, 엔진·음성 서버 코드, 라이선스 | 설치 폴더 `%LOCALAPPDATA%\Programs\…`(사용자별 설치) |
+| 앱, Python 런타임, 엔진·음성 서버 코드, 라이선스 | `%LOCALAPPDATA%\Programs\seoha-companion-desktop`(사용자별 설치) |
 | 대화, 기억, 설정, 검색 모델(첫 실행 때 받음) | `%APPDATA%\SeohaCompanion` |
 | 로그 | `%LOCALAPPDATA%\SeohaCompanion\logs` |
 
@@ -36,7 +53,7 @@ Cubism Core가 없으므로 **이 설치본에서는 팩에 모델이 있어도 
 
 ## 지우기
 
-- 앱 삭제(Windows 설정 → 앱)는 프로그램만 지우고 대화와 기억은 남긴다.
+- 앱 삭제(Windows 설정 → 앱)는 프로그램과 설치 파일 사본(`…-updater` 폴더)을 지우고 대화와 기억은 남긴다. 시작 메뉴와 바탕화면의 "서하" 바로가기도 지워진다.
 - 전부 지우기는 앱의 서재 → 설정 → "모두 지우기". 폴더까지 없애려면 삭제 뒤 `%APPDATA%\SeohaCompanion`을 지운다.
 
 ## 업데이트

@@ -16,7 +16,8 @@ asarUnpack:
 extraResources:
   - from: build/python
     to: python
-    filter: ["**/*", "!**/__pycache__/**"]
+    # onnx·scipy 휠에는 시험용 .onnx와 .wav가 들어 있다. 모델과 음성 파일은 어떤 것도 담지 않는다.
+    filter: ["**/*", "!**/__pycache__/**", "!**/*.onnx", "!Lib/site-packages/onnx/backend/test/data/**", "!**/*.wav"]
   - from: ../engine/src
     to: engine/src
     filter: ["**/*.py"]
