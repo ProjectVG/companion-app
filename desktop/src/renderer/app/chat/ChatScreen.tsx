@@ -11,6 +11,11 @@ import { useReveal } from './useReveal'
 
 const PAGE = 100
 
+/** 다시 켜도 소용없는 시작 실패(E13). 나머지는 "서하를 부르지 못했어요"와 다시 시도. */
+const ENGINE_FAILURES: Record<string, string> = {
+  schema_too_new: '더 새 버전의 앱이 만든 데이터예요. 새 버전을 설치해 주세요.',
+}
+
 const FAILURES: Record<string, string> = {
   auth_failed: 'API 키를 확인해 주세요. 서하의 답을 만들 수 없어요.',
   missing_api_key: 'API 키가 없어요. 설정에서 넣어 주세요.',
@@ -42,6 +47,7 @@ export function ChatScreen({ state, jump, onMemory, onSettings, onCallBack }: {
   const [searching, setSearching] = useState(false)
   const [menu, setMenu] = useState<{ message: ChatMessage; x: number; y: number } | null>(null)
   const [removing, setRemoving] = useState<ChatMessage | null>(null)
+  const opener = useRef<HTMLElement | null>(null)
   const [openBundles, setOpenBundles] = useState<ReadonlySet<string>>(new Set())
   const loadingOlder = useRef(false)
   const eventsNow = useRef(events)
@@ -185,8 +191,17 @@ export function ChatScreen({ state, jump, onMemory, onSettings, onCallBack }: {
 
   function openMenu(message: ChatMessage, event: MouseEvent) {
     event.preventDefault()
-    if (!message.redacted) setMenu({ message, x: event.clientX, y: event.clientY })
+    if (message.redacted) return
+    opener.current = event.currentTarget as HTMLElement
+    setMenu({ message, x: event.clientX, y: event.clientY })
   }
+
+  // 메뉴를 닫으면 열었던 말로 초점을 돌려준다(다른 화면이나 확인 창이 떴으면 아무 일도 없다).
+  useEffect(() => {
+    if (menu) return
+    opener.current?.focus()
+    opener.current = null
+  }, [menu])
 
   async function remove(message: ChatMessage) {
     const result = await conv.remove(message.seq)
@@ -199,8 +214,12 @@ export function ChatScreen({ state, jump, onMemory, onSettings, onCallBack }: {
     <section className="chat" aria-label="메시지">
       {state.engine.phase === 'failed' && (
         <div className="banner error" role="alert">
-          <span>서하를 부르지 못했어요.</span>
-          <button type="button" onClick={() => void window.companion.models!.restartEngine()}>다시 시도</button>
+          <span>{ENGINE_FAILURES[state.engine.detail ?? ''] ?? '서하를 부르지 못했어요.'}</span>
+          {state.engine.detail === 'schema_too_new'
+            ? <button type="button" onClick={() => void window.companion.study!.request({ op: 'releases.open' })}>
+                새 버전 확인
+              </button>
+            : <button type="button" onClick={() => void window.companion.models!.restartEngine()}>다시 시도</button>}
         </div>
       )}
       {failed && (

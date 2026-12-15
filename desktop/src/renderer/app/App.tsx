@@ -67,7 +67,8 @@ export function App() {
   const unread = state.conversation.unread
   return (
     <div className="app" data-connected={state.conversation.connected}>
-      <nav className="rail" aria-label="화면">
+      {/* 장면이 화면을 덮는 동안 가려진 곳에 초점이 가지 않게 한다. */}
+      <nav className="rail" aria-label="화면" inert={!!visiting}>
         <div className="profile" aria-hidden="true" title={presenceLine(state.presence.current)}>서</div>
         {SCREENS.filter((entry) => entry.id !== 'visit' || hasScenes).map((entry) => (<Fragment key={entry.id}>
           {/* 같이 있기는 화면이 아니라 오버레이를 부르는 토글이고, 서재 바로 위에 둔다. */}
@@ -83,7 +84,7 @@ export function App() {
           </button>
         </Fragment>))}
       </nav>
-      <main>
+      <main inert={!!visiting}>
         <header>
           <h1>{screen === 'chat' ? '서하' : screen === 'feed' ? '피드' : screen === 'visit' ? '놀러 가기' : '서재'}</h1>
           {(screen === 'chat' || screen === 'visit') && <p className="presence" data-testid="presence">{presenceLine(state.presence.current)}</p>}
