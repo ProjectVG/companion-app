@@ -38,6 +38,7 @@ export class Notifier {
     let backfilled = false
     for (const event of events) {
       if ((event.type !== 'reply.completed' && event.type !== 'proactive.sent') || event.redacted) continue
+      if (event.channel === 'visit') continue // 함께 있는 동안의 말은 알리지 않는다.
       const at = Date.parse(event.at)
       if (at <= last) continue
       newest = Math.max(newest, at)

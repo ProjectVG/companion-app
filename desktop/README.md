@@ -22,6 +22,16 @@ Python은 PATH의 `python`을 쓰고 엔진 소스는 `../engine/src`다. 응답
 
 Cubism Core와 모델은 커밋하지 않는다(`vendor/`는 git 제외).
 
+## 놀러 가기 (R6)
+
+`COMPANION_PACK_DIR`의 팩에 `scenes/{shop,home}/scene.json`과 배경이 있으면 레일에 "놀러 가기"(Ctrl+4)가 보입니다. 저장소의 시험 팩은 `tests/fixtures/scene-pack`(단색 도형)입니다.
+
+```powershell
+$env:COMPANION_PACK_DIR = "$PWD\tests\fixtures\scene-pack"; $env:COMPANION_RESPONDER = "echo"; npm run dev
+```
+
+가게는 서하의 일과상 가게에 있을 때(화~일 10~20시)만 열리고, 집은 친밀도 0.5부터 열립니다.
+
 ## 검색 모델
 
 실제 응답기가 쓰는 검색 모델(`onnx-mixed`)은 `<데이터 폴더>/engine/models`에 둔다. 앱의 "검색 모델 받기"가 엔진의 `fetch-models`를 띄운다. HuggingFace 캐시에 원본이 있으면 그대로 변환하고, 없으면 약 4.6GB를 받아 변환한 뒤 지운다. 변환에는 파이썬 패키지 torch, transformers, onnx, onnxruntime이 필요하다.

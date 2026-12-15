@@ -231,6 +231,7 @@ class CompanionServer:
                 self.companion.advance_world(catch_up=False)    # 답에 오늘 일이 들어가도록 먼저.
                 while not self._stop.is_set() and self.companion.process_next_turn() is not None:
                     pass
+                self.companion.process_visit()
                 self.companion.advance_feed()
                 if time.monotonic() >= next_tick:
                     self.companion.tick()

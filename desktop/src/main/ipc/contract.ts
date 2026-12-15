@@ -37,6 +37,16 @@ export const studyRequest = z.discriminatedUnion('op', [
     'pack.choose', 'pack.clear', 'voice.choosePython', 'voice.chooseExtra', 'voice.chooseModel']) }),
 ])
 
+const place = z.enum(['shop', 'home'])
+export const visitRequest = z.discriminatedUnion('op', [
+  z.strictObject({ op: z.enum(['scenes', 'places']) }),
+  z.strictObject({ op: z.literal('enter'), place }),
+  z.strictObject({ op: z.literal('act'), sessionId: id, object: z.string().min(1).max(60), verb: z.enum(['look', 'pet']) }),
+  z.strictObject({ op: z.literal('leave'), sessionId: id }),
+  z.strictObject({ op: z.literal('say'), place, messageId: z.uuid(),
+    text: z.string().max(4000).refine((text) => text.trim().length > 0) }),
+])
+
 const postId = z.string().min(1).max(100)
 
 export const feedRequest = z.discriminatedUnion('op', [
@@ -49,6 +59,7 @@ export const feedRequest = z.discriminatedUnion('op', [
 ])
 
 export const requests = {
+  [CHANNEL.visit]: { windows: ['app'], args: visitRequest },
   [CHANNEL.feed]: { windows: ['app'], args: feedRequest },
   [CHANNEL.study]: { windows: ['app'], args: studyRequest },
   [CHANNEL.stateSnapshot]: { windows: ['app', 'overlay', 'call', 'ringing'], args: z.undefined() },

@@ -18,6 +18,7 @@ import { handlePackProtocol, registerPackScheme } from './pack/protocol'
 import { SettingsStore } from './settings/app-settings'
 import { SecretStore } from './settings/secrets'
 import { Store } from './state/store'
+import { loadScenes } from './pack/scenes'
 import { exportDiagnostics } from './study/diagnostics'
 import { voiceLaunch } from './supervisor/voice'
 import { VoiceService } from './voice/service'
@@ -27,6 +28,7 @@ import { cleanupOrphan, recordEngine } from './supervisor/orphan'
 import { ProcessSupervisor } from './supervisor/process'
 import { fullscreenDetector } from './system/fullscreen'
 import { createTray } from './system/tray'
+import { Visit } from './visit/visit'
 import { WindowManager } from './windows/manager'
 
 const ALL: WindowKind[] = ['app', 'overlay', 'call', 'ringing']
@@ -382,9 +384,12 @@ async function main(): Promise<void> {
     return result.canceled ? null : result.filePath
   }
 
+  const visit = new Visit(hub, () => loadScenes(packDir(), 'default',
+    (detail) => logger.warn('pack.invalid', { detail })))
+
   registerHandlers({
     restartEngine: () => supervisor.start(),
-    windows, store, hub, models, settings, study, feed, seen: () => notifier.seen(), overlay, voice,
+    windows, store, hub, models, settings, study, visit, feed, seen: () => notifier.seen(), overlay, voice,
     overlayConfig: () => ({ modelUrl: pack?.modelUrl ?? null, avatarMap: pack?.avatarMap ?? null }),
     openApp: () => {
       openChat += 1

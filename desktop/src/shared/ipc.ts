@@ -1,5 +1,6 @@
 /** main ↔ renderer 계약의 유일한 원본. 채널 이름은 `영역:동작`. */
 import type { EngineDelta, EngineEvent, Presence, SearchHit } from './engine-types'
+import type { VisitApi } from './visit'
 import type { FeedRequest, FeedResults } from './feed'
 import type { AvatarMap } from './pack-schema'
 
@@ -21,6 +22,7 @@ export const CHANNEL = {
   modelsCancel: 'models:cancel',
   overlayConfig: 'overlay:config',
   overlaySetIgnoreMouse: 'overlay:setIgnoreMouse',
+  visit: 'visit:request',
   feed: 'feed:request',
   overlayToggle: 'overlay:toggle',
   overlayHide: 'overlay:hide',
@@ -339,6 +341,7 @@ export interface CompanionApi {
   models?: ModelsApi
   study?: StudyApi
   overlay?: OverlayApi
+  visit?: VisitApi
   feed?: FeedApi
   voice?: VoiceApi
 }

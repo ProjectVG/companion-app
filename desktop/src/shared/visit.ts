@@ -1,0 +1,78 @@
+/** 놀러 가기(screens.md 5절)의 타입. 열림·닫힘은 엔진이, 그림과 물건 자리는 팩이 정한다. */
+import type { Result, SendReceipt } from './ipc'
+
+export type Place = 'shop' | 'home'
+export type Verb = 'look' | 'pet'
+/** 배경 키(character-pack.md). */
+export type Light = 'day' | 'late' | 'evening' | 'night'
+
+export interface PlaceState {
+  place: Place
+  /** 들어갈 수 있다. 가게는 영업시간에만 열린다. */
+  open: boolean
+  /** 집은 친밀도가 낮으면 잠겨 있다. */
+  locked: boolean
+  /** 서하가 지금 그곳에 있다. */
+  present: boolean
+  asleep: boolean
+  light: Light
+  /** 06~10시. 낮 그림에 아침 빛을 얹는다. */
+  morning: boolean
+  /** 서하가 지금 하는 일. */
+  label: string
+  where: string | null
+}
+
+export interface PlacesState {
+  places: PlaceState[]
+  /** 'rain' 등. 날씨가 아직 없으면 null. */
+  sky: string | null
+}
+
+export interface SceneObject {
+  id: string
+  name: string
+  /** 배경 크기에 대한 비율 [x, y, 너비, 높이]. */
+  rect: [number, number, number, number]
+  image: string | null
+  actor: 'cat' | null
+  verbs: Verb[]
+  desc: string
+}
+
+export interface Scene {
+  place: Place
+  name: string
+  backgrounds: Partial<Record<Light, string>>
+  size: [number, number]
+  /** anchor는 발(또는 아래 끝) 위치, scale은 장면 높이에 대한 키. */
+  character: { anchor: [number, number]; scale: number }
+  objects: SceneObject[]
+  rain: boolean
+}
+
+export interface Scenes {
+  scenes: Scene[]
+  /** 팩의 정지 얼굴. 키는 옷 이름(shop, home, out). */
+  faces: Record<string, string>
+}
+
+export type VisitRequest =
+  | { op: 'scenes' | 'places' }
+  | { op: 'enter'; place: Place }
+  | { op: 'act'; sessionId: string; object: string; verb: Verb }
+  | { op: 'leave'; sessionId: string }
+  | { op: 'say'; place: Place; text: string; messageId: string }
+
+export interface VisitResults {
+  scenes: Scenes
+  places: PlacesState
+  enter: { sessionId: string; greeting: boolean }
+  act: { reacts: boolean }
+  leave: { farewell: string | null }
+  say: SendReceipt
+}
+
+export interface VisitApi {
+  request<R extends VisitRequest>(request: R): Promise<Result<VisitResults[R['op']]>>
+}
