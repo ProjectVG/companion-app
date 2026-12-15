@@ -163,6 +163,7 @@
 | invite | call | 둘 다 유지. 서하는 오버레이에서 "통화 중" 자세(앱이 처리), `in_session`은 `call`. 통화가 끝나면 `invite`로 돌아감 |
 | invite | visit | invite를 엔진이 끝냄(`ended_session_id`). 오버레이는 "가게에 갔어" 하고 내려감 |
 | visit | call | visit를 끝냄 |
+| visit | invite | visit를 끝냄(`ended_session_id`). 방문 장면은 "같이 갈게" 하고 닫히고, 서하가 오버레이로 옮겨 온다 (2026-12-15 추가: R6에서 찾은 빈틈) |
 | call | visit / invite 시작 | 거부 `session_busy` |
 | 같은 kind | 같은 kind | 앞 것을 끝내고 새로 |
 
