@@ -1,10 +1,12 @@
 /** main 상태의 단일 원본. 바뀐 최상위 키만 JSON Patch로 알린다. */
+import { IDLE_CALL } from '../../shared/call'
 import type { MainState, Patch, Snapshot } from '../../shared/ipc'
 
 export const initialState = (): MainState => ({
   app: { onboarded: false, hasKey: false, model: '', notificationPreview: false, doNotDisturb: false,
     theme: 'system', version: '', openChat: 0, feedNotification: false,
-    voiceEnabled: false, voicePython: '', voiceExtraPath: '', voiceModelDir: '', voiceSpeaker: '' },
+    voiceEnabled: false, voicePython: '', voiceExtraPath: '', voiceModelDir: '', voiceSpeaker: '',
+    sttModelDir: '', sttComputeType: 'int8_float16' },
   engine: { phase: 'stopped', memoryReady: false, sessionEpoch: null },
   conversation: { lastSeq: 0, connected: false, typing: false, unread: 0 },
   presence: { current: null },
@@ -13,6 +15,7 @@ export const initialState = (): MainState => ({
   voice: { phase: 'off' },
   overlay: { open: false, suppressed: false, appWatching: false, leaving: '', greet: 0, inputRequest: 0,
     activity: 'idle', activityEndsAt: null, mood: 'neutral', scale: 1, alwaysOnTop: true, outfit: 'auto', volume: 0.8, speed: 1 },
+  call: IDLE_CALL,
   pack: { status: 'none', dir: '', rev: 0, photos: {} },
 })
 

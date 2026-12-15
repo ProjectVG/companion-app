@@ -1,4 +1,5 @@
 /** 음성 서버 호출. TTS 응답은 [u32 LE 길이][u8 종류][데이터] 프레임의 흐름이다. */
+import type { Heard, ListenFlags } from '../../shared/call'
 import type { Endpoint } from '../supervisor/process'
 
 export interface TtsEnd {
@@ -40,9 +41,20 @@ export class VoiceClient {
     await this.post('/v1/tts/cancel', { all: true }).then((response) => response.arrayBuffer()).catch(() => {})
   }
 
-  async health(): Promise<{ phase: string; tier: 'full' | 'voice' | 'off' }> {
+  async listen(session: string, pcm: Uint8Array, flags: ListenFlags): Promise<Heard[]> {
+    const response = await this.post('/v1/listen',
+      { session, pcm: Buffer.from(pcm).toString('base64'), ...flags }, AbortSignal.timeout(30_000))
+    if (!response.ok) throw new Error(`http_${response.status}`)
+    return ((await response.json()) as { events: Heard[] }).events
+  }
+
+  async closeListen(session: string): Promise<void> {
+    await this.post('/v1/listen/close', { session }).then((response) => response.arrayBuffer()).catch(() => {})
+  }
+
+  async health(): Promise<{ phase: string; tier: 'full' | 'voice' | 'off'; stt?: unknown }> {
     const response = await this.fetcher(`http://127.0.0.1:${this.endpoint.port}/v1/health`, { headers: this.headers() })
-    return await response.json() as { phase: string; tier: 'full' | 'voice' | 'off' }
+    return await response.json() as { phase: string; tier: 'full' | 'voice' | 'off'; stt?: unknown }
   }
 
   private post(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {

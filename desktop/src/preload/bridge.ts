@@ -1,5 +1,5 @@
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
-import { CHANNEL, type ConvApi, type FeedApi, type ModelsApi, type OverlayApi, type StateApi, type StudyApi, type VoiceApi } from '../shared/ipc'
+import { CHANNEL, type CallApi, type ConvApi, type FeedApi, type ModelsApi, type OverlayApi, type StateApi, type StudyApi, type VoiceApi } from '../shared/ipc'
 
 function on<T>(channel: string, listener: (payload: T) => void): () => void {
   const wrapped = (_: IpcRendererEvent, payload: T) => listener(payload)
@@ -57,4 +57,14 @@ export const voice: VoiceApi = {
   stop: () => ipcRenderer.invoke(CHANNEL.voiceStop),
   onChunk: (listener) => on(CHANNEL.audioChunk, listener),
   onEnd: (listener) => on(CHANNEL.audioEnd, listener),
+}
+
+export const call: CallApi = {
+  dial: (video) => ipcRenderer.invoke(CHANNEL.callDial, { video }),
+  answer: (accept) => ipcRenderer.invoke(CHANNEL.callAnswer, { accept }),
+  hangup: () => ipcRenderer.invoke(CHANNEL.callHangup),
+  listen: (pcm, flags) => ipcRenderer.invoke(CHANNEL.callListen, { pcm, ...flags }),
+  interrupt: (spoken) => ipcRenderer.invoke(CHANNEL.callInterrupt, spoken),
+  prefs: (change) => ipcRenderer.invoke(CHANNEL.callPrefs, change),
+  config: () => ipcRenderer.invoke(CHANNEL.overlayConfig),
 }

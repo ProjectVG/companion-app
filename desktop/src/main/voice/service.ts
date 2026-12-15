@@ -4,6 +4,7 @@
  */
 import { VoiceClient, type TtsEnd } from '../clients/voice'
 import { ProcessSupervisor, type LaunchSpec, type Status, type SupervisorOptions } from '../supervisor/process'
+import type { Heard, ListenFlags } from '../../shared/call'
 import type { VoiceState } from '../../shared/ipc'
 
 export const VOICE_PROGRESS_TIMEOUT_MS = 240_000
@@ -91,6 +92,17 @@ export class VoiceService {
     await this.client?.cancel()
   }
 
+  /** 통화의 듣기. 준비되지 않았으면 던진다. */
+  async listen(session: string, pcm: Uint8Array, flags: ListenFlags): Promise<Heard[]> {
+    if (!this.client) throw new Error('voice_unavailable')
+    this.touch()
+    return this.client.listen(session, pcm, flags)
+  }
+
+  async closeListen(session: string): Promise<void> {
+    await this.client?.closeListen(session)
+  }
+
   async close(): Promise<void> {
     await this.work
     await this.down()
@@ -112,7 +124,7 @@ export class VoiceService {
     if (status.phase === 'ready') {
       this.set({ phase: 'ready' })
       this.client?.health().then((health) => {
-        if (this.state.phase === 'ready') this.set({ phase: 'ready', tier: health.tier })
+        if (this.state.phase === 'ready') this.set({ phase: 'ready', tier: health.tier, listen: !!health.stt })
       }, () => {})
     } else if (status.phase === 'failed') {
       this.set({ phase: 'failed', detail: status.detail })

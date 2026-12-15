@@ -38,6 +38,7 @@ export class Notifier {
     let backfilled = false
     for (const event of events) {
       if ((event.type !== 'reply.completed' && event.type !== 'proactive.sent') || event.redacted) continue
+      if (event.channel === 'call') continue // 통화에서 귀로 들은 말이다.
       const at = Date.parse(event.at)
       if (at <= last) continue
       newest = Math.max(newest, at)

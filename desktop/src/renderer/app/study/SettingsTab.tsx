@@ -32,6 +32,11 @@ export function SettingsTab({ state, onError }: { state: MainState; onError: (me
         <ConnectionForm app={state.app} onError={onError} />
       </section>
       {settings && <Contact settings={settings} update={(changes) => void update(changes)} />}
+      <label className="check">
+        <input type="checkbox" checked={state.call.prefs.ringSound} onChange={(event) =>
+          void window.companion.call!.prefs({ ringSound: event.target.checked })} />
+        전화 벨소리
+      </label>
       <section>
         <h2>알림과 화면</h2>
         <label className="check">
@@ -109,8 +114,27 @@ function Contact({ settings, update }: { settings: EngineSettings; update: (chan
       <label className="check">
         <input type="checkbox" checked={calls.enabled}
           onChange={(event) => update({ calls: { enabled: event.target.checked } })} />
-        서하가 전화해도 돼요 (통화 기능은 다음 버전에 생겨요)
+        서하가 전화해도 돼요
       </label>
+      {calls.enabled && (
+        <>
+          <div className="row">
+            <label>전화 허용 시작
+              <input type="time" defaultValue={calls.from}
+                onBlur={(event) => event.target.value && update({ calls: { from: event.target.value } })} />
+            </label>
+            <label>끝
+              <input type="time" defaultValue={calls.to}
+                onBlur={(event) => event.target.value && update({ calls: { to: event.target.value } })} />
+            </label>
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={calls.video}
+              onChange={(event) => update({ calls: { video: event.target.checked } })} />
+            저녁에는 영상 통화로 걸 수 있어요
+          </label>
+        </>
+      )}
       <label>하루 모델 호출 상한
         <input type="number" min={0} max={100000} defaultValue={usage.daily_call_limit} onBlur={(event) => {
           const value = event.target.valueAsNumber

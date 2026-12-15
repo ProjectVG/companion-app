@@ -8,6 +8,8 @@ export class Player {
   private next = 0
   private rest = new Uint8Array(0)
   private drained: (() => void) | null = null
+  private startedAt: number | null = null
+  private length = 0
   volume = 0.8
   /** 말 속도(0.9~1.1). 재생 속도를 바꾼다. */
   speed = 1
@@ -16,6 +18,8 @@ export class Player {
   begin(): void {
     const context = this.ensure()
     this.rest = new Uint8Array(0)
+    this.startedAt = null
+    this.length = 0
     this.next = Math.max(context.currentTime + 0.08, this.next + 0.3)
   }
 
@@ -39,6 +43,8 @@ export class Player {
     this.gain.gain.value = this.volume
     this.next = Math.max(this.next, context.currentTime + 0.02)
     source.start(this.next)
+    this.startedAt ??= this.next
+    this.length += buffer.duration / this.speed
     this.next += buffer.duration / this.speed
     this.sources.add(source)
     source.onended = () => {
@@ -66,6 +72,12 @@ export class Player {
     this.sources.clear()
     this.next = 0
     this.drained?.()
+  }
+
+  /** 지금 문장에서 들린 시간과 지금까지 받은 길이(초). */
+  position(): { elapsed: number; duration: number } {
+    const elapsed = this.context && this.startedAt !== null ? this.context.currentTime - this.startedAt : 0
+    return { elapsed: Math.max(0, Math.min(elapsed, this.length)), duration: this.length }
   }
 
   /** 0..1 지금 소리의 크기(RMS). */

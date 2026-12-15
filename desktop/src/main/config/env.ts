@@ -12,7 +12,7 @@ export interface Config {
   model: string | null
   openWindows: string[]
   /** 음성 서버. engine이 fake면 설정과 관계없이 가짜 TTS를 쓴다(시험·실측). */
-  voice: { source: string; engine: 'qwen3' | 'fake'; python: string; extraPath: string }
+  voice: { source: string; engine: 'qwen3' | 'fake'; python: string; extraPath: string; sttModelDir: string }
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv, dirs: {
@@ -35,6 +35,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, dirs: {
       engine: env.COMPANION_VOICE_ENGINE === 'fake' ? 'fake' : 'qwen3',
       python: env.COMPANION_VOICE_PYTHON || '',
       extraPath: env.COMPANION_VOICE_PYTHONPATH || '',
+      sttModelDir: env.COMPANION_STT_MODEL_DIR || '',
     },
   }
 }

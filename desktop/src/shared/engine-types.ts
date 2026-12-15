@@ -32,6 +32,9 @@ export interface EngineEvent {
   backfilled?: boolean
   /** <kind>.started·ended(L9) */
   session_id?: string
+  /** call.ringing·started·ended */
+  video?: boolean
+  duration_s?: number
 }
 
 /** 서하가 지금 하는 일(세계 모델). SSE presence 프레임과 presence.get이 준다. */
@@ -73,6 +76,7 @@ export interface EngineDelta {
   attempt: number
   session_epoch: string
   messages: string[]
+  channel?: string
 }
 
 export interface EngineHealth {

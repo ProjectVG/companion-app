@@ -1,4 +1,5 @@
 /** 엔진 관리 실행 → SSE → 상태 저장소 → 창 배포를 잇는다. electron에 기대지 않아 시험에서 그대로 쓴다. */
+import type { Spoken } from '../../shared/call'
 import type { EngineDelta, EngineEvent, Presence, SearchHit } from '../../shared/engine-types'
 import type { AppError, Page, Result, SendReceipt } from '../../shared/ipc'
 import { EngineClient } from '../clients/engine'
@@ -56,7 +57,7 @@ export class EventHub {
     supervisor.on('status', (status) => this.follow(status))
   }
 
-  async send(text: string, message_id: string, channel: 'messenger' | 'overlay' = 'messenger',
+  async send(text: string, message_id: string, channel: 'messenger' | 'overlay' | 'call' = 'messenger',
     context?: Record<string, unknown>): Promise<Result<SendReceipt>> {
     const result = await this.call((client) => client.conversation(
       { type: 'input.submit', message_id, text, channel, ...(context ? { context } : {}) }), 'input.receipt')
@@ -94,6 +95,12 @@ export class EventHub {
   async retry(turnId: string, attempt: number): Promise<Result<null>> {
     return done(await this.call((client) =>
       client.conversation({ type: 'turn.retry', turn_id: turnId, failed_attempt: attempt }), 'turn.retry_accepted'))
+  }
+
+  /** 끼어들기(E17): 말한 곳까지만 남기고 생성을 멈춘다. */
+  async interrupt(spoken: Spoken): Promise<Result<null>> {
+    return done(await this.call((client) => client.conversation({ type: 'turn.cancel', turn_id: spoken.turnId,
+      attempt: spoken.attempt, spoken: { message_index: spoken.messageIndex, chars: spoken.chars } }), 'cancel.receipt'))
   }
 
   async search(q: string): Promise<Result<SearchHit[]>> {
@@ -194,7 +201,7 @@ export class EventHub {
       if (event.type === 'turn.started') typing = true
       if (event.type === 'reply.completed' || event.type === 'turn.failed') typing = false
       if ((event.type === 'reply.completed' || event.type === 'proactive.sent')
-          && !watching && this.isNew(event)) {
+          && event.channel !== 'call' && !watching && this.isNew(event)) {
         unread += event.messages?.length ?? 1
       }
     }

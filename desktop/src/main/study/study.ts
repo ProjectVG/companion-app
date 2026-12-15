@@ -119,11 +119,13 @@ export class Study {
         return ok(null)
       case 'voice.choosePython':
       case 'voice.chooseExtra':
-      case 'voice.chooseModel': {
+      case 'voice.chooseModel':
+      case 'voice.chooseStt': {
         const chosen = await this.deps.choosePath?.(request.op === 'voice.choosePython' ? 'file' : 'directory')
         if (chosen) {
           const key = request.op === 'voice.choosePython' ? 'voicePython'
-            : request.op === 'voice.chooseExtra' ? 'voiceExtraPath' : 'voiceModelDir'
+            : request.op === 'voice.chooseExtra' ? 'voiceExtraPath'
+              : request.op === 'voice.chooseStt' ? 'sttModelDir' : 'voiceModelDir'
           settings.update({ [key]: chosen })
           this.deps.appChanged()
         }
