@@ -109,7 +109,8 @@ export function SceneView({ scene, faces, sessionId, base, state, leaving, onLea
   useEffect(() => { if (leaving) void leave() }, [leaving, leave])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') void leave()
+      // 한글 조합 중의 Esc는 조합을 취소하는 것이지 나가는 것이 아니다.
+      if (event.key === 'Escape' && !event.isComposing) void leave()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

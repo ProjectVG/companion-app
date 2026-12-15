@@ -1,6 +1,8 @@
 /**
  * 장면에 서 있는 서하의 자리. 지금은 팩의 정지 얼굴, 없으면 단순한 그림이다.
- * R3의 AvatarRenderer가 준비되면 이 컴포넌트 안만 바꾼다(같은 속성: 옷, 자세, 말하는 중).
+ * Live2D(R3의 AvatarRenderer)로 바꿀 때는 이 컴포넌트 안만 바꾼다(같은 속성: 옷, 자세, 말하는 중).
+ * 지금 못 하는 이유: 앱 창의 CSP는 wasm과 fetch를 막고(csp.ts, 오버레이 창만 허용),
+ * overlay/stage.ts는 창 전체 크기와 클릭 통과에 묶여 있다. 둘을 정한 뒤에 연결한다.
  */
 import type { Scene } from '../../../shared/visit'
 
