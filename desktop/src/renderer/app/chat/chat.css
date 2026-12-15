@@ -54,6 +54,9 @@
   box-shadow: var(--shadow-float); }
 .menu button { text-align: left; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.bundle { display: flex; justify-content: center; padding: var(--s-2) 0; }
+.bundle button { font: var(--t-caption); color: var(--ink-soft); background: var(--sage-tint); border-radius: 999px;
+  padding: var(--s-1) var(--s-4); }
 
 .photo { padding: 0; border: 0; background: var(--paper-sunk); border-radius: var(--r-bubble); overflow: hidden;
   width: 240px; height: 180px; flex: none; cursor: zoom-in; }

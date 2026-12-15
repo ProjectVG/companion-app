@@ -182,9 +182,9 @@ describe('메신저의 통화 기록', () => {
   it('통화 중의 말은 통화 줄 아래에 접고, 펼치면 보인다', () => {
     const calls = toCalls(events)
     expect(calls.map((call) => [call.status, call.durationS])).toEqual([['ended', 65], ['missed', 0]])
-    const folded = buildRows(toMessages(events), [], false, calls)
+    const folded = buildRows(toMessages(events), [], false, new Set(), calls)
     expect(folded.map((row) => row.kind)).toEqual(['date', 'call', 'call'])
-    const open = buildRows(toMessages(events), [], false, calls, new Set(['s-1']))
+    const open = buildRows(toMessages(events), [], false, new Set(['s-1']), calls)
     expect(open.map((row) => row.kind)).toEqual(['date', 'call', 'message', 'call'])
   })
 })

@@ -57,17 +57,17 @@ def search(events, query, *, limit=50):
 
 
 def days(events, tz):
-    """사용자 PC의 날짜별 말 수와 통화 수. 방문은 R6에서 센다."""
-    counts, calls = {}, {}
+    """사용자 PC의 날짜별 말 수, 통화 수, 방문 수."""
+    counts, calls, visits = {}, {}, {}
     for event in events:
-        if event["type"] == "call.started":
+        if event["type"] in ("call.started", "visit.started"):
             day = datetime.fromisoformat(event["at"]).astimezone(tz).date().isoformat()
-            calls[day] = calls.get(day, 0) + 1
-            counts.setdefault(day, 0)
+            started = calls if event["type"] == "call.started" else visits
+            started[day] = started.get(day, 0) + 1
             continue
         if event["type"] not in PAGE_TYPES or event.get("redacted"):
             continue
         day = datetime.fromisoformat(event["at"]).astimezone(tz).date().isoformat()
         counts[day] = counts.get(day, 0) + 1
-    return [{"date": day, "messages": counts[day], "calls": calls.get(day, 0), "visits": 0}
-            for day in sorted(counts, reverse=True)]
+    return [{"date": day, "messages": counts.get(day, 0), "calls": calls.get(day, 0), "visits": visits.get(day, 0)}
+            for day in sorted(counts.keys() | calls.keys() | visits.keys(), reverse=True)]

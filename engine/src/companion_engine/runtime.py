@@ -44,11 +44,13 @@ from .response import default_prompt, split_messages
 from .service import EventStream
 from .telemetry import RATING_LABELS
 from .world import Pacer, Routine, is_urgent, presence_at
+from .world import sessions
 from .world.life import DayLife
 from .world.photos import Photos
-from .world import calls, sessions
+from .world import calls
 from .world.channels import channel_instruction
 from .world.sns import Sns, SnsError
+from .world.visits import VisitControls
 
 APP_VERSION = "0.1.0-dev"
 log = logging.getLogger("companion_engine.runtime")
@@ -114,7 +116,7 @@ def _iso(moment):
     return moment.astimezone(timezone.utc).isoformat()
 
 
-class Companion:
+class Companion(VisitControls):
     def __init__(self, db_path, *, responder: Responder | None = None, analyzer: Analyzer | None = None, character=None,
                  clock=_local_now, app_version=APP_VERSION, memory_factory=None, usage_meter: UsageMeter | None = None,
                  storage_factory=None, emotion_model=None, relationship_model=None,
@@ -128,8 +130,8 @@ class Companion:
         -> Reply)는 순서가 있는 사용자 단계다. 모두 기본값이면 지금과 같게 동작한다.
         first_meeting=True면 대화가 없을 때(첫 실행·전체 삭제 직후) 캐릭터가 인사를 남긴다.
         rng는 사람 속도 시간을 뽑는 난수(시험용)다.
+        pack_dir는 캐릭터 팩 폴더다(장면의 물건 설명, 사진 목록). 읽기만 하며, 없거나 잘못되면 사진 없이 돈다.
         planner.plan(brief)은 하루 계획을 만드는 모델 호출이고, 없으면 캐릭터의 문장 목록을 쓴다.
-        pack_dir는 캐릭터 팩 폴더다(사진 목록). 없거나 잘못되면 사진 없이 돈다.
         """
         self.usage_meter = usage_meter
         self.memory_factory = memory_factory
@@ -145,6 +147,7 @@ class Companion:
         self.character = character or default_character()
         self.routine = Routine.from_character(self.character)
         self.pacer = Pacer(self.routine, rng=rng)
+        self._init_visits(pack_dir)
         self.photos = Photos.from_pack(pack_dir, self.character["id"])
         self.day_life = DayLife(self, planner=planner, photos=self.photos)
         self.sns = Sns(self, pack_dir)     # pack_dir는 캐릭터 팩 폴더(읽기 전용)
@@ -192,6 +195,7 @@ class Companion:
         self._miss_ringing()            # 울리다 앱이 꺼진 전화는 부재중이다.
         if self.first_meeting and self.routine is not None:
             self.engine.send_greeting(self._greeting())
+        self._visit_job = None
         self.sns.seed()
 
     # SNS(L8)
@@ -375,6 +379,10 @@ class Companion:
         context["channel_instruction"] = channel_instruction(
             channel, self.presence(), woke=bool(scheduled and scheduled.get("woke")),
             context=inputs[-1].get("context") if inputs else None, today=today, photos=photos)
+        with self.gate.lock:
+            note = self.visit_note(turn)
+        if note:
+            context["channel_instruction"] += " " + note
 
     def _reschedule(self, turn, outcome):
         """메신저에서 일시 실패하면 잠시 뒤 스스로 다시 시도한다(읽음·쓰는 중 없이)."""
@@ -784,10 +792,12 @@ class Companion:
             if sessions.current(self.engine.open_sessions()) == "call":
                 return {"sent": False, "reason": "in_call"}     # 통화 중에는 따로 말을 걸지 않는다.
         self.publish_presence()
+        self.close_idle_visits()
         self.refresh_feed()
         self.advance_feed()
         result = self._tick_proactive()
-        if not result["sent"]:
+        # 놀러 와 있으면 하루의 가벼운 말도 보내지 않는다(지금 함께 있다).
+        if not result["sent"] and result["reason"] != "in_session":
             # 약속·안부 같은 계기가 없을 때에만 하루 계획의 가벼운 말을 건넨다.
             sent = self.day_life.send_due()
             if sent is not None:
@@ -866,6 +876,8 @@ class Companion:
                 return {"sent": False, "reason": "stale_session"}
             settings = self._settings("proactive")
             self.engine.proactive_enabled = settings["enabled"]
+            if sessions.current(self.engine.open_sessions()) == "visit":
+                return {"sent": False, "reason": "in_session"}      # 지금 함께 있다.
             candidates = self.schedule.list() + memory_candidates
             used_triggers = {event.get("trigger", {}).get("id") for event in self.engine.events()
                              if event["type"] == "proactive.sent"}
@@ -948,13 +960,14 @@ class Companion:
         "presence.get": set(),
         "availability.set": set(_AVAILABILITY_FIELDS),
         "network.restored": set(),
-        "sns.list": {"account", "limit"},
-        "sns.like": {"post_id", "liked"},
-        "sns.comment": {"post_id", "text"},
         "session.start": {"kind"},
         "session.activity": {"session_id", "kind", "minutes"},
         "session.end": {"session_id"},
         "call.answer": {"session_id", "accept"},
+        **VisitControls._SESSION_FIELDS,
+        "sns.list": {"account", "limit"},
+        "sns.like": {"post_id", "liked"},
+        "sns.comment": {"post_id", "text"},
     }
     _OPTIONAL_CONTROL_FIELDS = {"sns.list": {"before_id"}, "session.start": {"place", "video"}}
 
@@ -1150,16 +1163,6 @@ class Companion:
         self.availability = {name: request[name] for name in _AVAILABILITY_FIELDS}
         return _response("availability.ack", ok=True)
 
-    def _c_sns_list(self, request):
-        return _response("sns.list", **self.sns.list(
-            request["account"], request["limit"], request.get("before_id")))
-
-    def _c_sns_like(self, request):
-        return _response("sns.like", **self.sns.like(request["post_id"], request["liked"]))
-
-    def _c_sns_comment(self, request):
-        return _response("sns.comment", **self.sns.comment(request["post_id"], request["text"]))
-
     def _c_session_start(self, request):
         kind, place = request["kind"], request.get("place")
         video = request.get("video", False)
@@ -1172,6 +1175,10 @@ class Companion:
             ending = sessions.to_end(opened, kind)
         except sessions.SessionError as error:
             return _rejected(error.code)
+        if kind == "visit":
+            refused = self._visit_refusal(place)
+            if refused:
+                return _rejected(refused)
         for session_id in ending:
             self._end_session(session_id, opened[session_id])
         if kind == "call":
@@ -1181,8 +1188,9 @@ class Companion:
             f"{kind}.started", session_id=session_id,
             **({"place": place} if kind == "visit" else {}),
             **({"video": video} if kind == "call" else {})))
+        visiting = {"greeting": self._visit_opened(session_id, place)} if kind == "visit" else {}
         self._publish_session_presence()
-        return _response("session.started", session_id=session_id,
+        return _response("session.started", session_id=session_id, **visiting,
                          **({"ended_session_id": ending[0]} if ending else {}))
 
     def _c_session_activity(self, request):
@@ -1202,9 +1210,11 @@ class Companion:
         session = self.engine.open_sessions().get(request["session_id"])
         if session is None:
             return _rejected("unknown_session")
+        visiting = ({"farewell": self._visit_farewell(request["session_id"])}
+                    if session["kind"] == "visit" else {})
         self._end_session(request["session_id"], session)
         self._publish_session_presence()
-        return _response("session.ack")
+        return _response("session.ack", **visiting)
 
     def _end_session(self, session_id, session, *, at=None):
         duration = {}
@@ -1218,6 +1228,16 @@ class Companion:
     def _publish_session_presence(self):
         self._presence_key = None
         self.publish_presence()
+
+    def _c_sns_list(self, request):
+        return _response("sns.list", **self.sns.list(
+            request["account"], request["limit"], request.get("before_id")))
+
+    def _c_sns_like(self, request):
+        return _response("sns.like", **self.sns.like(request["post_id"], request["liked"]))
+
+    def _c_sns_comment(self, request):
+        return _response("sns.comment", **self.sns.comment(request["post_id"], request["text"]))
 
     def _c_network_restored(self, _):
         return _response("network.ack", retried=self.engine.hurry_auto_retry(self._now()))

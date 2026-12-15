@@ -27,11 +27,15 @@ export interface EngineEvent {
   truncated?: boolean
   /** proactive.sent */
   trigger?: { id: string; kind: string }
+  /** input.accepted의 화면 상황. 방문이면 place. */
+  context?: { place?: string }
+  /** 방문 중 서하의 말과 visit.* 사건의 장소. */
+  place?: string
+  /** <kind>.started·ended(L9) */
+  session_id?: string
   attachments?: { type: string; photo_id: string }[]
   /** 꺼져 있던 동안의 말을 그때 시각으로 남긴 것. */
   backfilled?: boolean
-  /** <kind>.started·ended(L9) */
-  session_id?: string
   /** call.ringing·started·ended */
   video?: boolean
   duration_s?: number

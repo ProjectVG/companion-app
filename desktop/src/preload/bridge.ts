@@ -1,5 +1,6 @@
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
 import { CHANNEL, type CallApi, type ConvApi, type FeedApi, type ModelsApi, type OverlayApi, type StateApi, type StudyApi, type VoiceApi } from '../shared/ipc'
+import type { VisitApi } from '../shared/visit'
 
 function on<T>(channel: string, listener: (payload: T) => void): () => void {
   const wrapped = (_: IpcRendererEvent, payload: T) => listener(payload)
@@ -34,6 +35,10 @@ export const models: ModelsApi = {
 
 export const study: StudyApi = {
   request: (request) => ipcRenderer.invoke(CHANNEL.study, request),
+}
+
+export const visit: VisitApi = {
+  request: (request) => ipcRenderer.invoke(CHANNEL.visit, request),
 }
 
 export const feed: FeedApi = {

@@ -25,6 +25,7 @@ class SessionTest(support.CompanionTestCase):
                          ["invite.started", "invite.activity", "invite.ended"])
 
     def test_overlap_rules(self):
+        self.clock.set(2026, 12, 1, 14, 0)      # 가게가 열린 시각이어야 방문할 수 있다
         invite = self.start("invite")["session_id"]
         visit = self.start("visit", place="shop")
         self.assertEqual(visit["ended_session_id"], invite)      # 서하는 가게로 간다

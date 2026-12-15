@@ -42,6 +42,7 @@ export function ChatScreen({ state, jump, onMemory, onSettings, onCallBack }: {
   const [searching, setSearching] = useState(false)
   const [menu, setMenu] = useState<{ message: ChatMessage; x: number; y: number } | null>(null)
   const [removing, setRemoving] = useState<ChatMessage | null>(null)
+  const [openBundles, setOpenBundles] = useState<ReadonlySet<string>>(new Set())
   const loadingOlder = useRef(false)
   const eventsNow = useRef(events)
   eventsNow.current = events
@@ -82,15 +83,29 @@ export function ChatScreen({ state, jump, onMemory, onSettings, onCallBack }: {
   const visible = useMemo(() => [...revealed, ...messages.filter((message) => message.call)]
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.seq - b.seq), [revealed, messages])
   const calls = useMemo(() => toCalls(events), [events])
-  const [openCalls, setOpenCalls] = useState<ReadonlySet<string>>(new Set())
   const accepted = useMemo(() => new Set(events.map((event) => event.message_id)), [events])
   const pending = outgoing.filter((entry) => !accepted.has(entry.id))
   // 접수가 확인된 말은 버린다. 남겨 두면 지우기·전체 삭제 뒤에 '보내는 중'으로 다시 나타난다.
   useEffect(() => {
     setOutgoing((list) => (list.some((entry) => accepted.has(entry.id)) ? list.filter((entry) => !accepted.has(entry.id)) : list))
   }, [accepted])
-  const rows = useMemo(() => buildRows(visible, pending, status.running || revealing, calls, openCalls),
-    [visible, pending.length, pending.map((entry) => entry.failed).join(), status.running, revealing, calls, openCalls]) // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = useMemo(() => buildRows(visible, pending, status.running || revealing, openBundles, calls),
+    [visible, pending.length, pending.map((entry) => entry.failed).join(), status.running, revealing, openBundles, calls]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 찾기로 온 말이 접힌 묶음(방문·통화) 안에 있으면 연다.
+  useEffect(() => {
+    if (highlight === null) return
+    for (const row of rows) {
+      if ((row.kind !== 'bundle' && row.kind !== 'call') || row.open || !row.seqs.includes(highlight)) continue
+      const key = row.kind === 'call' ? row.call.sessionId : row.key
+      setOpenBundles((open) => new Set(open).add(key))
+      return
+    }
+  }, [highlight, rows])
+  const toggleBundle = useCallback((key: string) => setOpenBundles((open) => {
+    const next = new Set(open)
+    if (!next.delete(key)) next.add(key)
+    return next
+  }), [])
   const lastSeoha = [...visible].reverse().find((message) => message.from === 'seoha')
   const [viewing, setViewing] = useState<number | null>(null)
   const photos = state.pack.photos
@@ -208,13 +223,8 @@ export function ChatScreen({ state, jump, onMemory, onSettings, onCallBack }: {
       {searching && (
         <SearchBar onJump={jumpTo} onDate={jumpToDate} onClose={() => { setSearching(false); setHighlight(null) }} />
       )}
-      <MessageList onCallBack={onCallBack}
-        onCall={(id) => setOpenCalls((open) => {
-          const next = new Set(open)
-          if (!next.delete(id)) next.add(id)
-          return next
-        })} rows={rows} hasMore={hasMore} onOlder={() => void older()} onRetry={(entry) => void deliver(entry)}
-        onMenu={openMenu} highlight={highlight} photos={photos}
+      <MessageList rows={rows} hasMore={hasMore} onOlder={() => void older()} onRetry={(entry) => void deliver(entry)}
+        onMenu={openMenu} highlight={highlight} onToggle={toggleBundle} onCallBack={onCallBack} photos={photos}
         onPhoto={(photoId) => setViewing(shownPhotos.indexOf(photoId))} />
       {viewing !== null && shownPhotos[viewing] && (
         <PhotoViewer photos={shownPhotos.map((id) => photos[id]!)} index={viewing} onIndex={setViewing}

@@ -66,6 +66,15 @@ export class EventHub {
       : result
   }
 
+  /** 장면 안에서 한 말. 함께 있으므로 사람 속도 없이 바로 답이 온다. */
+  async sendInVisit(text: string, message_id: string, place: string): Promise<Result<SendReceipt>> {
+    const result = await this.call((client) => client.conversation(
+      { type: 'input.submit', message_id, text, channel: 'visit', context: { place } }), 'input.receipt')
+    return result.ok
+      ? { ok: true, data: { message_id, status: result.data.status as SendReceipt['status'] } }
+      : result
+  }
+
   async page(limit: number, beforeAt?: string): Promise<Result<Page>> {
     const result = await this.call((client) => client.conversation(
       { type: 'history.page', limit, ...(beforeAt ? { before_at: beforeAt } : {}) }), 'history.page')
@@ -201,7 +210,7 @@ export class EventHub {
       if (event.type === 'turn.started') typing = true
       if (event.type === 'reply.completed' || event.type === 'turn.failed') typing = false
       if ((event.type === 'reply.completed' || event.type === 'proactive.sent')
-          && event.channel !== 'call' && !watching && this.isNew(event)) {
+          && event.channel !== 'call' && event.channel !== 'visit' && !watching && this.isNew(event)) {
         unread += event.messages?.length ?? 1
       }
     }
