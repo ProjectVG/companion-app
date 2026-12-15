@@ -40,6 +40,10 @@ $env:COMPANION_PACK_DIR = "$PWD\tests\fixtures\scene-pack"; $env:COMPANION_RESPO
 - 말은 `shared/avatar.ts`의 `load`·`state`·`speech`·`resize` 네 가지뿐이고 zod로 검사한다. 대화 글은 넘기지 않는다. 아바타는 `load`의 성공 여부만 답한다.
 - 팩에 모델이 없거나 Cubism Core가 없으면 담는 화면의 정지 그림이 그대로 남는다.
 
+## 설치본
+
+`npm run dist`. 준비할 것과 담는 범위는 [설치본](../docs/desktop/install.md).
+
 ## 검색 모델
 
 실제 응답기가 쓰는 검색 모델(`onnx-mixed`)은 `<데이터 폴더>/engine/models`에 둔다. 앱의 "검색 모델 받기"가 엔진의 `fetch-models`를 띄운다. HuggingFace 캐시에 원본이 있으면 그대로 변환하고, 없으면 약 4.6GB를 받아 변환한 뒤 지운다. 변환에는 파이썬 패키지 torch, transformers, onnx, onnxruntime이 필요하다.

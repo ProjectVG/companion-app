@@ -1,0 +1,18 @@
+# 설치본에 넣는 Python 3.12의 의존성. memlab은 저장소 코드를 그대로 넣으므로 그 의존성만 적는다.
+# 잠금 파일 만들기(engine 폴더에서):
+#   uv pip compile requirements-desktop.in --python-version 3.12 --python-platform windows \
+#     --torch-backend cpu --generate-hashes -o requirements-desktop.lock
+# 회상
+onnxruntime>=1.20
+tokenizers>=0.20
+# 첫 실행의 검색 모델 변환
+torch==2.15.0
+onnx>=1.17
+transformers>=5
+huggingface_hub
+# memlab
+numpy>=2
+kiwipiepy>=0.24
+openai>=1.60
+sentence-transformers>=5
+tiktoken>=0.8
