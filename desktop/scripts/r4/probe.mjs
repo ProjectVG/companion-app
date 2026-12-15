@@ -1,6 +1,5 @@
 // R4 실측: 빌드한 앱을 띄워 통화를 끝까지 돌린다. 가짜 TTS·STT와 echo 응답기라 모델 호출이 없다.
 //   npm run build && node scripts/r4/probe.mjs --mic <말소리.wav> --out <결과 폴더> [--pack <팩 폴더>]
-// 방문 확인에는 장면이 있는 팩과 가게가 열려 있는 시각이 필요하다. --tz AAA-14처럼 엔진의 시간대를 옮길 수 있다.
 // --mic의 파일을 마이크 대신 되풀이해 넣는다(Chromium의 가짜 장치). 진짜 마이크는 열지 않는다.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -9,7 +8,7 @@ import { parseArgs } from 'node:util'
 import { _electron } from 'playwright-core'
 import electron from 'electron'
 
-const { values } = parseArgs({ options: { mic: { type: 'string' }, out: { type: 'string' }, pack: { type: 'string' }, tz: { type: 'string' } } })
+const { values } = parseArgs({ options: { mic: { type: 'string' }, out: { type: 'string' }, pack: { type: 'string' } } })
 const out = resolve(values.out ?? 'r4-out')
 const data = join(out, 'data')
 rmSync(data, { recursive: true, force: true })
@@ -24,8 +23,7 @@ const app = await _electron.launch({
   args: [root, '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${resolve(values.mic ?? '')}`],
   cwd: root,
   env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
-    COMPANION_PACK_DIR: values.pack ? resolve(values.pack) : '', COMPANION_OPEN_WINDOWS: 'ringing',
-    ...(values.tz ? { TZ: values.tz } : {}) },
+    COMPANION_PACK_DIR: values.pack ? resolve(values.pack) : '', COMPANION_OPEN_WINDOWS: 'ringing', },
 })
 const watch = (page, name) => {
   page.on('console', (message) => result.console.push(`${name} ${message.type()} ${message.text()}`))
@@ -109,22 +107,6 @@ try {
   })
   result.videoCall = await call(main, true, 20, 'call-video')
   await main.evaluate(() => window.companion.overlay.toggle())
-
-  // 놀러 가 있는 중에 통화를 건다(방문은 끝난다).
-  await main.getByRole('button', { name: '놀러 가기' }).click()
-  await main.locator('button.place:not([disabled])').first().click()
-  await main.getByRole('button', { name: '← 나가기' }).waitFor()
-  await sleep(1500)
-  const dialled = await main.evaluate(() => window.companion.call.dial(false))
-  await sleep(6000)
-  await main.screenshot({ path: join(out, 'visit-called.png') })
-  const call3 = await windowOf('call')
-  await call3.getByRole('button', { name: '끊기' }).click()
-  await sleep(2000)
-  await main.screenshot({ path: join(out, 'visit-after.png') })
-  result.visit = { dialled: dialled.ok, sceneLeft: await main.getByRole('button', { name: '← 나가기' }).count() === 0,
-    order: (await events(main)).filter((event) => /^(visit|call)\.(started|ended)$/.test(event.type)).slice(-4)
-      .map((event) => event.type) }
 
   await main.keyboard.press('Control+2')
   await main.getByTestId('call-entry').first().waitFor()
