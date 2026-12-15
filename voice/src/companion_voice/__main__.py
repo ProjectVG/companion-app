@@ -105,7 +105,8 @@ def main(argv=None):
     free = args.vram_free_mb
     if free is None and args.engine != "fake":
         free = vram.free_mb()
-    tier = vram.tier(free)
+    # 가짜 엔진은 GPU를 쓰지 않으므로 통화까지 연다.
+    tier = "full" if free is None and args.engine == "fake" else vram.tier(free)
     if tier == "off":
         emit(event="fatal", code="vram_low")
         return 3

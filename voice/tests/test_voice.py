@@ -141,7 +141,7 @@ class ManagedRunTest(unittest.TestCase):
             if lines[-1]["event"] == "ready":
                 break
         self.assertEqual([entry.get("stage", entry["event"]) for entry in lines],
-                         ["listening", "tts", "warmup", "ready"])
+                         ["listening", "tts", "warmup", "stt", "ready"])
         process.stdin.close()
         self.assertEqual(process.wait(10), 0)
         process.stdout.close()

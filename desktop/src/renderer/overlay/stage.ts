@@ -56,8 +56,8 @@ export interface StageOptions {
   frame(dt: number): Params
   /** 창 대신 이 요소에 맞춘다(통화 창). */
   host?: HTMLElement
-  /** 상반신만 크게 보인다. */
-  upper?: boolean
+  /** 위에서부터 이 비율만큼만 크게 보인다(0.4면 얼굴, 0.6이면 상반신). */
+  upper?: number
   /** false면 클릭 통과를 건드리지 않는다. 기본은 true(오버레이). */
   passThrough?: boolean
 }
@@ -85,10 +85,12 @@ export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, op
     const width = options.host?.clientWidth ?? window.innerWidth
     const height = options.host?.clientHeight ?? window.innerHeight
     if (options.upper) {
-      // 머리가 위에 오게 두고 허리 아래는 화면 밖으로 보낸다.
-      model.scale.set((height * 1.9) / model.height)
-      model.anchor.set(0.5, 0)
-      model.position.set(width / 2, height * 0.04)
+      // 머리가 위에 오게 두고 아래는 화면 밖으로 보낸다. 기준점이 그려지는 상자와 어긋나므로 상자로 맞춘다.
+      model.position.set(0, 0)
+      const box = model.getBounds()
+      const k = (height * 0.92) / (options.upper * box.height)
+      model.scale.set(k)
+      model.position.set(width / 2 - (box.x + box.width / 2) * k, height * 0.06 - box.y * k)
       return
     }
     model.scale.set(Math.min(width / model.width, (height * 0.82) / model.height))

@@ -261,7 +261,7 @@ function Live({ state }: { state: MainState }) {
       <Character video={call.video} state={latest} level={() => player.current.level()} />
       <p className="subtitle" aria-live="polite">{prefs.subtitles ? subtitle : ''}</p>
       {(micError || notice) && <p className="notice" role="status">{micError || notice}</p>}
-      {!ringing && <p className="status">{status}</p>}
+      {!ringing && <p className="mode">{status}</p>}
       <footer>
         {prefs.talkMode === 'ptt' && (
           <button type="button" className="talk" aria-pressed={holding} onPointerDown={() => hold(true)}
@@ -322,7 +322,7 @@ function Character({ video, state, level }: { video: boolean; state: { current: 
       const started = await startStage(canvas.current!, config.data.modelUrl, {
         map: config.data.avatarMap,
         host: host.current!,
-        upper: true,
+        upper: video ? 0.46 : 0.34,
         passThrough: false,
         domHit: () => false,
         pressed: () => false,
