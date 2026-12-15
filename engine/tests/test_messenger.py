@@ -113,6 +113,83 @@ class PacedTurnTest(MessengerCase):
             self.assertEqual(self.app.handle({**base, **extra})["code"], "invalid_request")
 
 
+class LongestDelay:
+    """분포의 가장 긴 값을 뽑는다. 읽음·쓰기 범위의 위 끝이 그대로 드러난다."""
+
+    def lognormvariate(self, mu, sigma):
+        return float("inf")
+
+
+class FirstMeetingPaceTest(MessengerCase):
+    """첫 만남 30분. 11:00은 busy 2라 평소에는 읽기 900초, 쓰기 60초까지 걸린다."""
+
+    def meet(self, day=1, hour=11, minute=0):
+        self.clock.now = self.clock.now.replace(day=day, hour=hour, minute=minute)
+        self.restart(first_meeting=True, rng=LongestDelay())
+        return self.events("proactive.sent")[0]["text"]
+
+    def delays(self, text="점심 뭐 먹지"):
+        """방금 보낸 말의 (읽기까지, 읽은 뒤 쓰기까지) 초."""
+        sent_at = self.clock()
+        self.send(text)
+        scheduled = self.events("turn.scheduled")[-1]
+        read_at = datetime.fromisoformat(scheduled["read_at"])
+        return ((read_at - sent_at).total_seconds(),
+                (datetime.fromisoformat(scheduled["not_before"]) - read_at).total_seconds())
+
+    def test_only_the_read_delay_is_capped(self):
+        self.meet()
+        self.assertEqual(self.delays(), (40, 60))
+
+    def test_the_cap_lasts_until_thirty_minutes_across_a_restart(self):
+        self.meet()
+        self.clock.advance(minutes=29, seconds=59)
+        self.restart(first_meeting=True, rng=LongestDelay())
+        self.assertEqual(self.delays(), (40, 60))
+
+    def test_the_cap_ends_at_thirty_minutes(self):
+        self.meet()
+        self.clock.advance(minutes=30)
+        self.assertEqual(self.delays(), (900, 60))
+
+    def test_without_a_first_meeting_nothing_is_capped(self):
+        self.restart(rng=LongestDelay())
+        self.assertEqual(self.delays(), (900, 60))
+
+    def test_meeting_while_asleep_is_not_capped_and_greets_as_woken(self):
+        self.assertIn("자다 깼", self.meet(hour=3))
+        self.assertGreaterEqual(self.delays()[0], 5 * 3600)    # 08:00에 일어난 뒤 읽는다.
+
+    def test_meeting_while_sleeping_in_also_greets_as_woken(self):
+        self.assertIn("자다 깼", self.meet(day=7, hour=9))     # 월요일 늦잠
+
+    def test_meeting_while_asleep_stays_uncapped_after_she_wakes(self):
+        self.meet(hour=7, minute=50)
+        self.clock.advance(minutes=15)                        # 아침 준비 중(busy 1)
+        self.assertEqual(self.delays()[0], 180)
+
+    def test_falling_asleep_inside_the_window_is_not_capped(self):
+        self.meet(hour=23, minute=20)
+        self.clock.advance(minutes=11)
+        self.assertGreater(self.delays()[0], 8 * 3600)
+
+    def test_urgent_message_is_not_slowed_by_the_cap(self):
+        self.meet()
+        self.assertEqual(self.delays("급해"), (20, 0))
+
+    def test_urgent_message_pulls_a_capped_schedule_forward(self):
+        self.meet()
+        self.send("있잖아")
+        self.assertEqual(self.delays("급해"), (20, 0))
+        self.clock.advance(seconds=21)
+        self.assertIsNotNone(self.app.process_next_turn())
+
+    def test_urgent_message_still_wakes_her_after_a_sleeping_meeting(self):
+        self.meet(hour=3)
+        self.assertEqual(self.delays("급해"), (20, 0))
+        self.assertTrue(self.events("turn.scheduled")[-1]["woke"])
+
+
 class FailureTest(MessengerCase):
     def fail(self, code, retryable=True):
         self.responder.fail_with = ResponderError(code, retryable=retryable)

@@ -358,13 +358,19 @@ class Companion(VisitControls):
         planned = self.pacer.schedule(
             now, urgent=urgent or any(is_urgent(e["text"]) for e in group),
             pace="fast" if beside else self._settings("world")["reply_pace"],
-            can_wake=not woke_today)
+            can_wake=not woke_today, met_at=self._met_at())
         if existing is not None and planned.not_before >= datetime.fromisoformat(
                 existing["not_before"]):
             return
         engine.schedule_turn(turn_id, read_at=_iso(planned.read_at),
                              not_before=_iso(planned.not_before), channel="messenger",
                              **({"woke": True} if planned.woke else {}))
+
+    def _met_at(self):
+        """첫 만남 인사를 남긴 시각(첫 실행·전체 삭제 직후). 없으면 None."""
+        return next((datetime.fromisoformat(e["at"]) for e in self.engine.events()
+                     if e["type"] == "proactive.sent"
+                     and e.get("trigger", {}).get("kind") == "first_meeting"), None)
 
     def _add_channel(self, context, turn):
         """채널 입력에만 말투 지시와 지금 상태를 더한다. direct 맥락은 바꾸지 않는다(L4)."""
