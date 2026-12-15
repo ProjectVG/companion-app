@@ -7,6 +7,7 @@ from datetime import datetime
 
 PAGE_TYPES = frozenset({"input.accepted", "reply.completed", "proactive.sent"})
 MAX_PAGE = 200
+CALL_TYPES = frozenset({"call.started", "call.ended", "call.missed", "call.declined"})
 SNIPPET_PADDING = 30
 
 
@@ -27,7 +28,11 @@ def page(events, *, before_at=None, limit=100):
     chosen = messages[start:]
     ids = {e["message_id"] for e in chosen if e["type"] == "input.accepted"}
     reads = [e for e in events if e["type"] == "message.read" and ids.intersection(e["message_ids"])]
-    return sorted(chosen + reads, key=_key), start > 0
+    # 같은 구간의 통화 기록. 앱이 통화 중의 말을 한 묶음으로 접는다.
+    first = _key(chosen[0]) if start > 0 else None
+    calls = [e for e in events if e["type"] in CALL_TYPES and (first is None or _key(e) >= first)
+             and (before_at is None or datetime.fromisoformat(e["at"]) < cut)]
+    return sorted(chosen + reads + calls, key=_key), start > 0
 
 
 def search(events, query, *, limit=50):
@@ -52,12 +57,17 @@ def search(events, query, *, limit=50):
 
 
 def days(events, tz):
-    """사용자 PC의 날짜별 말 수. 통화·방문은 R4·R6에서 센다."""
-    counts = {}
+    """사용자 PC의 날짜별 말 수와 통화 수. 방문은 R6에서 센다."""
+    counts, calls = {}, {}
     for event in events:
+        if event["type"] == "call.started":
+            day = datetime.fromisoformat(event["at"]).astimezone(tz).date().isoformat()
+            calls[day] = calls.get(day, 0) + 1
+            counts.setdefault(day, 0)
+            continue
         if event["type"] not in PAGE_TYPES or event.get("redacted"):
             continue
         day = datetime.fromisoformat(event["at"]).astimezone(tz).date().isoformat()
         counts[day] = counts.get(day, 0) + 1
-    return [{"date": day, "messages": counts[day], "calls": 0, "visits": 0}
+    return [{"date": day, "messages": counts[day], "calls": calls.get(day, 0), "visits": 0}
             for day in sorted(counts, reverse=True)]
