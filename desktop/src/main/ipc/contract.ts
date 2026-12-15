@@ -116,6 +116,14 @@ export const requests = {
     args: z.strictObject({ turnId: z.string().min(1).max(100), attempt: z.int().min(1),
       messageIndex: z.int().min(0).max(10), chars: z.int().min(0).max(4000) }),
   },
+  [CHANNEL.callList]: { windows: ['app'], args: z.undefined() },
+  [CHANNEL.voiceDictate]: {
+    windows: ['overlay'],
+    args: z.strictObject({
+      pcm: z.instanceof(Uint8Array).refine((pcm) => pcm.length <= 64_000 && pcm.length % 2 === 0),
+      end: z.boolean(),
+    }),
+  },
   [CHANNEL.callPrefs]: {
     windows: ['app', 'call'],
     args: z.strictObject({ micId: z.string().max(300), headphones: z.boolean(), talkMode: z.enum(['open', 'ptt']),

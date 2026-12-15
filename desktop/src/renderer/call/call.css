@@ -11,6 +11,10 @@ body { background: #1b1a22; color: #f4f1ea; }
 .call .scene::after { content: ''; position: absolute; inset: 0; pointer-events: none; }
 .call[data-light='dusk'] .scene::after { background: rgb(255 140 60 / 18%); }
 .call[data-light='night'] .scene::after { background: rgb(20 24 70 / 38%); }
+/* 아바타 틀은 모델 전체를 담으므로, 틀을 크게 두고 위쪽만 보이게 한다. */
+.call .avatar { position: absolute; left: 0; width: 100%; pointer-events: none; }
+.call .face .avatar { top: 4%; height: 270%; }
+.call .scene .avatar { top: 6%; height: 190%; }
 .call .face span, .call .scene span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 96px; opacity: 0.8; }
 .call .subtitle { min-height: 3em; margin: 0; font-family: 'Buri Wave', '부리 웨이브', 'Malgun Gothic', serif; font-size: 18px; }
 .call .notice { margin: 0; color: #ffc478; }

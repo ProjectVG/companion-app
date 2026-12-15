@@ -38,7 +38,7 @@ from .ports import (Analyzer, ExtensionError, Reply, Responder,  # noqa: F401
                     ResponderError, UsageMeter)
 from .proactive import (DEFAULT_SETTINGS, TRANSCRIPT_WINDOW, WEEKDAYS_KO,  # noqa: F401
                         PlannedProactive, ProactiveNow, SettingsError,
-                        build_proactive_context, decide, still_valid,
+                        build_proactive_context, decide, guard, still_valid,
                         validate_settings)
 from .response import default_prompt, split_messages
 from .service import EventStream
@@ -826,12 +826,36 @@ class Companion(VisitControls):
             if idle:
                 self._end_session(session_id, session)
                 self._publish_session_presence()
+        self._follow_up_call(now)
         video = calls.should_ring(now, self._settings("calls"), events=self.engine.events(),
                                   availability=self.availability, routine=self.routine,
                                   closeness=self.sns._closeness)
         if video is not None:
             self._publish(self.engine.record(
                 "call.ringing", session_id=f"s-{self.engine.last_seq + 1}", video=video, reason="daily"))
+
+    def _follow_up_call(self, now):
+        """거절·부재중 뒤의 말. 먼저 말 걸기의 조용한 시간·횟수·간격을 지킨다."""
+        events = self.engine.events()
+        due = calls.follow_up(now, events)
+        if due is None:
+            return
+        settings = self._settings("proactive")
+        if guard(now, settings, events) is not None:
+            return
+        self.engine.proactive_enabled = settings["enabled"]
+        session_id, text = due
+        sent = self.engine.send_proactive(f"call:{session_id}", "character_life", text,
+                                          channel="messenger", at=_iso(now))
+        if sent is not None:
+            self._publish(sent)
+            self.telemetry.record("proactive.sent", day=self._day())
+
+    def _c_call_list(self, request):
+        limit = request["limit"]
+        if type(limit) is not int or not 1 <= limit <= 200:
+            return _rejected("invalid_request")
+        return _response("call.list", calls=calls.records(self.engine.events(), limit))
 
     def _miss_ringing(self):
         waiting = calls.ringing(self.engine.events())
@@ -964,6 +988,7 @@ class Companion(VisitControls):
         "session.activity": {"session_id", "kind", "minutes"},
         "session.end": {"session_id"},
         "call.answer": {"session_id", "accept"},
+        "call.list": {"limit"},
         **VisitControls._SESSION_FIELDS,
         "sns.list": {"account", "limit"},
         "sns.like": {"post_id", "liked"},

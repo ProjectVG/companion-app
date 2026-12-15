@@ -75,7 +75,7 @@ async function main(): Promise<void> {
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
     const types = (details as { mediaTypes?: string[] }).mediaTypes
     callback(permission === 'clipboard-sanitized-write'
-      || (permission === 'media' && windows.kindOf(contents) === 'call' && !!types?.length
+      || (permission === 'media' && ['call', 'overlay'].includes(windows.kindOf(contents) ?? '') && !!types?.length
         && types.every((type) => type === 'audio')))
   })
 
@@ -210,7 +210,7 @@ async function main(): Promise<void> {
   /** 전체 화면·잠금·방해 금지면 오버레이를 내려 두고 풀리면 다시 올린다. */
   function syncOverlay(): void {
     // 통화 중에는 서하가 통화 창에 있다.
-    overlay.setSuppressed(locked || fullscreen || settings.current.doNotDisturb || calls.state.phase === 'active')
+    overlay.setSuppressed(locked || fullscreen || settings.current.doNotDisturb)
     overlay.setAppWatching(watching())
   }
 

@@ -26,7 +26,7 @@ export function ChatScreen({ state, jump, onMemory, onSettings, onCallBack }: {
   onCallBack: () => void
   state: MainState
   /** 서재의 기록에서 고른 날짜. */
-  jump: { date: string } | null
+  jump: { date: string } | { seq: number; at: string } | null
   onMemory: (seq: number) => void
   onSettings: () => void
 }) {
@@ -152,7 +152,7 @@ export function ChatScreen({ state, jump, onMemory, onSettings, onCallBack }: {
     }
   }, [older])
 
-  async function jumpTo(hit: SearchHit) {
+  async function jumpTo(hit: Pick<SearchHit, 'seq' | 'at'>) {
     await loadUntil((oldest) => Date.parse(oldest.at) <= Date.parse(hit.at))
     setHighlight(null)
     requestAnimationFrame(() => setHighlight(hit.seq))
@@ -165,7 +165,7 @@ export function ChatScreen({ state, jump, onMemory, onSettings, onCallBack }: {
   }
 
   useEffect(() => {
-    if (jump) void jumpToDate(jump.date)
+    if (jump) void ('date' in jump ? jumpToDate(jump.date) : jumpTo(jump))
   }, [jump]) // eslint-disable-line react-hooks/exhaustive-deps -- 날짜를 고를 때만 옮긴다.
 
   useEffect(() => {

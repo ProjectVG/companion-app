@@ -1,5 +1,5 @@
 /** main ↔ renderer 계약의 유일한 원본. 채널 이름은 `영역:동작`. */
-import type { CallPrefs, CallState, Heard, ListenFlags, Spoken } from './call'
+import type { CallPrefs, CallState, Heard, CallEntry, ListenFlags, Spoken } from './call'
 import type { EngineDelta, EngineEvent, Presence, SearchHit } from './engine-types'
 import type { VisitApi } from './visit'
 import type { FeedRequest, FeedResults } from './feed'
@@ -42,6 +42,8 @@ export const CHANNEL = {
   callListen: 'call:listen',
   callInterrupt: 'call:interrupt',
   callPrefs: 'call:prefs',
+  callList: 'call:list',
+  voiceDictate: 'voice:dictate',
 } as const
 
 export type WindowKind = 'app' | 'overlay' | 'call' | 'ringing'
@@ -340,6 +342,8 @@ export interface AudioEnd {
 export interface VoiceApi {
   say(streamId: string, text: string): Promise<Result<null>>
   stop(): Promise<Result<null>>
+  /** 누르고 말하기(오버레이). end면 그때까지를 받아 적는다. */
+  dictate(pcm: Uint8Array, end: boolean): Promise<Result<Heard[]>>
   onChunk(listener: (chunk: AudioChunk) => void): Unsubscribe
   onEnd(listener: (end: AudioEnd) => void): Unsubscribe
 }
@@ -354,6 +358,8 @@ export interface CallApi {
   prefs(change: Partial<CallPrefs>): Promise<Result<null>>
   /** 통화 창의 캐릭터. */
   config(): Promise<Result<OverlayConfig>>
+  /** 통화 탭의 목록(최근 것부터). */
+  list(): Promise<Result<CallEntry[]>>
 }
 
 export interface FeedApi {

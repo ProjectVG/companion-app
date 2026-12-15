@@ -9,6 +9,7 @@ import { partsFor } from '../character/parts'
 import { useMainState } from '../shared/useCompanion'
 import { loadCubismCore } from './core'
 import { SentenceFeeder } from './sentences'
+import { TalkButton } from './TalkButton'
 import { Speaker, type Bubble } from './speaker'
 
 const DRAG_PX = 5
@@ -124,7 +125,7 @@ export function Overlay() {
               activity: now?.presence.current?.activity ?? 'day_off',
               mood: now?.overlay.mood ?? 'neutral',
               together: now?.overlay.activity ?? 'idle',
-              listening: flags.current.typing,
+              listening: flags.current.typing || now?.call.phase === 'active',
               thinking: flags.current.thinking && !speaking,
               speaking, mouth, pointer: pointer.current,
             })
@@ -198,7 +199,10 @@ export function Overlay() {
 
   // 미루기와 말풍선 감추기.
   const suppressed = !!state?.overlay.suppressed
-  useEffect(() => { speaker.current!.setHeld(open || suppressed) }, [open, suppressed])
+  // 통화 중에는 "통화 중" 자세로 있고, 말풍선과 목소리는 미룬다(engine-api L9).
+  const inCall = state?.call.phase === 'active'
+  useEffect(() => { speaker.current!.setHeld(open || suppressed || inCall) }, [open, suppressed, inCall])
+  useEffect(() => { if (inCall) speaker.current!.hush() }, [inCall])
   useEffect(() => { speaker.current!.setBubbleHidden(!!state?.overlay.appWatching) }, [state?.overlay.appWatching])
   useEffect(() => { if (suppressed) speaker.current!.hush() }, [suppressed])
   const voicePhase = state?.voice.phase
@@ -261,8 +265,8 @@ export function Overlay() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const submit = async () => {
-    const text = draft.trim()
+  const submit = async (spoken?: string) => {
+    const text = (spoken ?? draft).trim()
     if (!text || !state?.conversation.connected) return
     const busy = flags.current.thinking || speaker.current!.speaking
     setDraft('')
@@ -323,6 +327,9 @@ export function Overlay() {
 
   const connected = !!state?.conversation.connected
   const warming = connected && state?.engine.phase === 'warming'
+  // 듣기 모델이 올라온 때에만 보인다.
+  const canTalk = connected && !inCall && !open && state.voice.phase === 'ready' && state.voice.tier === 'full'
+    && !!state.voice.listen
   const status = !state ? '' : !connected ? '다시 연결하는 중이에요' : warming ? '첫 답이 조금 늦을 수 있어요' : ''
 
   return (
@@ -365,6 +372,11 @@ export function Overlay() {
         )}
         {(status || notice) && <div className="band" data-hit>{status || notice}</div>}
         {followUp && <div className="band">이어서 들을게</div>}
+        {inCall && <div className="band" data-testid="overlay-in-call">📱 통화 중</div>}
+        {canTalk && (
+          <TalkButton micId={state.call.prefs.micId} onStart={() => speaker.current!.hush()}
+            onText={(text) => void submit(text)} onError={setNotice} />
+        )}
         {open && (
           <div className="input" data-hit>
             <textarea ref={input} value={draft} rows={Math.min(4, draft.split('\n').length)} maxLength={4000}

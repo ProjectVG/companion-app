@@ -60,6 +60,7 @@ export const overlay: OverlayApi = {
 export const voice: VoiceApi = {
   say: (streamId, text) => ipcRenderer.invoke(CHANNEL.voiceSay, { streamId, text }),
   stop: () => ipcRenderer.invoke(CHANNEL.voiceStop),
+  dictate: (pcm, end) => ipcRenderer.invoke(CHANNEL.voiceDictate, { pcm, end }),
   onChunk: (listener) => on(CHANNEL.audioChunk, listener),
   onEnd: (listener) => on(CHANNEL.audioEnd, listener),
 }
@@ -69,6 +70,7 @@ export const call: CallApi = {
   answer: (accept) => ipcRenderer.invoke(CHANNEL.callAnswer, { accept }),
   hangup: () => ipcRenderer.invoke(CHANNEL.callHangup),
   listen: (pcm, flags) => ipcRenderer.invoke(CHANNEL.callListen, { pcm, ...flags }),
+  list: () => ipcRenderer.invoke(CHANNEL.callList),
   interrupt: (spoken) => ipcRenderer.invoke(CHANNEL.callInterrupt, spoken),
   prefs: (change) => ipcRenderer.invoke(CHANNEL.callPrefs, change),
   config: () => ipcRenderer.invoke(CHANNEL.overlayConfig),

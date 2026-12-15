@@ -23,7 +23,7 @@ const app = await _electron.launch({
   args: [root, '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${resolve(values.mic ?? '')}`],
   cwd: root,
   env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
-    COMPANION_PACK_DIR: values.pack ? resolve(values.pack) : '', COMPANION_OPEN_WINDOWS: 'ringing' },
+    COMPANION_PACK_DIR: values.pack ? resolve(values.pack) : '', COMPANION_OPEN_WINDOWS: 'ringing', },
 })
 const watch = (page, name) => {
   page.on('console', (message) => result.console.push(`${name} ${message.type()} ${message.text()}`))
@@ -42,7 +42,7 @@ async function windowOf(name) {
 const stateOf = (page) => page.evaluate(async () => (await window.companion.state.snapshot()).data.state)
 const events = (page) => page.evaluate(async () => (await window.companion.conv.page(200)).data.events)
 
-async function call(main, video, seconds, name) {
+async function call(main, video, seconds, name, inCall) {
   await main.getByRole('button', { name: video ? '영상 통화' : '음성 통화' }).click()
   const confirm = main.getByRole('button', { name: '걸기' })
   if (await confirm.isVisible().catch(() => false)) await confirm.click()
@@ -70,6 +70,8 @@ async function call(main, video, seconds, name) {
   if (!shot) await page.screenshot({ path: join(out, `${name}.png`) })
   seen.mics = await page.locator('select option').count()
   seen.changes = await page.evaluate(() => window.__said)
+  seen.live = await page.locator('.face, .scene').getAttribute('data-live')
+  if (inCall) await inCall()
   await page.getByRole('button', { name: '끊기' }).click()
   return seen
 }
@@ -83,20 +85,41 @@ try {
   for (let i = 0; i < 100 && (await stateOf(main)).call.blocked !== ''; i += 1) await sleep(200)
   result.voice = (await stateOf(main)).voice
 
-  result.voiceCall = await call(main, false, 45, 'call-voice')
+  // 같이 있기: 누르고 말하기.
+  await main.evaluate(() => window.companion.overlay.toggle())
+  const overlay = await windowOf('overlay')
+  const talk = overlay.getByTestId('overlay-talk')
+  await talk.waitFor({ timeout: 30_000 })
+  await sleep(2000)
+  const before = (await events(main)).filter((event) => event.type === 'input.accepted').length
+  await talk.hover()
+  await overlay.mouse.down()
+  await sleep(13_000)
+  await overlay.screenshot({ path: join(out, 'overlay-talk.png') })
+  await overlay.mouse.up()
+  await sleep(4000)
+  const said = (await events(main)).filter((event) => event.type === 'input.accepted')
+  result.pushToTalk = { added: said.length - before, last: said.at(-1)?.text, channel: said.at(-1)?.channel }
+
+  result.voiceCall = await call(main, false, 30, 'call-voice', async () => {
+    result.overlayInCall = await overlay.getByTestId('overlay-in-call').isVisible()
+    await overlay.screenshot({ path: join(out, 'overlay-in-call.png') })
+  })
   result.videoCall = await call(main, true, 20, 'call-video')
+  await main.evaluate(() => window.companion.overlay.toggle())
+
+  await main.keyboard.press('Control+2')
+  await main.getByTestId('call-entry').first().waitFor()
+  result.callList = await main.getByTestId('call-entry').allTextContents()
+  await main.screenshot({ path: join(out, 'calls.png') })
+  await main.getByTestId('call-entry').last().locator('.entry').click()
+  await sleep(1500)
+  await main.screenshot({ path: join(out, 'calls-opened.png') })
   await sleep(1500)
   const log = await events(main)
   result.events = log.filter((event) => /^call\./.test(event.type) || event.type === 'reply.truncated' || event.channel === 'call')
     .map((event) => ({ type: event.type, text: event.text, truncated: event.truncated, duration_s: event.duration_s }))
   result.after = (await stateOf(main)).call.phase
-  await main.screenshot({ path: join(out, 'history.png') })
-  const more = main.getByRole('button', { name: /^대화 \d+개 보기$/ }).first()
-  if (await more.isVisible().catch(() => false)) {
-    await more.click()
-    await sleep(500)
-    await main.screenshot({ path: join(out, 'history-open.png') })
-  }
 } finally {
   writeFileSync(join(out, 'result.json'), JSON.stringify(result, null, 2))
   await app.close().catch(() => {})

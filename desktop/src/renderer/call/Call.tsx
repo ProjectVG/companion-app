@@ -1,10 +1,14 @@
 /** 통화 창: 음성·영상, 듣기와 끼어들기, 자막, 마이크 선택(screens.md 3절). */
 import { useEffect, useRef, useState } from 'react'
+import type { AvatarModel } from '../../shared/avatar'
 import type { EngineEvent } from '../../shared/engine-types'
 import type { Heard } from '../../shared/call'
 import type { MainState } from '../../shared/ipc'
 import { Player } from '../audio/player'
+import { AvatarFrame } from '../character/AvatarFrame'
+import { moodKey } from '../character/parts'
 import { useMainState } from '../shared/useCompanion'
+import { Closing, CLOSING_ASK, CLOSING_BYE } from './closing'
 import { openMic, tone } from './sound'
 import { Talk } from './talk'
 import { Uplink } from './uplink'
@@ -32,10 +36,11 @@ function Live({ state }: { state: MainState }) {
   const [holding, setHolding] = useState(false)
   const [micError, setMicError] = useState('')
   const [notice, setNotice] = useState('')
+  const [away, setAway] = useState(false)
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [elapsed, setElapsed] = useState(0)
   const flags = useRef({ muted: false, holding: false, halfDuplex: false, userSpeaking: false, barged: false,
-    emptyBarges: 0, quietAt: performance.now(), nudges: 0, ringing: call.direction === 'out' })
+    emptyBarges: 0, quietAt: performance.now(), nudges: 0, ringing: call.direction === 'out', away: false, ending: false })
   flags.current.muted = muted
   flags.current.ringing = ringing
 
@@ -134,18 +139,38 @@ function Live({ state }: { state: MainState }) {
       talk.current!.say('여보세요, 나야.')
       return
     }
-    const asleep = latest.current.presence.current?.awake === false
+    const presence = latest.current.presence.current
+    const asleep = presence?.awake === false
+    const busy = !asleep && (presence?.busy ?? 0) >= 2
     const stop = tone([440, 480], 2, 0.05)
+    let back: ReturnType<typeof setTimeout> | undefined
     const timer = setTimeout(() => {
       stop()
       setRinging(false)
-      talk.current!.say(asleep ? '으응… 여보세요?' : '여보세요?')
+      if (!busy) return void talk.current!.say(asleep ? '으응… 여보세요?' : '여보세요?')
+      talk.current!.say('어, 잠깐만!')
+      flags.current.away = true
+      setAway(true)
+      back = setTimeout(() => {
+        flags.current.away = false
+        flags.current.quietAt = performance.now()
+        setAway(false)
+        talk.current!.say(presence?.place === 'shop' ? '미안, 손님이 와서. 이제 됐어.' : '미안, 뭐 좀 하느라. 이제 됐어.')
+      }, 5000 + Math.random() * 4000)
     }, asleep ? 6000 + Math.random() * 2000 : 2000 + Math.random() * 2000)
     return () => {
       clearTimeout(timer)
+      clearTimeout(back)
       stop()
     }
   }, [call.direction])
+
+  // 밤 늦게는 서하가 먼저 마무리한다. 끝인사가 다 들리면 끊는다.
+  const closing = useRef(new Closing())
+  const goodbye = () => {
+    flags.current.ending = true
+    talk.current!.say(CLOSING_BYE)
+  }
 
   // 마이크와 듣기.
   const uplink = useRef<Uplink | null>(null)
@@ -167,6 +192,8 @@ function Live({ state }: { state: MainState }) {
       }
       if (event.text) {
         now.nudges = 0
+        const seconds = Date.now() - Date.parse(latest.current.call.startedAt)
+        if (closing.current.heard(event.text, seconds) === 'bye') return goodbye()
         void talk.current!.heard(event.text)
       } else if (now.barged && !latest.current.call.prefs.headphones && ++now.emptyBarges >= 2) {
         // 스피커 소리에 자꾸 끊기면 서하의 말이 끝난 뒤에 듣는다.
@@ -181,7 +208,8 @@ function Live({ state }: { state: MainState }) {
     let gone = false
     void openMic(prefs.micId, (pcm) => {
       const now = flags.current
-      if (now.muted || now.ringing || (now.halfDuplex && talk.current!.speaking)) return
+      if (now.muted || now.ringing || now.away || now.ending
+        || (now.halfDuplex && talk.current!.speaking)) return
       if (latest.current.call.prefs.talkMode === 'ptt' && !now.holding) return
       uplink.current!.push(pcm)
     }).then((stop) => {
@@ -231,7 +259,16 @@ function Live({ state }: { state: MainState }) {
       setElapsed(Math.max(0, Math.floor((Date.now() - Date.parse(call.startedAt)) / 1000)))
       const now = flags.current
       const silent = performance.now() - now.quietAt
-      if (!now.ringing && !now.userSpeaking && !talk.current!.busy && now.nudges < MAX_NUDGES
+      if (now.ending) {
+        if (!talk.current!.busy) void window.companion.call!.hangup()
+        return
+      }
+      const quiet = !now.ringing && !now.away && !now.userSpeaking && !talk.current!.busy
+      const step = closing.current.tick(performance.now(), Date.now() - Date.parse(call.startedAt),
+        latest.current.presence.current?.awake === false, quiet)
+      if (step === 'ask') return void talk.current!.say(CLOSING_ASK)
+      if (step === 'bye') return goodbye()
+      if (quiet && !closing.current.active && now.nudges < MAX_NUDGES
         && silent > SILENCE_MS * (now.nudges + 1)) {
         now.nudges += 1
         talk.current!.say('듣고 있어?')
@@ -246,7 +283,7 @@ function Live({ state }: { state: MainState }) {
   const hour = new Date().getHours()
   const light = hour >= 6 && hour < 17 ? 'day' : hour >= 17 && hour < 20 ? 'dusk' : 'night'
   const clock = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`
-  const status = ringing ? '거는 중…' : micError ? '' : prefs.talkMode === 'ptt'
+  const status = ringing ? '거는 중…' : away ? '서하가 잠깐 자리를 비웠어요' : micError ? '' : prefs.talkMode === 'ptt'
     ? (holding ? '듣는 중' : '스페이스를 누르고 말하세요') : muted ? '음소거' : '듣는 중'
 
   return (
@@ -255,7 +292,7 @@ function Live({ state }: { state: MainState }) {
         <h1>서하</h1>
         <p>{ringing ? status : clock}</p>
       </header>
-      <Character video={call.video} level={() => player.current.level()} />
+      <Character video={call.video} state={state} level={() => player.current.level()} />
       <p className="subtitle" aria-live="polite">{prefs.subtitles ? subtitle : ''}</p>
       {(micError || notice) && <p className="notice" role="status">{micError || notice}</p>}
       {!ringing && <p className="mode">{status}</p>}
@@ -296,25 +333,46 @@ function Live({ state }: { state: MainState }) {
 }
 
 /**
- * 캐릭터 자리. 음성 통화는 둥근 얼굴과 목소리 크기의 빛, 영상 통화는 장소 배경이다.
- * Live2D는 아바타 전용 문서(avatar.html, r0-decisions 2절)를 iframe으로 넣기 전까지 글자로 둔다.
+ * 음성 통화는 둥근 얼굴과 목소리 크기의 빛, 영상 통화는 장소 배경 위의 상반신.
+ * Live2D는 아바타 전용 문서를 틀로 넣고(r0-decisions 2절), 뜨기 전이나 팩에 모델이 없으면 글자를 둔다.
  */
-function Character({ video, level }: { video: boolean; level: () => number }) {
+function Character({ video, state, level }: { video: boolean; state: MainState; level: () => number }) {
   const host = useRef<HTMLDivElement>(null)
+  const [model, setModel] = useState<AvatarModel | null>(null)
+  const [live, setLive] = useState(false)
+  const [mouth, setMouth] = useState(0)
 
   useEffect(() => {
+    void window.companion.call!.config().then((result) => {
+      if (result.ok && result.data.modelUrl) {
+        setModel({ modelUrl: result.data.modelUrl, avatarMap: result.data.avatarMap })
+      }
+    })
+  }, [state.pack.rev])
+  useEffect(() => {
     let frame = 0
-    const glow = () => {
-      host.current?.style.setProperty('--level', String(level()))
-      frame = requestAnimationFrame(glow)
+    const follow = () => {
+      const value = level()
+      host.current?.style.setProperty('--level', String(value))
+      setMouth(Math.round(Math.min(1, Math.max(0, value)) * 20) / 20)
+      frame = requestAnimationFrame(follow)
     }
-    glow()
+    follow()
     return () => cancelAnimationFrame(frame)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- level은 ref만 읽는다.
 
+  const presence = state.presence.current
   return (
-    <div className={video ? 'scene' : 'face'} ref={host}>
-      <span aria-hidden="true">서</span>
+    <div className={video ? 'scene' : 'face'} ref={host} data-live={live}>
+      {!live && <span aria-hidden="true">서</span>}
+      {model && (
+        <div className="avatar">
+          <AvatarFrame key={model.modelUrl} model={model} onReady={setLive}
+            state={{ activity: presence?.activity ?? 'day_off', mood: moodKey(presence?.mood), together: 'idle',
+              outfit: presence?.outfit ?? null, props: [] }}
+            speech={{ speaking: mouth > 0, listening: mouth === 0, thinking: false, level: mouth }} />
+        </div>
+      )}
     </div>
   )
 }

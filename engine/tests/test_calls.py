@@ -81,6 +81,44 @@ class CallTest(support.CompanionTestCase):
         self.assertIn("call.ended", [e["type"] for e in page["events"]])
         self.assertEqual(self.control("history.days")["days"][0]["calls"], 1)
 
+    def proactive(self):
+        return [e for e in self.app.engine.events() if e["type"] == "proactive.sent"
+                and e["trigger"]["id"].startswith("call:")]
+
+    def test_declined_call_is_followed_by_one_message_later(self):
+        session_id = self.ring()
+        self.control("call.answer", session_id=session_id, accept=False)
+        self.app.advance_calls()
+        self.assertEqual(self.proactive(), [])
+        self.clock.advance(seconds=181)
+        self.app.advance_calls()
+        self.app.advance_calls()
+        self.assertEqual([e["trigger"]["id"] for e in self.proactive()], [f"call:{session_id}"])
+
+    def test_no_message_when_the_user_spoke_first_or_the_app_was_off(self):
+        session_id = self.ring()
+        self.control("call.answer", session_id=session_id, accept=False)
+        self.app.handle({"v": 1, "type": "input.submit", "message_id": "m-2", "text": "미안", "channel": "messenger"})
+        self.turn()
+        self.clock.advance(seconds=181)
+        self.app.advance_calls()
+        self.assertEqual(self.proactive(), [])
+
+    def test_list_tells_who_called_and_where_the_talk_is(self):
+        missed = self.ring()
+        self.clock.advance(seconds=31)
+        self.app.advance_calls()
+        made = self.control("session.start", kind="call", video=True)["session_id"]
+        self.app.handle({"v": 1, "type": "input.submit", "message_id": "m-3", "text": "여보세요",
+                         "channel": "call", "context": {"session_id": made}})
+        self.turn()
+        self.control("session.end", session_id=made)
+        calls = self.control("call.list", limit=10)["calls"]
+        self.assertEqual([(c["session_id"], c["status"], c["direction"], c["video"]) for c in calls],
+                         [(made, "ended", "out", True), (missed, "missed", "in", False)])
+        self.assertIsNotNone(calls[0]["first_seq"])
+        self.assertIsNone(calls[1]["first_seq"])
+
     def test_restart_marks_ringing_call_missed(self):
         self.ring()
         self.restart()
