@@ -2,6 +2,7 @@
 
 import array
 import collections
+import contextlib
 import math
 
 SAMPLE_RATE = 16_000
@@ -77,11 +78,15 @@ class WhisperStt:
 
     def load(self, progress):
         progress("stt")
+        # Windows: ctranslate2가 쓰는 CUDA DLL(cublas64_12 등)은 torch를 먼저 불러야 찾는다.
+        with contextlib.suppress(ImportError):
+            import torch  # noqa: F401
         from faster_whisper import WhisperModel
 
         self._model = WhisperModel(self.model_dir, device="cuda", compute_type=self.compute_type,
                                    local_files_only=True)
         self.transcribe(b"\0\0" * SAMPLE_RATE)      # 첫 호출 준비
+        SileroVad().probability(b"\0" * FRAME_BYTES)    # 첫 말에서 VAD를 읽지 않게
 
     def vad(self):
         return SileroVad()
