@@ -34,6 +34,15 @@ class SessionTest(support.CompanionTestCase):
         self.assertEqual(self.start("invite")["code"], "session_busy")
         self.assertEqual(self.start("visit", place="home")["code"], "session_busy")
 
+    def test_invite_during_visit_ends_the_visit(self):
+        self.clock.set(2026, 12, 1, 14, 0)      # 가게가 열린 시각
+        visit = self.start("visit", place="shop")["session_id"]
+        invite = self.start("invite")
+        self.assertEqual(invite["ended_session_id"], visit)
+        self.assertEqual(self.control("presence.get")["presence"]["in_session"], "invite")
+        self.assertEqual([e["type"] for e in self.events("visit.ended")], ["visit.ended"])
+        self.assertEqual(len(self.app.engine.open_sessions()), 1)
+
     def test_same_kind_replaces_and_call_keeps_invite(self):
         first = self.start("invite")["session_id"]
         second = self.start("invite")

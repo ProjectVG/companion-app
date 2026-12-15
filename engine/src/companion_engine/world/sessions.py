@@ -49,4 +49,6 @@ def to_end(opened, kind):
         ending.add("invite")        # 오버레이의 서하가 가게로 간다
     elif kind == "call":
         ending.add("visit")         # 같이 있기는 유지한다
+    elif kind == "invite":
+        ending.add("visit")         # 가게의 서하가 따라 나온다
     return [sid for sid, session in opened.items() if session["kind"] in ending]
