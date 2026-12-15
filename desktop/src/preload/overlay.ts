@@ -1,4 +1,4 @@
 import { contextBridge } from 'electron'
-import { state, conv, overlay } from './bridge'
+import { state, conv, overlay, voice } from './bridge'
 
-contextBridge.exposeInMainWorld('companion', { state, conv, overlay })
+contextBridge.exposeInMainWorld('companion', { state, conv, overlay, voice })

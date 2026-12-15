@@ -30,6 +30,8 @@ export interface EngineEvent {
   attachments?: { type: string; photo_id: string }[]
   /** 꺼져 있던 동안의 말을 그때 시각으로 남긴 것. */
   backfilled?: boolean
+  /** <kind>.started·ended(L9) */
+  session_id?: string
 }
 
 /** 서하가 지금 하는 일(세계 모델). SSE presence 프레임과 presence.get이 준다. */

@@ -97,4 +97,16 @@ describe('엔진 관리 실행과 SSE', () => {
     expect((await client().control({ type: 'sns.comment', post_id: 'seed-dust', text: '먼지 귀엽다' })).type).toBe('sns.comment')
     await vi.waitFor(() => expect(received.filter((event) => event.type === 'sns.commented')).toHaveLength(2), wait)
   })
+
+  it('같이 있기: 초대를 열고 오버레이에서 말하면 바로 답이 온다', async () => {
+    const started = await hub.control({ type: 'session.start', kind: 'invite' }, 'session.started')
+    if (!started.ok) throw new Error(started.error.detail)
+    const session_id = started.data.session_id as string
+    await vi.waitFor(() => expect(types()).toContain('invite.started'), wait)
+    expect((await client().control({ type: 'presence.get' })).presence).toMatchObject({ in_session: 'invite' })
+    const before = received.length
+    expect((await hub.send('옆에 있어?', randomUUID(), 'overlay', { activity: 'focus' })).ok).toBe(true)
+    await vi.waitFor(() => expect(received.slice(before).map((event) => event.type)).toContain('reply.completed'), wait)
+    expect((await hub.control({ type: 'session.end', session_id }, 'session.ack')).ok).toBe(true)
+  })
 })

@@ -16,6 +16,20 @@ const schema = z.object({
   theme: z.enum(['system', 'light', 'dark']).default('system'),
   packDir: z.string().max(1000).nullable().default(null),
   draft: z.string().max(4000).default(''),
+  voiceEnabled: z.boolean().default(false),
+  /** CUDA torch가 있는 파이썬 실행 파일과, 설치 없이 넣을 폴더(faster-qwen3-tts) */
+  voicePython: z.string().max(1000).default(''),
+  voiceExtraPath: z.string().max(1000).default(''),
+  /** 팩에 모델이 없을 때 쓰는 모델 폴더와 화자 */
+  voiceModelDir: z.string().max(1000).default(''),
+  voiceSpeaker: z.string().max(100).default(''),
+  voiceVolume: z.number().min(0).max(1).default(0.8),
+  voiceSpeed: z.number().min(0.9).max(1.1).default(1),
+  overlayScale: z.number().min(0.6).max(1.4).default(1),
+  overlayOnTop: z.boolean().default(true),
+  overlayOutfit: z.string().max(60).default('auto'),
+  overlayPosition: z.object({ x: z.number(), y: z.number() }).nullable().default(null),
+  overlayGreeted: z.boolean().default(false),
   /** 마지막으로 알린 서하 말의 시각. */
   notifiedAt: z.string().max(40).default(''),
   feedNotification: z.boolean().default(false),

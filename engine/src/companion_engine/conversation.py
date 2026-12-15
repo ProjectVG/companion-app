@@ -10,6 +10,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 
 from .store import ListEventStore
+from .world import sessions
 from .world.channels import valid_channel, valid_context
 
 VERSION = 1
@@ -257,6 +258,15 @@ class ConversationEngine:
     def schedule_turn(self, turn_id, *, read_at, not_before, **extra):
         return deepcopy(self._append("turn.scheduled", turn_id=turn_id,
                                      read_at=read_at, not_before=not_before, **extra))
+
+    # 세션(L9). 대화 턴과 무관한 사실만 남긴다.
+
+    def open_sessions(self):
+        return sessions.open_sessions(self._events)
+
+    def record(self, event_type, *, at=None, **fields):
+        extra = {} if at is None else {"at": at}
+        return deepcopy(self._append(event_type, **fields, **extra))
 
     def complete_turn(self, turn_id, attempt, text, *, messages=None, truncated=False, at=None):
         """답변을 확정한다. 지난 시도의 늦은 결과는 버리고 False를 돌려준다."""

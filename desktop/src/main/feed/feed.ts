@@ -21,12 +21,17 @@ export interface FeedDeps {
 type RawPost = Omit<FeedList['posts'][number], 'photos'> & { photo_ids: string[] }
 
 export class Feed {
-  private readonly photos: Record<string, FeedPhoto>
+  private photos: Record<string, FeedPhoto> = {}
   /** 지금까지 받은 새 글·열림 사건 중 가장 늦은 시각. */
   private latest = 0
 
   constructor(private readonly deps: FeedDeps) {
-    this.photos = loadPhotos(deps.packDir).photos
+    this.reloadPhotos()
+  }
+
+  /** 팩이 바뀌면 그림 목록을 다시 읽는다. */
+  reloadPhotos(): void {
+    this.photos = loadPhotos(this.deps.packDir).photos
   }
 
   async handle(request: FeedRequest): Promise<Result<unknown>> {

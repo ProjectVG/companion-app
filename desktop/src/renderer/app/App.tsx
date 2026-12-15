@@ -1,5 +1,5 @@
 /** 앱 뼈대(screens.md 1절): 왼쪽 레일, 머리글(서하가 지금 하는 일), 선택한 화면. */
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { presenceLine } from '../../shared/engine-types'
 import { useMainState } from '../shared/useCompanion'
 import { ChatScreen } from './chat/ChatScreen'
@@ -43,14 +43,19 @@ export function App() {
     <div className="app" data-connected={state.conversation.connected}>
       <nav className="rail" aria-label="화면">
         <div className="profile" aria-hidden="true" title={presenceLine(state.presence.current)}>서</div>
-        {SCREENS.map((entry) => (
-          <button key={entry.id} type="button" className="quiet" aria-current={screen === entry.id ? 'page' : undefined}
+        {SCREENS.map((entry) => (<Fragment key={entry.id}>
+          {/* 같이 있기는 화면이 아니라 오버레이를 부르는 토글이고, 서재 바로 위에 둔다. */}
+          {entry.id === 'study' && (
+            <button type="button" className="quiet" aria-pressed={state.overlay.open} title="같이 있기 (Ctrl+Alt+S)"
+              onClick={() => void window.companion.overlay!.toggle()}>같이 있기</button>
+          )}
+          <button type="button" className="quiet" aria-current={screen === entry.id ? 'page' : undefined}
             title={`${entry.label} (Ctrl+${entry.key})`} onClick={() => setScreen(entry.id)}>
             {entry.label}
             {entry.id === 'chat' && unread > 0 && <span className="badge" aria-label={`안 읽은 말 ${unread}개`}>{unread}</span>}
             {entry.id === 'feed' && state.feed.unseen && <span className="dot" role="img" aria-label="새 글" />}
           </button>
-        ))}
+        </Fragment>))}
       </nav>
       <main>
         <header>

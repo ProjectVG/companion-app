@@ -19,6 +19,11 @@ export interface StudyDeps {
   saveJson(name: string, data: unknown): Promise<boolean>
   saveDiagnostics(): Promise<boolean>
   openDataFolder(): Promise<void>
+  /** 열린 통화·방문·같이 있기를 끝낸다. 열려 있으면 엔진이 삭제를 거부한다. */
+  endSessions?(): Promise<void>
+  /** 팩이 바뀌었다. */
+  packChanged?(): void
+  choosePath?(kind: 'file' | 'directory'): Promise<string | null>
   check?: typeof checkModel
 }
 
@@ -81,6 +86,7 @@ export class Study {
         return ok(await this.deps.saveJson(`seoha-data-${new Date().toISOString().slice(0, 10)}.json`, result.data))
       }
       case 'data.wipe': {
+        await this.deps.endSessions?.()
         const result = await hub.control({ type: 'data.wipe', confirm: 'DELETE_ALL' }, 'data.wiped')
         if (!result.ok) return result
         this.deps.wiped()
@@ -99,6 +105,30 @@ export class Study {
         } catch {
           return failure('진단 파일을 만들지 못했어요.')
         }
+      case 'pack.choose': {
+        const dir = await this.deps.choosePath?.('directory')
+        if (dir) {
+          settings.update({ packDir: dir })
+          this.deps.packChanged?.()
+        }
+        return ok(null)
+      }
+      case 'pack.clear':
+        settings.update({ packDir: null })
+        this.deps.packChanged?.()
+        return ok(null)
+      case 'voice.choosePython':
+      case 'voice.chooseExtra':
+      case 'voice.chooseModel': {
+        const chosen = await this.deps.choosePath?.(request.op === 'voice.choosePython' ? 'file' : 'directory')
+        if (chosen) {
+          const key = request.op === 'voice.choosePython' ? 'voicePython'
+            : request.op === 'voice.chooseExtra' ? 'voiceExtraPath' : 'voiceModelDir'
+          settings.update({ [key]: chosen })
+          this.deps.appChanged()
+        }
+        return ok(null)
+      }
       case 'folder.open':
         await this.deps.openDataFolder()
         return ok(null)

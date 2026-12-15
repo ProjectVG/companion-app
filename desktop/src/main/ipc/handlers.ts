@@ -2,6 +2,8 @@ import { ipcMain } from 'electron'
 import type { z } from 'zod'
 import { CHANNEL, type AppError, type OverlayConfig, type Result } from '../../shared/ipc'
 import type { Feed } from '../feed/feed'
+import type { OverlayController } from '../overlay/controller'
+import type { VoiceService } from '../voice/service'
 import type { EventHub } from '../hub/events'
 import type { ModelPreparer } from '../models/prepare'
 import type { Study } from '../study/study'
@@ -15,7 +17,8 @@ const refused: AppError = { code: 'internal', retryable: false, userMessage: '�
 type Args<C extends RequestChannel> = z.infer<(typeof requests)[C]['args']>
 
 export function registerHandlers(deps: {
-  windows: WindowManager; store: Store; hub: EventHub; models: ModelPreparer; settings: SettingsStore; study: Study; seen: () => void; restartEngine: () => void; overlayConfig: OverlayConfig; feed: Feed
+  windows: WindowManager; store: Store; hub: EventHub; models: ModelPreparer; settings: SettingsStore; study: Study; seen: () => void; restartEngine: () => void; feed: Feed
+  overlay: OverlayController; voice: VoiceService; overlayConfig: () => OverlayConfig; openApp: () => void; overlayMenu: () => void
 }): void {
   const { windows, store, hub } = deps
 
@@ -32,7 +35,8 @@ export function registerHandlers(deps: {
   }
 
   handle(CHANNEL.stateSnapshot, () => ({ ok: true, data: store.snapshot() }))
-  handle(CHANNEL.convSend, ({ text, messageId }) => hub.send(text, messageId))
+  handle(CHANNEL.convSend, ({ text, messageId, channel }) =>
+    hub.send(text, messageId, channel, channel === 'overlay' ? deps.overlay.context() : undefined))
   handle(CHANNEL.convPage, ({ limit, beforeAt }) => hub.page(limit, beforeAt))
   handle(CHANNEL.convRetry, ({ turnId, attempt }) => hub.retry(turnId, attempt))
   handle(CHANNEL.convSearch, ({ query }) => hub.search(query))
@@ -60,7 +64,25 @@ export function registerHandlers(deps: {
     await deps.models.cancel()
     return { ok: true, data: null }
   })
-  handle(CHANNEL.overlayConfig, () => ({ ok: true, data: deps.overlayConfig }))
+  handle(CHANNEL.overlayConfig, () => ({ ok: true, data: deps.overlayConfig() }))
+  const done = (run: () => unknown): Result<null> => {
+    run()
+    return { ok: true, data: null }
+  }
+  handle(CHANNEL.overlayToggle, () => done(() => deps.overlay.toggle()))
+  handle(CHANNEL.overlayHide, () => done(() => deps.overlay.hide()))
+  handle(CHANNEL.overlayDrag, ({ phase }) => done(() => deps.overlay.drag(phase)))
+  handle(CHANNEL.overlayScale, ({ scale }) => done(() => deps.overlay.setScale(scale)))
+  handle(CHANNEL.overlayMenu, () => done(deps.overlayMenu))
+  handle(CHANNEL.overlayInput, ({ open }) => done(() => deps.overlay.setTyping(open)))
+  handle(CHANNEL.overlayOpenApp, () => done(deps.openApp))
+  handle(CHANNEL.voiceSay, ({ streamId, text }) => {
+    // 만들어지는 대로 오버레이에 보낸다. 끝이나 실패는 audio:end로 알린다.
+    void deps.voice.say(streamId, text, (pcm) => windows.send(['overlay'], CHANNEL.audioChunk, { streamId, pcm }))
+      .then((end) => windows.send(['overlay'], CHANNEL.audioEnd, { streamId, ...end }))
+    return { ok: true, data: null }
+  })
+  handle(CHANNEL.voiceStop, () => done(() => void deps.voice.cancel()))
   handle(CHANNEL.overlaySetIgnoreMouse, ({ ignore }) => {
     windows.get('overlay')?.setIgnoreMouseEvents(ignore, { forward: true })
     return { ok: true, data: null }
