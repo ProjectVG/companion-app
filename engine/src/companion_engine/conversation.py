@@ -388,6 +388,12 @@ class ConversationEngine:
         )
         return deepcopy(event)
 
+    def record_sns(self, event_type, /, **fields):
+        """SNS 사건(sns.*)과 댓글 삭제 표식. 원문은 넣지 않는다(engine-api L8)."""
+        if event_type not in ("sns.posted", "sns.commented", "sns.unlocked", "history.redacted"):
+            raise ValueError("unknown sns event")
+        return deepcopy(self._append(event_type, **fields))
+
     def send_greeting(self, text, *, channel="messenger"):
         """첫 만남 인사. 대화가 아직 없을 때만 남긴다(모델 호출 없음, 하루 횟수에 세지 않는다)."""
         if any(e["type"] in TEXT_EVENT_TYPES for e in self._events) or not _is_text(text):

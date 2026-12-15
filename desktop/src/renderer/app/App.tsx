@@ -4,15 +4,17 @@ import { presenceLine } from '../../shared/engine-types'
 import type { Scene, Scenes } from '../../shared/visit'
 import { useMainState } from '../shared/useCompanion'
 import { ChatScreen } from './chat/ChatScreen'
+import { FeedScreen } from './feed/FeedScreen'
 import { Onboarding } from './Onboarding'
 import { StudyScreen, type StudyTab } from './study/StudyScreen'
 import { SceneView } from './visit/SceneView'
 import { VisitScreen } from './visit/VisitScreen'
 
-type Screen = 'chat' | 'visit' | 'study'
+type Screen = 'chat' | 'feed' | 'visit' | 'study'
 
 const SCREENS: { id: Screen; label: string; key: string }[] = [
   { id: 'chat', label: '메시지', key: '1' },
+  { id: 'feed', label: '피드', key: '3' },
   { id: 'visit', label: '놀러 가기', key: '4' },
   { id: 'study', label: '서재', key: '5' },
 ]
@@ -69,13 +71,14 @@ export function App() {
             title={`${entry.label} (Ctrl+${entry.key})`} onClick={() => setScreen(entry.id)}>
             {entry.label}
             {entry.id === 'chat' && unread > 0 && <span className="badge" aria-label={`안 읽은 말 ${unread}개`}>{unread}</span>}
+            {entry.id === 'feed' && state.feed.unseen && <span className="dot" role="img" aria-label="새 글" />}
           </button>
         ))}
       </nav>
       <main>
         <header>
-          <h1>{screen === 'chat' ? '서하' : screen === 'visit' ? '놀러 가기' : '서재'}</h1>
-          {screen !== 'study' && <p className="presence" data-testid="presence">{presenceLine(state.presence.current)}</p>}
+          <h1>{screen === 'chat' ? '서하' : screen === 'feed' ? '피드' : screen === 'visit' ? '놀러 가기' : '서재'}</h1>
+          {(screen === 'chat' || screen === 'visit') && <p className="presence" data-testid="presence">{presenceLine(state.presence.current)}</p>}
         </header>
         {/* 화면을 바꿔도 대화는 그대로 둔다. */}
         <div className="screen" hidden={screen !== 'chat'}>
@@ -87,6 +90,11 @@ export function App() {
           <div className="screen">
             <VisitScreen scenes={scenes} state={state}
               onEnter={(scene, sessionId, base) => { setLeaving(false); setVisiting({ scene, sessionId, base }) }} />
+          </div>
+        )}
+        {screen === 'feed' && (
+          <div className="screen">
+            <FeedScreen state={state} />
           </div>
         )}
         {screen === 'study' && (

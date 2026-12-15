@@ -44,6 +44,11 @@ export function SettingsTab({ state, onError }: { state: MainState; onError: (me
             void ask({ op: 'app.update', changes: { doNotDisturb: event.target.checked } }, onError)} />
           방해 금지
         </label>
+        <label className="check">
+          <input type="checkbox" checked={state.app.feedNotification} onChange={(event) =>
+            void ask({ op: 'app.update', changes: { feedNotification: event.target.checked } }, onError)} />
+          서하가 새 글을 올리면 알림
+        </label>
         <label>테마
           <select value={state.app.theme} onChange={(event) => void ask(
             { op: 'app.update', changes: { theme: event.target.value as MainState['app']['theme'] } }, onError)}>

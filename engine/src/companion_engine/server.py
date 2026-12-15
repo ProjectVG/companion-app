@@ -232,6 +232,7 @@ class CompanionServer:
                 while not self._stop.is_set() and self.companion.process_next_turn() is not None:
                     pass
                 self.companion.process_visit()
+                self.companion.advance_feed()
                 if time.monotonic() >= next_tick:
                     self.companion.tick()
                     next_tick = time.monotonic() + self.tick_seconds

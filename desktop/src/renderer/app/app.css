@@ -8,6 +8,7 @@
 .rail button:last-child { margin-top: auto; }
 .badge { position: absolute; top: 0; right: 4px; min-width: 16px; border-radius: 8px; padding: 0 var(--s-1);
   background: var(--amber); color: var(--paper-raised); font: var(--t-caption); }
+.dot { position: absolute; top: 4px; right: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); }
 .app > main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 header { display: flex; align-items: baseline; gap: var(--s-3); padding: var(--s-3) var(--s-5);
   border-bottom: 1px solid var(--line); }
