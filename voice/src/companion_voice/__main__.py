@@ -16,6 +16,7 @@ import time
 
 from . import vram
 from .server import VoiceServer, VoiceState
+from .stt import COMPUTE_TYPES, FakeStt, WhisperStt
 from .tts import FakeTts, QwenTts
 
 
@@ -58,6 +59,15 @@ def _build_tts(args):
                    ref_audio=args.ref_audio, ref_text=args.ref_text)
 
 
+def _build_stt(args, tier):
+    """듣기는 통화할 수 있는 메모리(full)일 때만 올린다(R0 결정 5)."""
+    if tier != "full":
+        return None
+    if args.engine == "fake":
+        return FakeStt()
+    return WhisperStt(args.stt_model_dir, compute_type=args.stt_compute_type) if args.stt_model_dir else None
+
+
 def _parser():
     parser = argparse.ArgumentParser(prog="companion_voice")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -70,6 +80,8 @@ def _parser():
     serve.add_argument("--language", default="Korean")
     serve.add_argument("--ref-audio")
     serve.add_argument("--ref-text", default="")
+    serve.add_argument("--stt-model-dir", help="faster-whisper 모델 폴더. 없으면 듣기를 올리지 않는다")
+    serve.add_argument("--stt-compute-type", choices=COMPUTE_TYPES, default="int8_float16")
     serve.add_argument("--vram-free-mb", type=int, help="시험용: 잰 값 대신 쓴다")
     serve.add_argument("--fake-load-delay", type=float, default=0.0)
     serve.add_argument("--fake-chunk-delay", type=float, default=0.0)
@@ -103,7 +115,8 @@ def main(argv=None):
         emit(event="fatal", code="not_configured")
         return 2
 
-    state = VoiceState(tts, tier=tier, free_mb=free)
+    stt = _build_stt(args, tier)
+    state = VoiceState(tts, stt=stt, tier=tier, free_mb=free)
     server = VoiceServer(state, port=args.port, token=os.environ.get("COMPANION_TOKEN") or None)
     server.start()
     emit(event="listening", port=server.port)
@@ -122,6 +135,8 @@ def main(argv=None):
     def load():
         try:
             tts.load(lambda stage: emit(event="loading", stage=stage))
+            if stt:
+                stt.load(lambda stage: emit(event="loading", stage=stage))
             state.phase = "ready"
             emit(event="ready")
         except Exception as error:  # noqa: BLE001
