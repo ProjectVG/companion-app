@@ -14,6 +14,9 @@ RING_SECONDS = 30
 IDLE_MINUTES = 10
 CLOSENESS = 0.4
 _ANSWERS = ("call.started", "call.declined", "call.missed")
+# 서하의 전화를 거절하거나 놓치면 조금 뒤에 보내는 말(screens.md 3절, world-model.md 8절).
+FOLLOW_UP = {"call.declined": "바쁘구나. 나중에 얘기하자.", "call.missed": "바쁜가 보네. 시간 나면 말해 줘."}
+FOLLOW_UP_LIMIT = timedelta(minutes=30)     # 이보다 늦었으면 보내지 않는다(PC를 꺼 둔 경우).
 
 
 def ringing(events):
@@ -69,3 +72,48 @@ def should_ring(now, settings, *, events, availability, routine, closeness):
     if now < target or closeness() < CLOSENESS:
         return None
     return bool(settings["video"]) and routine.slot(now)["activity"] == "evening"
+
+
+def follow_up(now, events):
+    """지금 보낼 거절·부재중 뒤의 말 (session_id, 글). 없으면 None."""
+    last = next((e for e in reversed(events) if e["type"] in FOLLOW_UP), None)
+    if last is None:
+        return None
+    session_id = last["session_id"]
+    at = datetime.fromisoformat(last["at"])
+    delay = timedelta(seconds=60 + random.Random(f"follow:{session_id}").random() * 120)
+    if not at + delay <= now < at + FOLLOW_UP_LIMIT:
+        return None
+    for event in events:
+        if event["seq"] <= last["seq"]:
+            continue
+        if event["type"] in ("input.accepted", "call.started"):     # 이미 다시 이야기했다.
+            return None
+        if event["type"] == "proactive.sent" and event["trigger"]["id"] == f"call:{session_id}":
+            return None
+    return session_id, FOLLOW_UP[last["type"]]
+
+
+def records(events, limit):
+    """통화 탭의 목록(최근 것부터). first_seq는 그 통화에서 처음 오간 말이다."""
+    found, open_id = {}, None
+    for event in events:
+        kind, session_id = event["type"], event.get("session_id")
+        if kind == "call.ringing":
+            found[session_id] = {"session_id": session_id, "at": event["at"], "status": "ringing",
+                                 "video": event["video"], "direction": "in", "duration_s": 0, "first_seq": None}
+        elif kind == "call.started":
+            record = found.setdefault(session_id, {"session_id": session_id, "direction": "out",
+                                                   "duration_s": 0, "first_seq": None})
+            record.update(at=event["at"], status="active", video=event.get("video", False))
+            open_id = session_id
+        elif kind in ("call.ended", "call.missed", "call.declined") and session_id in found:
+            found[session_id]["status"] = kind.partition(".")[2]
+            if kind == "call.ended":
+                found[session_id]["duration_s"] = event.get("duration_s", 0)
+                open_id = None
+        elif (open_id and event.get("channel") == "call" and found[open_id]["first_seq"] is None
+              and kind in ("input.accepted", "reply.completed", "proactive.sent")):
+            found[open_id].update(first_seq=event["seq"], first_at=event["at"])
+    done = [record for record in found.values() if record["status"] != "ringing"]
+    return done[::-1][:limit]

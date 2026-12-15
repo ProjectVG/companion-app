@@ -105,6 +105,13 @@ export function registerHandlers(deps: {
     return { ok: true, data: await deps.voice.listen(sessionId, pcm, flags) }
   })
   handle(CHANNEL.callInterrupt, (spoken) => hub.interrupt(spoken))
+  handle(CHANNEL.callList, async () => {
+    const result = await hub.control({ type: 'call.list', limit: 100 }, 'call.list')
+    return result.ok ? { ok: true, data: result.data.calls } : result
+  })
+  handle(CHANNEL.voiceDictate, async ({ pcm, end }) => ({
+    ok: true, data: await deps.voice.listen('dictate', pcm, { speaking: false, headphones: true, ptt: true, end }),
+  }))
   handle(CHANNEL.callPrefs, (change) => done(() => deps.callPrefs(change)))
   handle(CHANNEL.voiceStop, () => done(() => void deps.voice.cancel()))
   handle(CHANNEL.overlaySetIgnoreMouse, ({ ignore }) => {

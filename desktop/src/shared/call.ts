@@ -38,6 +38,19 @@ export const CALL_BLOCK_TEXT: Record<Exclude<CallBlock, ''>, string> = {
   failed: '목소리 기능을 켜지 못했어요',
 }
 
+/** 통화 탭의 한 줄(엔진 call.list). */
+export interface CallEntry {
+  session_id: string
+  at: string
+  status: 'active' | 'ended' | 'missed' | 'declined'
+  video: boolean
+  direction: 'in' | 'out'
+  duration_s: number
+  /** 그 통화에서 처음 오간 말. 없으면 null. */
+  first_seq: number | null
+  first_at?: string
+}
+
 export interface ListenFlags {
   speaking: boolean
   headphones: boolean

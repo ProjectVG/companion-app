@@ -115,6 +115,14 @@ export function SceneView({ scene, faces, avatar, sessionId, base, state, leavin
     return () => clearTimeout(timer)
   }, [out, onLeave])
   useEffect(() => { if (leaving) void leave() }, [leaving, leave])
+  // 통화를 시작하면 엔진이 방문을 끝낸다(engine-api L9). 장면은 바로 닫는다.
+  const inCall = state.call.phase === 'active'
+  useEffect(() => {
+    if (!inCall) return
+    closed.current = true
+    exiting.current = true
+    setOut(true)
+  }, [inCall])
   useEffect(() => {
     if (!invited) return
     exiting.current = true      // 나가는 동안 누른 것으로 방문을 다시 열지 않는다.

@@ -101,6 +101,11 @@ export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, op
     model.scale.set(Math.min(width / model.width, (height * headroom) / model.height))
     model.anchor.set(0.5, 1)
     model.position.set(width / 2, height)
+    if (box) {
+      // 모델의 기준점이 그려지는 상자와 어긋나 발치가 잘린다. 상자의 아래 가운데를 맞춘다.
+      const drawn = model.getBounds()
+      model.position.set(width - (drawn.x + drawn.width / 2), 2 * height - (drawn.y + drawn.height))
+    }
   }
   fit()
   window.addEventListener('resize', fit)

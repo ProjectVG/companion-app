@@ -4,6 +4,8 @@ import { presenceLine } from '../../shared/engine-types'
 import type { Scene, Scenes } from '../../shared/visit'
 import { useMainState } from '../shared/useCompanion'
 import { CallButtons, useDial } from './CallButtons'
+import { CallsScreen } from './calls/CallsScreen'
+import { useCalls } from './calls/useCalls'
 import { ChatScreen } from './chat/ChatScreen'
 import { FeedScreen } from './feed/FeedScreen'
 import { Onboarding } from './Onboarding'
@@ -11,10 +13,11 @@ import { StudyScreen, type StudyTab } from './study/StudyScreen'
 import { SceneView } from './visit/SceneView'
 import { VisitScreen } from './visit/VisitScreen'
 
-type Screen = 'chat' | 'feed' | 'visit' | 'study'
+type Screen = 'chat' | 'calls' | 'feed' | 'visit' | 'study'
 
 const SCREENS: { id: Screen; label: string; key: string }[] = [
   { id: 'chat', label: '메시지', key: '1' },
+  { id: 'calls', label: '통화', key: '2' },
   { id: 'feed', label: '피드', key: '3' },
   { id: 'visit', label: '놀러 가기', key: '4' },
   { id: 'study', label: '서재', key: '5' },
@@ -25,8 +28,9 @@ export function App() {
   const [screen, setScreen] = useState<Screen>('chat')
   const [tab, setTab] = useState<StudyTab>('memory')
   const [focusSeq, setFocusSeq] = useState<number | null>(null)
-  const [jump, setJump] = useState<{ date: string } | null>(null)
+  const [jump, setJump] = useState<{ date: string } | { seq: number; at: string } | null>(null)
   const dial = useDial(state)
+  const history = useCalls(!!state?.conversation.connected, screen === 'calls')
 
   // 팩에 장면이 없으면 놀러 가기 메뉴를 감춘다.
   const [scenes, setScenes] = useState<Scenes | null>(null)
@@ -79,13 +83,15 @@ export function App() {
             title={`${entry.label} (Ctrl+${entry.key})`} onClick={() => setScreen(entry.id)}>
             {entry.label}
             {entry.id === 'chat' && unread > 0 && <span className="badge" aria-label={`안 읽은 말 ${unread}개`}>{unread}</span>}
+            {entry.id === 'calls' && history.missed > 0
+              && <span className="badge" aria-label={`부재중 ${history.missed}개`}>{history.missed}</span>}
             {entry.id === 'feed' && state.feed.unseen && <span className="dot" role="img" aria-label="새 글" />}
           </button>
         </Fragment>))}
       </nav>
       <main>
         <header>
-          <h1>{screen === 'chat' ? '서하' : screen === 'feed' ? '피드' : screen === 'visit' ? '놀러 가기' : '서재'}</h1>
+          <h1>{screen === 'chat' ? '서하' : screen === 'calls' ? '통화' : screen === 'feed' ? '피드' : screen === 'visit' ? '놀러 가기' : '서재'}</h1>
           {(screen === 'chat' || screen === 'visit') && <p className="presence" data-testid="presence">{presenceLine(state.presence.current)}</p>}
           {screen === 'chat' && <CallButtons dial={dial} state={state}
             onSettings={() => { setTab('character'); setScreen('study') }} />}
@@ -100,6 +106,16 @@ export function App() {
           <div className="screen">
             <VisitScreen scenes={scenes} state={state}
               onEnter={(scene, sessionId, base) => { setLeaving(false); setVisiting({ scene, sessionId, base }) }} />
+          </div>
+        )}
+        {screen === 'calls' && (
+          <div className="screen">
+            <CallsScreen calls={history.calls} onCallBack={(video) => dial.call(video)}
+              onOpen={(call) => {
+                setJump(call.first_seq !== null ? { seq: call.first_seq, at: call.first_at ?? call.at }
+                  : { date: new Date(call.at).toLocaleDateString('sv-SE') })
+                setScreen('chat')
+              }} />
           </div>
         )}
         {screen === 'feed' && (
