@@ -15,6 +15,8 @@ URGENT_WORDS = ("급해", "급한", "급하", "빨리", "도와줘", "도와 줘
 RANGES = {0: ((2, 20), (0, 0)), 1: ((10, 180), (0, 20)), 2: ((120, 900), (0, 60))}
 WAKE_READ = (60, 600)       # 일어난 뒤 읽기까지
 WAKE_WRITE = (0, 60)
+FIRST_MEETING_READ = (10, 40)         # 첫 만남에는 읽기까지를 이 범위로 묶는다
+FIRST_MEETING_WINDOW = timedelta(minutes=30)
 
 
 def is_urgent(text):
@@ -42,8 +44,11 @@ class Pacer:
         sigma = math.log(high / median) / 2 or 0.1
         return min(high, max(low, self.rng.lognormvariate(math.log(median), sigma)))
 
-    def schedule(self, now, *, urgent=False, pace="realistic", can_wake=True):
-        """now에 접수한 말의 읽음 시각과 쓰기 시작 시각."""
+    def schedule(self, now, *, urgent=False, pace="realistic", can_wake=True, met_at=None):
+        """now에 접수한 말의 읽음 시각과 쓰기 시작 시각.
+
+        met_at은 첫 만남 시각이다. 그때 서하가 깨어 있었으면 30분 동안 읽음만 짧게 묶는다.
+        """
         if pace == "fast":
             return Schedule(now, now)
         busy = self.routine.busy(now) if self.routine else 0
@@ -57,5 +62,12 @@ class Pacer:
         elif urgent:
             busy = 0
         read_range, write_range = RANGES[busy]
+        if not urgent and self._just_met(now, met_at):
+            read_range = FIRST_MEETING_READ
         read = now + timedelta(seconds=self._draw(*read_range))
         return Schedule(read, read + timedelta(seconds=self._draw(*write_range)), woke)
+
+    def _just_met(self, now, met_at):
+        return (met_at is not None and self.routine is not None
+                and now - met_at < FIRST_MEETING_WINDOW
+                and self.routine.busy(met_at.astimezone(now.tzinfo)) < BUSY_ASLEEP)
