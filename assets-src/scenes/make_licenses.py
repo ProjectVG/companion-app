@@ -1,0 +1,28 @@
+"""장면 스크립트가 실제로 쓴 Poly Haven 자산을 찾아 LICENSES.md를 만든다(CC0). 사용: python make_licenses.py > LICENSES.md"""
+import json, os, re, urllib.request
+
+here = os.path.dirname(os.path.abspath(__file__))
+models, textures = set(), set()
+for f in ('build_shop.py', 'build_home.py'):
+    src = open(os.path.join(here, f), encoding='utf8').read()
+    models |= set(re.findall(r"load_model\('([^']+)'", src))
+    textures |= set(re.findall(r"textured_material\('[^']+', '([^']+)'", src))
+
+def info(name):
+    req = urllib.request.Request(f'https://api.polyhaven.com/info/{name}', headers={'User-Agent': 'companion-scene-pipeline/1.0'})
+    return json.loads(urllib.request.urlopen(req, timeout=60).read().decode('utf8'))
+
+print('# 장면 자산 출처\n')
+print('장면(가게·서하네)은 Blender 스크립트(`build_*.py`)로 짓고 렌더한다. 외부 자산은 아래 [Poly Haven](https://polyhaven.com)의 **CC0**(저작자 표시 의무 없음)뿐이며, '
+      '나머지 형상(벽·바닥·카운터·책·커튼·침구·냉장고·고양이 등)은 스크립트로 직접 모델링했다. 생성 이미지(AI)는 쓰지 않았다.\n')
+for title, names in (('모델', sorted(models)), ('텍스처', sorted(textures))):
+    print(f'## {title}\n\n| 자산 | 작가 | 주소 | 라이선스 |\n|---|---|---|---|')
+    for n in names:
+        try:
+            d = info(n)
+            authors = ', '.join(d.get('authors', {}).keys()) or '-'
+        except Exception:
+            authors = '?'
+        print(f'| {n} | {authors} | https://polyhaven.com/a/{n} | CC0 1.0 |')
+    print()
+print('## 소리\n\n(2단계에서 추가)\n')
