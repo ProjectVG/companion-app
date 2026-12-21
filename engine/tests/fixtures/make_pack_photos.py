@@ -19,12 +19,17 @@ PHOTOS = [
 
 
 def png(width, height, color):
-    """대각선 띠 하나가 있는 단색 PNG."""
-    light = bytes(min(255, c + 50) for c in color)
-    rows = b"".join(
-        b"\x00" + b"".join(light if abs(x * height - y * width) < width * 24 else bytes(color)
-                           for x in range(width))
-        for y in range(height))
+    """색 하나를 바탕으로 한 흐린 그라데이션 PNG(줄무늬·도형 없음). 위쪽은 밝고 아래쪽은 짙다."""
+    def pixel(x, y):
+        u, v = x / width, y / height
+        glow = max(0.0, 1.0 - ((u - 0.3) ** 2 + (v - 0.25) ** 2) ** 0.5 * 1.6)  # 왼쪽 위의 빛
+        shade = 0.55 + 0.45 * (1 - v)
+        return bytes(max(0, min(255, int(c * shade + 70 * glow))) for c in color)
+    return encode(width, height, pixel)
+
+
+def encode(width, height, pixel):
+    rows = b"".join(b"\x00" + b"".join(pixel(x, y) for x in range(width)) for y in range(height))
 
     def chunk(kind, data):
         return (struct.pack(">I", len(data)) + kind + data
@@ -32,6 +37,10 @@ def png(width, height, color):
 
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+
+# 사진 비율을 섞는다: 가로 4:3, 세로 4:5, 정사각, 와이드 16:9.
+SIZES = [(480, 360), (384, 480), (480, 480), (640, 360)]
 
 
 def main():
@@ -44,7 +53,7 @@ def main():
     items = []
     for index, (photo_id, tags, desc, color) in enumerate(PHOTOS):
         name = photo_id + ".png"
-        size = (480, 360) if index % 2 == 0 else (360, 480)
+        size = SIZES[index % len(SIZES)]
         (ROOT / "photos" / name).write_bytes(png(*size, color))
         items.append({"id": photo_id, "file": name, "tags": tags, "season": ["all"],
                       "time": ["any"], "weather": ["any"], "desc": desc})

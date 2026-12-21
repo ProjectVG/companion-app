@@ -12,6 +12,9 @@ import electron from 'electron'
 
 const { values } = parseArgs({ options: { pack: { type: 'string' }, out: { type: 'string' }, scale: { type: 'string' },
   mouse: { type: 'boolean' }, fullscreen: { type: 'boolean' } } })
+if ((values.mouse || values.fullscreen) && process.env.COMPANION_ALLOW_OS_INPUT !== '1') {
+  throw new Error('--mouse/--fullscreen은 OS 마우스·주 화면을 쓴다. 소유자 허락 뒤 COMPANION_ALLOW_OS_INPUT=1로만 실행한다.')
+}
 const out = resolve(values.out ?? 'r3-out')
 const data = join(out, 'data')
 rmSync(data, { recursive: true, force: true })
@@ -25,7 +28,7 @@ const app = await _electron.launch({
   executablePath: electron,
   args: [root, ...(values.scale ? [`--force-device-scale-factor=${values.scale}`] : [])],
   cwd: root,
-  env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
+  env: { ...process.env, COMPANION_TEST_DISPLAY: process.env.COMPANION_TEST_DISPLAY ?? 'secondary', COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
     COMPANION_PACK_DIR: resolve(values.pack ?? ''), COMPANION_OPEN_WINDOWS: 'overlay' },
 })
 

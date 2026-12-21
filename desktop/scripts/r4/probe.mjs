@@ -22,7 +22,7 @@ const app = await _electron.launch({
   executablePath: electron,
   args: [root, '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${resolve(values.mic ?? '')}`],
   cwd: root,
-  env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
+  env: { ...process.env, COMPANION_TEST_DISPLAY: process.env.COMPANION_TEST_DISPLAY ?? 'secondary', COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
     COMPANION_PACK_DIR: values.pack ? resolve(values.pack) : '', COMPANION_OPEN_WINDOWS: 'ringing', },
 })
 const watch = (page, name) => {

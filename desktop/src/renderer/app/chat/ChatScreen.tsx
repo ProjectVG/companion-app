@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import type { EngineEvent, SearchHit } from '../../../shared/engine-types'
 import type { MainState } from '../../../shared/ipc'
 import { Confirm } from '../../shared/ui/Confirm'
+import { statusText } from '../profile'
 import { Composer } from './Composer'
+import { Intro } from './Intro'
 import { MessageList } from './MessageList'
 import { PhotoViewer } from './PhotoViewer'
 import { buildRows, day, mergeEvents, toCalls, toMessages, turnStatus, type ChatMessage, type OutgoingMessage } from './timeline'
@@ -27,8 +29,9 @@ const FAILURES: Record<string, string> = {
   model_unavailable: '답을 만드는 모델이 연결되지 않았어요.',
 }
 
-export function ChatScreen({ state, jump, onMemory, onSettings, onCallBack }: {
+export function ChatScreen({ state, profile, jump, onMemory, onSettings, onCallBack }: {
   onCallBack: () => void
+  profile: string | null
   state: MainState
   /** 서재의 기록에서 고른 날짜. */
   jump: { date: string } | { seq: number; at: string } | null
@@ -48,6 +51,7 @@ export function ChatScreen({ state, jump, onMemory, onSettings, onCallBack }: {
   const [menu, setMenu] = useState<{ message: ChatMessage; x: number; y: number } | null>(null)
   const [removing, setRemoving] = useState<ChatMessage | null>(null)
   const opener = useRef<HTMLElement | null>(null)
+  const composer = useRef<HTMLTextAreaElement>(null)
   const [openBundles, setOpenBundles] = useState<ReadonlySet<string>>(new Set())
   const loadingOlder = useRef(false)
   const eventsNow = useRef(events)
@@ -244,13 +248,17 @@ export function ChatScreen({ state, jump, onMemory, onSettings, onCallBack }: {
       )}
       <MessageList rows={rows} hasMore={hasMore} onOlder={() => void older()} onRetry={(entry) => void deliver(entry)}
         onMenu={openMenu} highlight={highlight} onToggle={toggleBundle} onCallBack={onCallBack} photos={photos}
-        onPhoto={(photoId) => setViewing(shownPhotos.indexOf(photoId))} />
+        onPhoto={(photoId) => setViewing(shownPhotos.indexOf(photoId))} profile={profile}
+        intro={liveAfter !== null && (
+          <Intro profile={profile} status={statusText(state.presence.current)} since={messages[0]?.at ?? null}
+            onSuggest={(text) => { changeDraft(text); composer.current?.focus() }} />
+        )} />
       {viewing !== null && shownPhotos[viewing] && (
         <PhotoViewer photos={shownPhotos.map((id) => photos[id]!)} index={viewing} onIndex={setViewing}
           onClose={() => setViewing(null)} />
       )}
       <div className="visually-hidden" aria-live="polite">{lastSeoha && liveAfter !== null && lastSeoha.seq > liveAfter ? lastSeoha.text : ''}</div>
-      <Composer draft={draft} onDraft={changeDraft} onSend={send} />
+      <Composer ref={composer} draft={draft} onDraft={changeDraft} onSend={send} />
       {menu && (
         <>
           <div className="menu-backdrop" onClick={() => setMenu(null)} />
