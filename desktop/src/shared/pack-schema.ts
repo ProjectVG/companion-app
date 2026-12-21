@@ -65,6 +65,7 @@ export const DEFAULT_PARAMS: Readonly<Record<string, string>> = {
   eye_l: 'ParamEyeLOpen', eye_r: 'ParamEyeROpen',
   eye_smile_l: 'ParamEyeLSmile', eye_smile_r: 'ParamEyeRSmile',
   brow_l_y: 'ParamBrowLY', brow_r_y: 'ParamBrowRY',
+  brow_l_angle: 'ParamBrowLAngle', brow_r_angle: 'ParamBrowRAngle',
   gaze_x: 'ParamEyeBallX', gaze_y: 'ParamEyeBallY',
   head_x: 'ParamAngleX', head_y: 'ParamAngleY', head_z: 'ParamAngleZ',
   body_x: 'ParamBodyAngleX', breath: 'ParamBreath', cheek: 'ParamCheek',

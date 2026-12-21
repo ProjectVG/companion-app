@@ -13,6 +13,8 @@ import { DEFAULT_PARAMS, type AvatarMap } from '../../shared/pack-schema'
 import type { AvatarRenderer, Params } from '../character/contract'
 
 const OPAQUE_ALPHA = 16
+/** 창 높이에서 발 아래 여백의 비율. 그림자가 잘리지 않게 한다. */
+const FOOT_PAD = 0.03
 
 export interface StageProbe {
   app: Application
@@ -44,6 +46,13 @@ declare global {
   interface Window {
     /** 실측·시험용. 권한이 있는 기능은 담지 않는다. */
     __companionStage?: StageProbe
+    /** 연출 확인용: 입력을 덮고(표정·시각·앉은 자리) 반응을 일으킨다. */
+    __overlayProbe?: {
+      override(value: Partial<import('../character/director').DirectorInput>): void
+      react(kind: string): string | null
+      expression(): { name: string; sleepiness: number }
+      params(): Record<string, number>
+    }
   }
 }
 
@@ -67,9 +76,31 @@ export interface EmbeddedStageOptions extends CommonOptions {
 
 export type StageOptions = OverlayStageOptions | EmbeddedStageOptions
 
+/** 그려진 캐릭터의 자리(창 좌표, CSS px). 그림자·말풍선 꼬리가 이걸 따른다. */
+export interface StageLayout {
+  /** 발치 가운데 */
+  feet: { x: number; y: number }
+  /** 머리 가운데 */
+  head: { x: number; y: number }
+  /** 몸이 차지하는 너비 */
+  width: number
+}
+
 export interface EmbeddedStage extends AvatarRenderer {
   /** 담는 상자가 바뀌면 크기를 다시 맞춘다. */
   refit(): void
+  /** 그리는 최대 프레임 수. 움직이지 않을 때 낮춘다(O9). */
+  setFps(fps: number): void
+  layout(): StageLayout
+}
+
+/**
+ * 렌더 해상도: 화면 배율의 정수 배(최소 2배)로 그려 가장자리가 선명하다.
+ * 배율 125·150%처럼 정수가 아니면 배율 그대로는 반 픽셀에 걸려 흐려진다(O6). 한 번 더 큰 정수 배로 그리고
+ * 브라우저가 줄여 보여 준다.
+ */
+export function renderResolution(dpr: number): number {
+  return Math.max(2, Math.ceil(dpr - 1e-6))
 }
 
 export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, options: StageOptions): Promise<EmbeddedStage> {
@@ -88,25 +119,39 @@ export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, op
     backgroundAlpha: 0,
     resizeTo: box ?? window,
     autoDensity: true,
-    resolution: window.devicePixelRatio || 1,
+    resolution: renderResolution(window.devicePixelRatio || 1),
+    antialias: true,
   })
+  // 움직이는 동안 60, 가만히 있으면 30. 모니터가 빨라도 그 이상은 그리지 않는다.
+  app.ticker.maxFPS = 60
 
-  const model = await Live2DModel.from(modelUrl, { ticker: Ticker.shared, autoHitTest: false, autoFocus: false })
+  const model = await Live2DModel.from(modelUrl, { ticker: Ticker.shared, autoHitTest: false, autoFocus: false,
+    // 오버레이는 눈에 보이는 그림의 아래(발)를 기준으로 선다. 캔버스 아래는 발과 다르다.
+    anchorMode: box ? 'canvas' : 'drawable' })
   const internal = model.internalModel as unknown as Internal
   // 오버레이는 위쪽을 말풍선 자리로 조금 비운다.
   const headroom = box ? 1 : 0.82
   const fit = () => {
     const { width, height } = size()
+    // 오버레이는 발 아래에 그림자 자리를 비워 둔다(main/overlay/geometry.ts의 footPad와 같은 비율).
+    const pad = box ? 0 : Math.round(height * FOOT_PAD)
     model.scale.set(1)
-    model.scale.set(Math.min(width / model.width, (height * headroom) / model.height))
     model.anchor.set(0.5, 1)
-    model.position.set(width / 2, height)
+    model.position.set(0, 0)
+    const natural = model.getBounds()
+    const base = box ? { w: model.width, h: model.height } : { w: natural.width, h: natural.height }
+    model.scale.set(Math.min(width / base.w, (height * headroom - pad) / base.h))
+    model.position.set(width / 2, height - pad)
     if (box) {
       // 모델의 기준점이 그려지는 상자와 어긋나 발치가 잘린다. 상자의 아래 가운데를 맞춘다.
       const drawn = model.getBounds()
       model.position.set(width - (drawn.x + drawn.width / 2), 2 * height - (drawn.y + drawn.height))
     }
+    const drawn = model.getBounds()
+    place = { feet: { x: drawn.x + drawn.width / 2, y: drawn.y + drawn.height },
+      head: { x: drawn.x + drawn.width / 2, y: drawn.y + drawn.height * 0.14 }, width: drawn.width }
   }
+  let place: StageLayout = { feet: { x: 0, y: 0 }, head: { x: 0, y: 0 }, width: 0 }
   fit()
   window.addEventListener('resize', fit)
   app.stage.addChild(model)
@@ -210,6 +255,8 @@ export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, op
       app.resize()
       fit()
     },
+    setFps: (fps) => { app.ticker.maxFPS = fps },
+    layout: () => place,
     setParams: (next) => { frame = next },
     setParts: (next) => { parts = Object.entries(next).map(([id, opacity]) => [internal.getIdSafe(id), opacity]) },
     playMotion: (name) => {
