@@ -2,7 +2,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FeedAccount, FeedList, FeedPost, FeedRequest, FeedResults } from '../../../shared/feed'
 import type { MainState } from '../../../shared/ipc'
+import { Avatar } from '../../shared/ui/Avatar'
 import { Confirm } from '../../shared/ui/Confirm'
+import { Icon } from '../../shared/ui/Icon'
 import { authorName, when } from './format'
 
 const PAGE = 30
@@ -10,6 +12,9 @@ const ACCOUNTS: Record<FeedAccount, { name: string; face: string }> = {
   shop: { name: '느린 서가', face: '서가' },
   personal: { name: '서하', face: '서' },
 }
+/** 글 하나의 사진 비율 한계(인스타그램과 같이 세로 4:5, 가로 1.91:1). */
+const smooth = (): ScrollBehavior => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
+const RATIO = { min: 4 / 5, max: 1.91 }
 
 async function ask<R extends FeedRequest>(request: R): Promise<FeedResults[R['op']] | { error: string }> {
   const result = await window.companion.feed!.request(request)
@@ -19,7 +24,7 @@ async function ask<R extends FeedRequest>(request: R): Promise<FeedResults[R['op
 const failed = (value: unknown): value is { error: string } =>
   typeof value === 'object' && value !== null && 'error' in value
 
-export function FeedScreen({ state }: { state: MainState }) {
+export function FeedScreen({ state, profile }: { state: MainState; profile: string | null }) {
   const [account, setAccount] = useState<FeedAccount>('shop')
   const [feeds, setFeeds] = useState<Partial<Record<FeedAccount, FeedList>>>({})
   const [error, setError] = useState('')
@@ -92,6 +97,7 @@ export function FeedScreen({ state }: { state: MainState }) {
         {(Object.keys(ACCOUNTS) as FeedAccount[]).filter((id) => id === 'shop' || personalOpen).map((id) => (
           <button key={id} type="button" role="tab" className="quiet" aria-selected={account === id}
             onClick={() => open(id)}>
+            <Avatar src={id === 'personal' ? profile : null} name={ACCOUNTS[id].face} size={24} />
             {ACCOUNTS[id].name}
           </button>
         ))}
@@ -103,11 +109,17 @@ export function FeedScreen({ state }: { state: MainState }) {
         </div>
       )}
       {error && <p className="note" role="alert">{error}</p>}
-      {!feed && !error && <p className="note">불러오는 중…</p>}
-      {feed?.posts.length === 0 && <p className="note">아직 올라온 글이 없어요.</p>}
+      {!feed && !error && <div className="skeleton" aria-label="불러오는 중" role="status"><i /><i /></div>}
+      {feed?.posts.length === 0 && (
+        <div className="feed-empty">
+          <span><Icon name="image" size={28} /></span>
+          <h2>아직 올라온 글이 없어요</h2>
+          <p>{ACCOUNTS[account].name}이 사진을 올리면 여기에 보여요.</p>
+        </div>
+      )}
       {feed?.posts.map((post) => (
-        <Post key={post.id} post={post} onLike={() => void like(post)} onComment={(text) => comment(post.id, text)}
-          onRemove={setRemoving} />
+        <Post key={post.id} post={post} face={post.account === 'personal' ? profile : null} onLike={() => void like(post)}
+          onComment={(text) => comment(post.id, text)} onRemove={setRemoving} />
       ))}
       {feed?.has_more && (
         <button type="button" className="more" onClick={() => { shown.current[account] += PAGE; void load(account) }}>
@@ -124,53 +136,108 @@ export function FeedScreen({ state }: { state: MainState }) {
   )
 }
 
-function Post({ post, onLike, onComment, onRemove }: {
+/** 사진 한 장 틀. 원본 비율을 지키되 한계 안으로 자르고, 불러오는 동안·실패했을 때는 흐린 그라데이션을 보인다. */
+function Frame({ photos, onLike }: { photos: FeedPost['photos']; onLike: () => void }) {
+  const [ratio, setRatio] = useState(4 / 3)
+  const [index, setIndex] = useState(0)
+  const [broken, setBroken] = useState<ReadonlySet<string>>(new Set())
+  const [burst, setBurst] = useState(0)
+  const track = useRef<HTMLDivElement>(null)
+  const clamped = Math.min(RATIO.max, Math.max(RATIO.min, ratio))
+
+  return (
+    <div className="frame" style={{ aspectRatio: String(clamped) }}
+      onDoubleClick={() => { onLike(); setBurst((count) => count + 1) }}>
+      <div className="track" ref={track}
+        onScroll={() => setIndex(Math.round(track.current!.scrollLeft / track.current!.clientWidth))}>
+        {photos.map((photo, at) => (
+          <div key={photo.url} className="slide">
+            {broken.has(photo.url)
+              ? <span className="gone"><Icon name="image-off" size={28} /><span>사진을 불러오지 못했어요</span></span>
+              : <img src={photo.url} alt={photo.desc} draggable={false}
+                  onLoad={at === 0 ? (event) => setRatio(event.currentTarget.naturalWidth / event.currentTarget.naturalHeight) : undefined}
+                  onError={() => setBroken((set) => new Set(set).add(photo.url))} />}
+          </div>
+        ))}
+      </div>
+      {photos.length > 1 && (
+        <>
+          <span className="count" aria-hidden="true">{index + 1}/{photos.length}</span>
+          <span className="dots-nav" aria-hidden="true">
+            {photos.map((photo, at) => <i key={photo.url} data-on={at === index} />)}
+          </span>
+          {index > 0 && <button type="button" className="step prev" aria-label="이전 사진"
+            onClick={() => track.current!.scrollBy({ left: -track.current!.clientWidth, behavior: smooth() })}><Icon name="chevron-left" size={18} /></button>}
+          {index < photos.length - 1 && <button type="button" className="step next" aria-label="다음 사진"
+            onClick={() => track.current!.scrollBy({ left: track.current!.clientWidth, behavior: smooth() })}><Icon name="chevron-right" size={18} /></button>}
+        </>
+      )}
+      {burst > 0 && <svg key={burst} className="burst" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" /></svg>}
+    </div>
+  )
+}
+
+function Post({ post, face, onLike, onComment, onRemove }: {
   post: FeedPost
+  face: string | null
   onLike: () => void
   onComment: (text: string) => Promise<boolean>
   onRemove: (seq: number) => void
 }) {
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [more, setMore] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
   const account = ACCOUNTS[post.account]
   const authors = new Map(post.comments.map((comment) => [comment.id, comment.author]))
+  const longCaption = post.caption.length > 90 || post.caption.split('\n').length > 2
+  // 접힌 동안은 가장 최근 댓글 하나만 미리 보인다.
+  const shownComments = open ? post.comments : post.comments.slice(-1)
 
   async function submit() {
     if (!text.trim() || sending) return
     setSending(true)
-    if (await onComment(text.trim())) setText('')
+    if (await onComment(text.trim())) {
+      setText('')
+      setOpen(true)
+    }
     setSending(false)
   }
 
   return (
     <article className="post" aria-label={`${account.name}의 글, ${when(post.at)}`}>
       <div className="who">
-        <span className="face" data-account={post.account} aria-hidden="true">{account.face}</span>
+        <Avatar src={face} name={account.face} size={36} />
         <div>
           <b>{account.name}</b>
           <time dateTime={post.at} title={new Date(post.at).toLocaleString('ko-KR')}>{when(post.at)}</time>
         </div>
       </div>
-      {post.photos.length > 0 && (
-        <div className="photos" data-count={post.photos.length}>
-          {post.photos.map((photo) => <img key={photo.url} src={photo.url} alt={photo.desc} />)}
-        </div>
-      )}
-      <p className="caption">{post.caption}</p>
+      {post.photos.length > 0 && <Frame photos={post.photos} onLike={() => { if (!post.liked_by_user) onLike() }} />}
       <div className="acts">
-        <button type="button" className="like" aria-pressed={post.liked_by_user} aria-label={`좋아요 ${post.likes}개`}
-          onClick={onLike}>
+        <button type="button" className="like" aria-pressed={post.liked_by_user}
+          aria-label={post.liked_by_user ? '좋아요 취소' : '좋아요'} onClick={onLike}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" /></svg>
-          <span>{post.likes}</span>
         </button>
-        <span>댓글 {post.comments.length}</span>
+        <button type="button" className="chat-btn" aria-label="댓글 쓰기" onClick={() => { setOpen(true); field.current?.focus() }}>
+          <Icon name="message-circle" size={22} />
+        </button>
       </div>
+      <p className="likes" aria-live="polite">좋아요 {post.likes}개</p>
+      <p className={`post-caption${more ? ' open' : ''}`}>
+        <b>{account.name}</b> {post.caption}
+      </p>
+      {longCaption && !more && <button type="button" className="quiet more-btn" onClick={() => setMore(true)}>더 보기</button>}
+      {post.comments.length > 1 && !open && (
+        <button type="button" className="quiet all" onClick={() => setOpen(true)}>댓글 {post.comments.length}개 모두 보기</button>
+      )}
       <ul className="comments" aria-live="polite">
-        {post.comments.map((comment) => (
+        {shownComments.map((comment) => (
           <li key={comment.id}>
-            <b>{authorName(comment.author)}</b>
             <span className={comment.author === 'seoha' ? 'voice' : undefined}>
-              {comment.reply_to && authors.has(comment.reply_to) && `@${authorName(authors.get(comment.reply_to)!)} `}
+              <b>{authorName(comment.author)}</b>{' '}
+              {comment.reply_to && authors.has(comment.reply_to) && <em>@{authorName(authors.get(comment.reply_to)!)} </em>}
               {comment.text}
             </span>
             {comment.author === 'user' && comment.seq !== undefined && (
@@ -180,11 +247,11 @@ function Post({ post, onLike, onComment, onRemove }: {
         ))}
       </ul>
       <form onSubmit={(event) => { event.preventDefault(); void submit() }}>
-        <input value={text} maxLength={200} placeholder="댓글 달기…" aria-label="댓글"
+        <input ref={field} value={text} maxLength={200} placeholder="댓글 달기…" aria-label="댓글"
           onChange={(event) => setText(event.target.value)}
           // 한글 조합 중의 Enter는 보내지 않는다.
           onKeyDown={(event) => { if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault() }} />
-        <button type="submit" disabled={sending || !text.trim()}>달기</button>
+        <button type="submit" className="quiet" disabled={sending || !text.trim()}>게시</button>
       </form>
     </article>
   )
