@@ -24,6 +24,7 @@ const app = await _electron.launch({
   cwd: root,
   env: {
     ...process.env,
+    COMPANION_TEST_DISPLAY: process.env.COMPANION_TEST_DISPLAY ?? 'secondary',
     COMPANION_USER_DATA: join(out, 'data'),
     COMPANION_RESPONDER: 'echo',
     COMPANION_PACK_DIR: values.pack ?? '',

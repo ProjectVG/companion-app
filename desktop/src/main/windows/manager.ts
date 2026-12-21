@@ -1,9 +1,8 @@
 /** 창 4개의 생성과 배포 대상 관리. 모든 창은 sandbox·contextIsolation이고 이동·새 창을 막는다. */
-import { BrowserWindow, screen, type BrowserWindowConstructorOptions, type WebContents } from 'electron'
+import { BrowserWindow, screen, type BrowserWindowConstructorOptions, type Rectangle, type WebContents } from 'electron'
 import { join } from 'node:path'
 import type { WindowKind } from '../../shared/ipc'
 import { isAvatarPage } from './avatar-page'
-import { placeOnSecondary, revealOnSecondary, testDisplay } from './test-display'
 
 export class WindowManager {
   private readonly windows = new Map<WindowKind, BrowserWindow>()
@@ -12,8 +11,7 @@ export class WindowManager {
   open(kind: WindowKind): BrowserWindow {
     const existing = this.windows.get(kind)
     if (existing) {
-      if (testDisplay()) revealOnSecondary(existing)
-      else if (kind === 'overlay' || kind === 'ringing') existing.showInactive()
+      if (kind === 'overlay' || kind === 'ringing') existing.showInactive()
       else {
         existing.show()
         existing.focus()
@@ -21,27 +19,28 @@ export class WindowManager {
       return existing
     }
     const window = new BrowserWindow({
-      ...windowOptions(kind),
+      ...inTestDisplay(windowOptions(kind)),
       show: false,
+      paintWhenInitiallyHidden: true,
       webPreferences: {
         preload: join(__dirname, `../preload/${kind}.js`),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
-        backgroundThrottling: !testDisplay(),   // 숨겨 둔 시험 창도 그림을 그린다
+        // 시험 화면 규칙에서 숨긴 창도 계속 그린다.
+        backgroundThrottling: !testDisplay(),
       },
     })
     this.windows.set(kind, window)
+    guardTestWindow(window)
     window.setMenuBarVisibility(false)
     window.webContents.on('will-navigate', (event) => event.preventDefault())
     window.webContents.on('will-frame-navigate', (event) => {
       if (!event.isMainFrame && !isAvatarPage(event.url, window.webContents.getURL())) event.preventDefault()
     })
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    if (testDisplay()) placeOnSecondary(window)
     window.once('ready-to-show', () => {
-      if (testDisplay()) revealOnSecondary(window)
-      else if (kind === 'overlay' || kind === 'ringing') window.showInactive()
+      if (kind === 'overlay' || kind === 'ringing') window.showInactive()
       else window.show()
     })
     // 메인 창을 닫으면 트레이로 숨는다.
@@ -106,4 +105,65 @@ function windowOptions(kind: WindowKind): BrowserWindowConstructorOptions {
     case 'ringing':
       return { ...corner(340, 150), ...floating, skipTaskbar: true }
   }
+}
+
+/**
+ * 시험 화면 규칙(COMPANION_TEST_DISPLAY). 시험이 사용자의 주 화면을 가리지 않도록 한다.
+ *  - secondary: 모든 창을 주 디스플레이가 아닌 디스플레이의 작업 영역 안에 두고 showInactive로만 띄운다.
+ *  - hidden: 창을 띄우지 않는다(캡처는 webContents.capturePage).
+ * 보조 디스플레이가 없으면 secondary도 hidden처럼 동작한다. 값이 없으면 평소와 같다.
+ */
+export function testDisplay(): 'secondary' | 'hidden' | null {
+  const mode = process.env.COMPANION_TEST_DISPLAY
+  if (mode !== 'secondary' && mode !== 'hidden') return null
+  if (mode === 'secondary' && !secondaryArea()) return 'hidden'
+  return mode
+}
+
+function secondaryArea(): Rectangle | null {
+  const primary = screen.getPrimaryDisplay().id
+  return screen.getAllDisplays().find((display) => display.id !== primary)?.workArea ?? null
+}
+
+/** 사각형을 보조 디스플레이의 작업 영역 안으로 넣는다(크기도 작업 영역에 맞춘다). */
+export function clampToArea(rect: Rectangle, area: Rectangle): Rectangle {
+  const width = Math.min(rect.width, area.width)
+  const height = Math.min(rect.height, area.height)
+  return {
+    width,
+    height,
+    x: Math.min(Math.max(rect.x, area.x), area.x + area.width - width),
+    y: Math.min(Math.max(rect.y, area.y), area.y + area.height - height),
+  }
+}
+
+function inTestDisplay(options: BrowserWindowConstructorOptions): BrowserWindowConstructorOptions {
+  const area = testDisplay() === 'secondary' ? secondaryArea() : null
+  if (!area) return options
+  const rect = clampToArea({ x: area.x, y: area.y, width: options.width ?? 1100, height: options.height ?? 760 }, area)
+  return { ...options, ...rect }
+}
+
+function guardTestWindow(window: BrowserWindow): void {
+  const mode = testDisplay()
+  if (!mode) return
+  const place = () => {
+    const area = secondaryArea()
+    return mode === 'secondary' && area ? area : null
+  }
+  const setBounds = window.setBounds.bind(window)
+  const showInactive = window.showInactive.bind(window)
+  window.setBounds = (bounds, animate) => {
+    const area = place()
+    if (area) setBounds(clampToArea({ ...window.getBounds(), ...bounds }, area), animate)
+  }
+  const show = () => {
+    const area = place()
+    if (!area) return
+    setBounds(clampToArea(window.getBounds(), area))
+    showInactive()
+  }
+  window.show = show
+  window.showInactive = show
+  window.focus = () => undefined
 }
