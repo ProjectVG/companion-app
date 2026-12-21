@@ -82,15 +82,13 @@ electron-builder `extraResources`: `build/python → python/`, `engine/src → e
 |---|---|
 | engine | uv + Python 3.12, `engine/ci-requirements.txt`(torch 없는 최소 의존성), `pytest engine/tests`. 큰 모델이 필요한 시험은 `unittest.skipUnless`로 이미 건너뛴다(별도 마커 불필요). uv 캐시 사용 |
 | desktop | `npm ci`, typecheck, vitest, build, check-licenses. npm 캐시 사용 |
-| e2e (desktop 뒤) | `messenger.e2e.mjs`를 `COMPANION_TEST_DISPLAY=hidden`, echo 응답기, 가짜 음성, 엔진 시험 팩(`engine/tests/fixtures/pack`)으로 실행. 실패해도 캡처(png)와 결과 json을 artifact `e2e-out`으로 올린다 |
+| e2e (desktop 뒤) | `messenger.e2e.mjs`를 `COMPANION_TEST_DISPLAY=hidden`, echo 응답기, 가짜 음성, 엔진 시험 팩(`engine/tests/fixtures/pack`)으로 실행. 그 뒤 `overlay.e2e.mjs --no-model`, `visit.e2e.mjs`(시험 장면 팩 `desktop/tests/fixtures/scene-pack`)를 같은 hidden 모드로 실행한다. 실패해도 캡처(png)와 결과 json을 artifact `e2e-out`으로 올린다 |
 
 ### CI에서 뺀 것
 
-- **visit.e2e.mjs**: 깊이층 3장과 물건(주전자·고양이 등)이 든 렌더 장면 팩이 필요하다. 그 팩은 저장소 밖 개인 렌더이고, `desktop/tests/fixtures/scene-pack`은 배경만 있어 첫 검사에서 실패한다(CI에서 확인). 장면 검사용 작은 고정 팩(깊이층·물건 몇 개)을 저장소에 두면 켠다. 나머지 후속 작업이다.
-- **overlay.e2e.mjs**: Live2D 시험 모델(개인용)과 Cubism Core가 필요하다. 둘 다 저장소에 없고 라이선스상 CI에 넣을 수 없다. `fetch-cubism-core`는 CI에서 실행하지 않는다.
+- **overlay.e2e.mjs 전체와 visit.e2e의 Live2D 확인**: Live2D 시험 모델(개인용)과 Cubism Core가 필요하다. 둘 다 저장소에 없고 라이선스상 CI에 넣을 수 없다. `fetch-cubism-core`는 CI에서 실행하지 않는다. CI는 이 부분을 skip으로 남긴다(visit: 서하가 서는지·발밑 그림자 / overlay: 시선·표정·말풍선·프레임·퇴장).
 - **설치본 빌드(`npm run dist`)**: 이번 범위 밖. 나중에 태그(`v*`) 릴리스 작업으로 추가할 수 있다(fetch-python → install-engine → check-licenses → electron-builder → check-bundle, 산출물은 release artifact). 코드 서명은 소유자 결정 사항이다.
 
-### overlay E2E 중 모델 없이 확인할 수 있는 부분(검토만, 구현은 PR #25 병합 뒤)
+### overlay E2E 중 모델 없이 도는 부분(구현됨)
 
-창 위치(보조 디스플레이/구석 맞붙기), 앉기 상태 전환, 구석 이동, 유휴 CPU는 모델 렌더링과 무관해 보이므로 별도 파일(예: `overlay-nomodel.e2e.mjs`)로 나눌 수 있을 가능성이 크다. 다만 오버레이 코드가 PR #25에서 바뀌는 중이라 어떤 검사가 모델 없이 성립하는지(말풍선은 캐릭터 위치에 의존)는 병합 뒤 `overlay.e2e.mjs`를 읽고 정한다. 헤드리스 러너의 CPU 값은 변동이 커서 CPU는 임계값을 넉넉히 두거나 CI에서는 기록만 해야 할 수 있다.
-
+`node e2e/overlay.e2e.mjs --no-model --display hidden`: 창 위치, 창 위에 앉기·따라가기·닫으면 떨어지기, 구석 숨기기·내밀기, CPU(한 코어의 25% 이하. 러너 변동이 커서 모델 있을 때의 5%보다 넉넉히), 렌더러 오류 없음. 시선·표정·말풍선·프레임 수·퇴장은 캐릭터를 그려야 해 skip(결과 json의 `skipped`). `--display hidden`은 창을 화면에 띄우지 않고(메인이 `show`를 막음) 위치만 받아 주므로 보조 모니터가 없는 CI에서 돈다. 모델 없이 오버레이는 "캐릭터 팩이 없어요" 안내만 띄운다.

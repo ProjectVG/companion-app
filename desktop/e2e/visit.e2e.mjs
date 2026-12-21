@@ -1,5 +1,6 @@
 // 놀러 가기 장면 E2E 한 판: 두 장소 × 시간대 4개 + 비 오는 낮을 캡처하고, 시차·마우스 올림·빛 층을 확인한다.
-//   npm run build && node e2e/visit.e2e.mjs --pack <팩 폴더> --out <결과 폴더>
+//   npm run build && node e2e/visit.e2e.mjs --pack <팩 폴더> --out <결과 폴더> [--display secondary|hidden] [--model <Live2D 폴더>] [--frames]
+// CI는 저장소의 작은 시험 장면 팩(tests/fixtures/scene-pack)과 --display hidden으로 돌리고, Live2D 확인은 모델이 없어 건너뛴다(skip).
 // 실제 마우스를 쓰지 않는다: 입력은 Playwright(CDP)로만 보낸다. 창은 COMPANION_TEST_DISPLAY=secondary로
 // 보조 디스플레이에 포커스 없이 띄우고, 창이 주 화면(x<1920)에 있으면 바로 닫고 실패로 끝낸다.
 // 엔진 시계 대신 COMPANION_VISIT_FORCE로 시간대·날씨를 고정한다(main/visit/visit.ts).
@@ -10,7 +11,9 @@ import { parseArgs } from 'node:util'
 import { _electron } from 'playwright-core'
 import electron from 'electron'
 
-const { values } = parseArgs({ options: { pack: { type: 'string' }, out: { type: 'string' }, primary: { type: 'boolean' }, model: { type: 'string' } } })
+const { values } = parseArgs({ options: { pack: { type: 'string' }, out: { type: 'string' }, primary: { type: 'boolean' }, model: { type: 'string' }, display: { type: 'string' }, frames: { type: 'boolean' } } })
+const display = values.display ?? 'secondary'
+if (display !== 'secondary' && display !== 'hidden') throw new Error('--display는 secondary 또는 hidden')
 const out = resolve(values.out ?? 'visit-e2e-out')
 const data = join(out, 'data')
 rmSync(data, { recursive: true, force: true })
@@ -49,12 +52,13 @@ try {
     const win = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('/app/'))
     return { bounds: win.getBounds(), visible: win.isVisible(), displays: screen.getAllDisplays().map((d) => d.bounds) }
   })
-  const secondary = where.displays.length > 1
+  const secondary = display === 'secondary' && where.displays.length > 1
   if (!values.primary && secondary && where.bounds.x < 1920) {
     check('창이 보조 화면에 있다', false, JSON.stringify(where))
     throw new Error('window on primary display')
   }
   check('창이 주 화면에 보이지 않는다', !secondary ? !where.visible : where.bounds.x >= 1920, JSON.stringify(where))
+  if (!withModel) report.skipped = ['Live2D 서하가 선다', '발밑 그림자']   // 모델이 없는 환경(CI)에서는 건너뛴다
   await app.evaluate(({ BrowserWindow }) => {
     const win = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('/app/'))
     win.setContentSize(1080, 608)
@@ -97,13 +101,22 @@ try {
           const matrix = new DOMMatrix(getComputedStyle(document.querySelector('.layer.front')).transform)
           return [matrix.m41, matrix.m42]
         })
+        // CI의 소프트웨어 렌더링은 프레임이 초당 몇 장뿐이라(raf 측정 참고) 이동이 가라앉을 때까지 기다린다.
+        const settle = async () => {
+          let last = await offset()
+          for (let i = 0; i < 20; i += 1) {
+            await sleep(1000)
+            const now = await offset()
+            if (Math.hypot(now[0] - last[0], now[1] - last[1]) < 0.05) return now
+            last = now
+          }
+          return last
+        }
         await page.mouse.move(2, 2)
-        await sleep(1800)
-        const left = await offset()
+        const left = await settle()
         const size = page.viewportSize() ?? await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
         await page.mouse.move(size.width - 4, size.height - 4)
-        await sleep(1800)
-        const right = await offset()
+        const right = await settle()
         const travel = Math.hypot(right[0] - left[0], right[1] - left[1])
         const probe = await page.evaluate(() => new Promise((done) => { let n = 0; const t = performance.now(); const f = () => { n += 1; performance.now() - t < 500 ? requestAnimationFrame(f) : done({ raf: n, vis: document.visibilityState, px: document.querySelector('.stage')?.style.getPropertyValue('--px'), w: innerWidth, h: innerHeight }) }; requestAnimationFrame(f) }))
         check('시차: 앞층이 움직인다', travel > 4, `이동 ${travel.toFixed(1)}px ${JSON.stringify(probe)}`)
@@ -111,11 +124,22 @@ try {
         await shot('shop-day-parallax-right')
         // 마우스 올림: 윤곽(그림 보임)과 이름.
         const kettle = page.locator('[data-object="counter_kettle"]')
-        await kettle.hover()
-        await sleep(350)
-        check('호버: 이름이 보인다', Number(await kettle.locator('.tag').evaluate((el) => getComputedStyle(el).opacity)) > 0.9)
-        check('호버: 윤곽 그림이 보인다', Number(await kettle.locator('img').evaluate((el) => getComputedStyle(el).opacity)) > 0.9)
+        await kettle.hover({ force: true })
+        const opaque = async (selector) => {   // 느린 러너에서는 전환이 늦게 끝나므로 최대 6초까지 기다린다
+          for (let i = 0; i < 24; i += 1) {
+            if (Number(await kettle.locator(selector).evaluate((el) => getComputedStyle(el).opacity)) > 0.9) return true
+            await sleep(250)
+          }
+          return false
+        }
+        check('호버: 이름이 보인다', await opaque('.tag'))
+        check('호버: 윤곽 그림이 보인다', await opaque('img'))
         await shot('shop-day-hover')
+        // V7: 물건을 누르면 서하가 반응한다(CI에서는 echo 응답이 말풍선으로 오는지만 본다).
+        await kettle.click({ force: true })
+        const reacted = await page.locator('.scene-bubbles li.seoha').first().waitFor({ timeout: 20000 }).then(() => true, () => false)
+        check('V7: 물건을 누르면 서하의 응답이 온다', reacted)
+        await shot('shop-day-pressed')
         check('빛 층: 햇빛 띠·먼지 캔버스·김', (await page.locator('[data-testid="beams"]').count()) === 1
           && (await page.locator('[data-testid="light-canvas"]').count()) === 1 && (await page.locator('[data-testid="steam"]').count()) === 1)
       })
@@ -125,15 +149,15 @@ try {
   await visit('shop', { light: 'late' }, 'shop-late-cat', async () => {
     check('먼지: 스프라이트로 그려진다', (await page.locator('.cat-sprite').count()) === 1)
     const frames = join(out, 'frames')
-    mkdirSync(frames, { recursive: true })
+    if (values.frames) mkdirSync(frames, { recursive: true })
     const started = Date.now()
-    for (let i = 0; Date.now() - started < 10000; i += 1) {
+    for (let i = 0; values.frames && Date.now() - started < 10000; i += 1) {
       const t = (Date.now() - started) / 10000
       await page.mouse.move(40 + t * 960, 80 + Math.sin(t * 6) * 200)
       await page.screenshot({ path: join(frames, `f${String(i).padStart(3, '0')}.png`) })
       await sleep(120)
     }
-    report.frames = (await import('node:fs')).readdirSync(frames).length
+    report.frames = values.frames ? readdirSync(frames).length : 0
     await page.mouse.move(10, 600)
     const cat = page.locator('[data-object="dust"]')
     await cat.hover({ force: true })   // 먼지가 걷는 중이면 '안정' 대기가 끝나지 않는다
@@ -152,6 +176,10 @@ try {
   await sleep(900)
   await page.getByRole('button', { name: /나가기/ }).click()
   await sleep(160)
+  // V9: 가게를 나가면 그라디언트가 아니라 골목에서 본 가게 정면 그림이 보인다.
+  const outsideImage = await page.locator('.outside').getAttribute('data-image')
+  const outsideShown = await page.locator('.outside').evaluate((el) => getComputedStyle(el).backgroundImage.includes('outside-'))
+  check('V9: 나갈 때 바깥 그림(가게 정면)이 보인다', outsideImage === 'yes' && outsideShown, { outsideImage, outsideShown })
   await shot('exit-outside')
   await page.locator('[data-testid="scene"]').waitFor({ state: 'detached', timeout: 8000 })
   check('콘솔 오류 없음', report.console.length === 0, report.console.join(' | '))

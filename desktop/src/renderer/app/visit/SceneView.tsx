@@ -12,7 +12,7 @@ import { SceneCharacter } from './SceneCharacter'
 import { startAmbience, type Ambience } from './ambience'
 import { LightLayers } from './LightLayers'
 import { useParallax, usePrefersReducedMotion } from './motion'
-import { awayText, backgroundFor, layersFor, timeLabel } from './scene'
+import { awayText, backgroundFor, layersFor, outsideFor, timeLabel } from './scene'
 
 const BUBBLES = 3
 const REFRESH_MS = 30_000
@@ -184,6 +184,7 @@ export function SceneView({ scene, avatar, sessionId, base, state, leaving, onLe
   const light = place?.light ?? 'day'
   const background = backgroundFor(scene, light)
   const layers = layersFor(scene, light)
+  const outsideImage = outsideFor(scene, light)
   const raining = sky === 'rain' && scene.rain
   const volume = state.overlay.volume
   // 장소 소리: 들어와 있는 동안만. 음량은 설정을 따르고 비는 날씨를 따른다.
@@ -243,7 +244,8 @@ export function SceneView({ scene, avatar, sessionId, base, state, leaving, onLe
         </div>
       </div>
       <div className="door" aria-hidden="true"><i /><i /></div>
-      <div className="outside" aria-hidden="true" data-light={light} data-place={scene.place} />
+      <div className="outside" aria-hidden="true" data-light={light} data-place={scene.place} data-image={outsideImage ? 'yes' : 'no'}
+        style={outsideImage ? { backgroundImage: `url("${outsideImage}")` } : undefined} />
 
       <div className="scene-bar">
         <button type="button" onClick={() => void leave()}>← 나가기</button>

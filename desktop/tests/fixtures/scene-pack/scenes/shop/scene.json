@@ -8,8 +8,8 @@
     "night": "bg-night.png"
   },
   "size": [
-    960,
-    540
+    512,
+    288
   ],
   "character": {
     "anchor": [
@@ -76,23 +76,103 @@
       "desc": "산미 있는 원두를 내리는 커피 머신"
     },
     {
+      "id": "counter_kettle",
+      "name": "커피 주전자",
+      "rect": [
+        0.5281,
+        0.475,
+        0.084,
+        0.0813
+      ],
+      "image": "objects/counter_kettle.webp",
+      "verbs": [
+        "look"
+      ],
+      "desc": "카운터에서 커피를 내리는 주전자와 머그"
+    },
+    {
       "id": "dust",
       "name": "먼지",
       "rect": [
-        0.11,
-        0.18,
-        0.12,
-        0.12
+        0.3715,
+        0.5833,
+        0.1276,
+        0.2336
       ],
+      "actor": "cat",
       "verbs": [
         "pet",
         "look"
       ],
-      "desc": "회색 고양이. 겁이 많다",
-      "actor": "cat"
+      "desc": "회색 고양이",
+      "sprite": {
+        "image": "cat.webp",
+        "frame": [
+          64,
+          64
+        ],
+        "rows": {
+          "sleep": {
+            "row": 0,
+            "frames": 4,
+            "fps": 3
+          },
+          "tail": {
+            "row": 1,
+            "frames": 6,
+            "fps": 8
+          },
+          "sit": {
+            "row": 2,
+            "frames": 4,
+            "fps": 3
+          },
+          "walk": {
+            "row": 3,
+            "frames": 8,
+            "fps": 10
+          }
+        },
+        "spots": [
+          [
+            0.3715,
+            0.5833,
+            0.1276,
+            0.2336
+          ],
+          [
+            0.5131,
+            0.6186,
+            0.1343,
+            0.2557
+          ]
+        ]
+      }
     }
   ],
   "ambient": {
-    "rain_overlay": true
+    "rain_overlay": true,
+    "window": [
+      0.0922,
+      0.2325,
+      0.289,
+      0.3342
+    ]
+  },
+  "layers": {
+    "day": {
+      "back": "layers/back-day.webp",
+      "mid": "layers/mid-day.webp",
+      "front": "layers/front-day.webp"
+    },
+    "night": {
+      "back": "layers/back-night.webp",
+      "mid": "layers/mid-night.webp",
+      "front": "layers/front-night.webp"
+    }
+  },
+  "outside": {
+    "day": "outside-day.webp",
+    "night": "outside-night.webp"
   }
 }

@@ -27,21 +27,24 @@ export function displays() {
 }
 
 /** 시험 창을 둘 작업 영역: 주 화면이 아닌 모니터. 없으면 주 화면을 건드리지 않도록 실패한다. */
-export function quietArea() {
-  const second = displays().find((display) => !display.primary)
+export function quietArea(display = 'secondary') {
+  // hidden: 창을 화면에 띄우지 않으므로(메인이 show를 막는다) 주 화면 작업 영역의 좌표만 빌려 쓴다(CI에는 보조 모니터가 없다).
+  if (display === 'hidden') return (displays().find((item) => item.primary) ?? displays()[0]).workArea
+  const second = displays().find((item) => !item.primary)
   if (!second) throw new Error('보조 모니터가 없다: 주 화면에는 시험 창을 띄우지 않는다')
   return second.workArea
 }
 
 /** 실행 직후 검사: 모든 창이 보조 모니터 작업 영역 안(x가 그 왼쪽 끝 이상)에 있는지. 어긋난 창 목록을 돌려준다. */
-export async function stray(app) {
-  const area = quietArea()
+export async function stray(app, display = 'secondary') {
+  if (display === 'hidden') return []
+  const area = quietArea(display)
   return app.evaluate(({ BrowserWindow }, area) => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed())
     .map((w) => ({ title: w.getTitle(), ...w.getBounds() })).filter((b) => b.x < area.x || b.x >= area.x + area.width), area)
 }
 
-export async function launch({ pack, out, scale, extraEnv = {}, settings = {} }) {
-  const area = quietArea()
+export async function launch({ pack, out, scale, extraEnv = {}, settings = {}, display = 'secondary', noModel = false }) {
+  const area = quietArea(display)
   const fallback = { x: area.x + area.width - 450, y: area.y + area.height - 700 }
   const data = join(out, 'data')
   rmSync(data, { recursive: true, force: true })
@@ -52,7 +55,7 @@ export async function launch({ pack, out, scale, extraEnv = {}, settings = {} })
     args: [root, '--mute-audio', ...(scale ? [`--force-device-scale-factor=${scale}`] : [])],
     cwd: root,
     env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
-      COMPANION_PACK_DIR: resolve(pack), COMPANION_OPEN_WINDOWS: 'overlay', COMPANION_FAKE_CURSOR: '1', COMPANION_TEST_DISPLAY: 'secondary', ...extraEnv },
+      COMPANION_PACK_DIR: resolve(pack), COMPANION_OPEN_WINDOWS: 'overlay', COMPANION_FAKE_CURSOR: '1', COMPANION_TEST_DISPLAY: display, ...extraEnv },
   })
   /** 메인 프로세스의 커서 공급원에 좌표를 넣는다(화면 좌표). 실제 커서는 움직이지 않는다. */
   const cursor = (x, y) => app.evaluate((_, point) => { globalThis.__fakeCursor = point }, { x: Math.round(x), y: Math.round(y) })
@@ -72,7 +75,8 @@ export async function launch({ pack, out, scale, extraEnv = {}, settings = {} })
     page.on('console', (message) => logs.push(`${name} ${message.type()} ${message.text()}`))
     page.on('pageerror', (error) => logs.push(`${name} pageerror ${error.message}`))
   }
-  await overlay.waitForFunction(() => window.__companionStage, null, { timeout: 90_000 })
+  // 모델이 없으면 무대(Live2D)가 뜨지 않는다. 오버레이 페이지의 시험 손잡이만 기다린다.
+  await overlay.waitForFunction(noModel ? () => window.__overlayProbe : () => window.__companionStage, null, { timeout: 90_000 })
   await main.locator('.app[data-connected="true"]').waitFor({ timeout: 45_000 })
   // 기본 앱을 숨겨야 오버레이에 말풍선이 뜬다.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()

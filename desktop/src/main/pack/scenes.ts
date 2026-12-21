@@ -37,6 +37,7 @@ const sceneSchema = z.object({
     desc: z.string().min(1).max(80),
   })),
   ambient: z.object({ rain_overlay: z.boolean(), window: z.tuple([ratio, ratio, ratio, ratio]).nullable() }).partial().optional(),
+  outside: z.object({ day: file, late: file, evening: file, night: file }).partial().optional(),
   layers: z.object({ day: layerSet, late: layerSet, evening: layerSet, night: layerSet }).partial().optional(),
 })
 
@@ -99,6 +100,13 @@ function loadScene(packDir: string, place: Place): Scene | null {
     const front = set ? url(set.front) : null
     if (back && mid && front) layers[light] = { back, mid, front }
   }
+  // 바깥 그림은 파일이 있는 시간대만 쓴다.
+  const outside: Scene['outside'] = {}
+  for (const light of LIGHTS) {
+    const name = data.outside?.[light]
+    const address = name ? url(name) : null
+    if (address) outside[light] = address
+  }
   return {
     place,
     name: data.name,
@@ -112,6 +120,7 @@ function loadScene(packDir: string, place: Place): Scene | null {
     rain: data.ambient?.rain_overlay ?? false,
     window: data.ambient?.window ?? null,
     layers,
+    outside,
   }
 }
 

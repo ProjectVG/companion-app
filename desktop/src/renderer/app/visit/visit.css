@@ -129,6 +129,8 @@
 .outside[data-light='evening'] { background: linear-gradient(to bottom, #8d6d92 0 55%, #6d5a60 55%); }
 .outside[data-light='night'] { background: linear-gradient(to bottom, #1b2442 0 55%, #1d2030 55%); }
 .outside[data-place='home'] { filter: saturate(.7); }
+.outside[data-image='yes'] { background-size: cover; background-position: center; background-color: #1b2442; filter: none; }
+.outside[data-image='yes']::before { display: none; }
 .scene.out .outside { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
