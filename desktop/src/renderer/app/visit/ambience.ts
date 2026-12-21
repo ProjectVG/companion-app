@@ -114,6 +114,34 @@ export function startAmbience(place: Place, options: { volume: number; raining: 
         setTimeout(() => burst(3800 + Math.random() * 2400, 0.8, 0.22, 0.03, 0.14 + Math.random() * 0.2, master), i * (110 + Math.random() * 120))
       }
     })
+    // 낮은 음악: 느린 네 코드를 돌며 부드러운 음을 얹고, 가끔 한 음을 흘린다(합성음이라 권리 문제가 없다).
+    const chords = [[220, 261.6, 329.6, 392], [174.6, 220, 261.6, 329.6], [196, 261.6, 329.6, 392], [196, 246.9, 293.7, 329.6]]
+    const musicBus = ctx.createGain()
+    musicBus.gain.value = 0.5
+    musicBus.connect(filter('lowpass', 1100)).connect(master)
+    const tone = (frequency: number, start: number, length: number, peak: number) => {
+      const osc = ctx.createOscillator()
+      osc.type = 'triangle'
+      osc.frequency.value = frequency
+      const env = ctx.createGain()
+      env.gain.setValueAtTime(0, start)
+      env.gain.linearRampToValueAtTime(peak, start + 0.9)
+      env.gain.exponentialRampToValueAtTime(0.0001, start + length)
+      osc.connect(env).connect(musicBus)
+      osc.start(start)
+      osc.stop(start + length + 0.1)
+    }
+    let step = Math.floor(Math.random() * chords.length)
+    const music = () => {
+      if (ctx.state === 'closed') return
+      const chord = chords[step % chords.length]!
+      step += 1
+      const now = ctx.currentTime + 0.05
+      chord.forEach((frequency, index) => tone(frequency, now + index * 0.12, 6.5, 0.045))
+      if (Math.random() < 0.7) tone(chord[Math.floor(Math.random() * 4)]! * 2, now + 2.2 + Math.random() * 2, 3, 0.03)
+      timers.add(setTimeout(music, 6000))
+    }
+    timers.add(setTimeout(music, 1500))
     // 가끔 물 끓는 소리와 잔 부딪히는 소리.
     every(20000, 45000, () => burst(7000, 0.6, 0.07, 1.2, 2.2, master))
     every(15000, 40000, () => {

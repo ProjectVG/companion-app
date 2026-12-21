@@ -21,7 +21,7 @@ LENS = 30
 SEOHA_FOOT = (0.3, 2.7, 0.0)
 CAT_BOX = ((1.6, FAR - 0.95, 0.62), (2.1, FAR - 0.25, 0.98))
 # 먼지가 앉는 자리(발 위치): 침대 오른쪽, 왼쪽
-CAT_SPOTS = [(1.85, FAR - 0.6, 0.55), (1.15, 2.2, 0.013)]
+CAT_SPOTS = [(0.95, FAR - 0.6, 0.55), (1.15, 2.2, 0.013)]
 
 
 def srgb(*c):
@@ -142,11 +142,17 @@ def build(seed=11):
     cxm, cym = (clo.x + chi.x) / 2, (clo.y + chi.y) / 2
     seat_z = clo.z + (chi.z - clo.z) * 0.45
     # 서하가 잠깐 비운 자리: 의자에 접힌 담요를 걸쳐 두었다
-    for i, (size, loc, rot) in enumerate((((0.50, 0.42, 0.07), (cxm, cym, seat_z + 0.02), (0, 0, 14)),
-                                         ((0.46, 0.06, 0.34), (cxm, clo.y + 0.05, chi.z - 0.30), (0, 0, 4)),
-                                         ((0.44, 0.34, 0.05), (cxm + 0.02, cym, seat_z + 0.07), (0, 0, -10)))):
-        b = L.box(f'throw{i}', size, loc, mat['blanket'] if i != 2 else L.new_material('throw2', (0.86, 0.62, 0.45, 1)), 'mid', rot=rot)
+    # 접힌 담요: 의자 등받이 위에 줄무늬 천을 접어 걸치고 한 자락을 앞(카메라 쪽)으로 늘어뜨린다
+    fold = [mat['blanket'], L.new_material('throw2', (0.86, 0.62, 0.45, 1)), mat['blanket']]
+    top = chi.z + 0.03
+    for i, (size, off, rot) in enumerate((((0.50, 0.14, 0.05), (0.0, 0.0, 0.0), 3), ((0.48, 0.13, 0.045), (0.0, 0.0, 0.05), -3),
+                                          ((0.46, 0.12, 0.04), (0.01, 0.0, 0.095), 4))):
+        b = L.box(f'throw{i}', size, (cxm + off[0], clo.y + 0.12 + off[1], top + off[2]), fold[i], 'mid', rot=(0, 0, rot))
         b['obj_id'] = 'desk'
+    for k in range(3):   # 늘어진 자락(등받이 앞면)
+        t = L.box(f'throw_tail{k}', (0.12, 0.035, 0.30 - 0.04 * k), (cxm - 0.14 + 0.14 * k, clo.y + 0.03, top - 0.16 + 0.02 * k),
+                  fold[(k + 1) % 2], 'mid', rot=(0, 0, 0))
+        t['obj_id'] = 'desk'
     # ── 침대(bed) ──
     bed = L.load_model('vintage_day_bed', obj_id='bed')
     L.put(bed, 1.4, FAR - 0.55, 0, rot=(0, 0, 0))

@@ -32,7 +32,7 @@
 
 ## 소리
 
-장소 소리(가게 웅성임·종이·물 끓는 소리, 집 시계·냉장고, 비)는 외부 음원 없이 앱이 Web Audio로 합성한다(`desktop/src/renderer/app/visit/ambience.ts`). 내려받은 음원이 없어 별도 라이선스 표기가 필요 없다.
+장소 소리(가게 낮은 음악·웅성임·종이·물 끓는 소리, 집 시계·냉장고, 비)는 외부 음원 없이 앱이 Web Audio로 합성한다(`desktop/src/renderer/app/visit/ambience.ts`). 내려받은 음원이 없어 별도 라이선스 표기가 필요 없다.
 
 ## 먼지(고양이)
 

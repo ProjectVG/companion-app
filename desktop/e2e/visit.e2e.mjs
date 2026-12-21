@@ -136,7 +136,7 @@ try {
     report.frames = (await import('node:fs')).readdirSync(frames).length
     await page.mouse.move(10, 600)
     const cat = page.locator('[data-object="dust"]')
-    await cat.hover()
+    await cat.hover({ force: true })   // 먼지가 걷는 중이면 '안정' 대기가 끝나지 않는다
     check('먼지: 마우스 올리면 이름', Number(await cat.locator('.tag').evaluate((el) => getComputedStyle(el).opacity)) > 0.9)
     await shot('shop-late-cat-hover')
   })
