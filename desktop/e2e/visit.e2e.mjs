@@ -87,11 +87,13 @@ try {
         await page.mouse.move(2, 2)
         await sleep(1800)
         const left = await offset()
-        await page.mouse.move(1076, 604)
+        const size = page.viewportSize() ?? await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+        await page.mouse.move(size.width - 4, size.height - 4)
         await sleep(1800)
         const right = await offset()
         const travel = Math.hypot(right[0] - left[0], right[1] - left[1])
-        check('시차: 앞층이 움직인다', travel > 4, `이동 ${travel.toFixed(1)}px`)
+        const probe = await page.evaluate(() => new Promise((done) => { let n = 0; const t = performance.now(); const f = () => { n += 1; performance.now() - t < 500 ? requestAnimationFrame(f) : done({ raf: n, vis: document.visibilityState, px: document.querySelector('.stage')?.style.getPropertyValue('--px'), w: innerWidth, h: innerHeight }) }; requestAnimationFrame(f) }))
+        check('시차: 앞층이 움직인다', travel > 4, `이동 ${travel.toFixed(1)}px ${JSON.stringify(probe)}`)
         check('시차: 앞층이 12px를 넘지 않는다', Math.abs(left[0]) <= 12.2 && Math.abs(right[0]) <= 12.2 && Math.abs(left[1]) <= 12.2 && Math.abs(right[1]) <= 12.2, `${left} ${right}`)
         await shot('shop-day-parallax-right')
         // 마우스 올림: 윤곽(그림 보임)과 이름.
@@ -114,7 +116,7 @@ try {
     const started = Date.now()
     for (let i = 0; Date.now() - started < 10000; i += 1) {
       const t = (Date.now() - started) / 10000
-      await page.mouse.move(40 + t * 1000, 80 + Math.sin(t * 6) * 200)
+      await page.mouse.move(40 + t * 960, 80 + Math.sin(t * 6) * 200)
       await page.screenshot({ path: join(frames, `f${String(i).padStart(3, '0')}.png`) })
       await sleep(120)
     }
