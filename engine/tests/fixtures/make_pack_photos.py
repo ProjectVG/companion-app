@@ -28,21 +28,6 @@ def png(width, height, color):
     return encode(width, height, pixel)
 
 
-def face(size, color):
-    """프로필 사진 자리: 흐린 바탕 위에 머리와 어깨 실루엣. 실제 얼굴 그림이 아니다."""
-    cx = size / 2
-
-    def pixel(x, y):
-        u, v = x / size, y / size
-        base = [c * (0.7 + 0.3 * (1 - v)) for c in color]
-        head = ((x - cx) ** 2 + (y - size * 0.42) ** 2) ** 0.5 < size * 0.17
-        body = y > size * 0.64 and ((x - cx) / (size * 0.38)) ** 2 + ((y - size * 0.98) / (size * 0.36)) ** 2 < 1
-        if head or body:
-            base = [c + (255 - c) * 0.35 for c in base]
-        return bytes(max(0, min(255, int(c))) for c in base)
-    return encode(size, size, pixel)
-
-
 def encode(width, height, pixel):
     rows = b"".join(b"\x00" + b"".join(pixel(x, y) for x in range(width)) for y in range(height))
 
@@ -65,8 +50,6 @@ def main():
             "rights": {"summary": "시험용 자리 표시 그림", "distributable": True, "items": []}}
     (ROOT / "pack.json").write_text(json.dumps(pack, ensure_ascii=False, indent=2) + "\n",
                                     encoding="utf-8", newline="\n")
-    (ROOT / "avatar" / "faces").mkdir(parents=True, exist_ok=True)
-    (ROOT / "avatar" / "faces" / "home-neutral.png").write_bytes(face(256, (100, 135, 120)))
     items = []
     for index, (photo_id, tags, desc, color) in enumerate(PHOTOS):
         name = photo_id + ".png"

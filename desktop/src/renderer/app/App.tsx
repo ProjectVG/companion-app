@@ -77,10 +77,6 @@ export function App() {
   return (
     <div className="app" data-connected={state.conversation.connected}>
       <nav className="rail" aria-label="화면">
-        <button type="button" className="profile" title={`서하 · ${presenceText(state.presence.current)}`}
-          aria-label="서하와 메시지" onClick={() => setScreen('chat')}>
-          <Avatar src={profile} size={44} />
-        </button>
         {SCREENS.filter((entry) => entry.id !== 'visit' || hasScenes).map((entry) => (<Fragment key={entry.id}>
           {/* 같이 있기는 화면이 아니라 오버레이를 부르는 토글이고, 서재 바로 위에 둔다. */}
           {entry.id === 'study' && (

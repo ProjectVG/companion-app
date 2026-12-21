@@ -1,10 +1,6 @@
 .app { display: flex; height: 100%; }
 .rail { width: 76px; flex: none; display: flex; flex-direction: column; align-items: center; gap: var(--s-1);
-  padding: var(--s-4) 0; background: var(--paper-sunk); border-right: 1px solid var(--line); }
-.rail .profile { width: 52px; height: 52px; padding: 0; border: 0; border-radius: 50%; background: none;
-  margin-bottom: var(--s-4); display: grid; place-items: center; }
-.rail .profile:hover:not(:disabled) { background: none; }
-.rail .profile .avatar { box-shadow: 0 0 0 2px var(--paper-sunk), 0 0 0 3px var(--line); }
+  padding: var(--s-5) 0 var(--s-4); background: var(--paper-sunk); border-right: 1px solid var(--line); }
 .rail .nav { position: relative; width: 64px; display: flex; flex-direction: column; align-items: center; gap: 2px;
   padding: var(--s-2) 0 var(--s-1); border: 0; background: none; color: var(--ink-soft); border-radius: 12px;
   transition: background var(--d-fast), color var(--d-fast); }
@@ -15,6 +11,7 @@
 .rail .nav[aria-current='page'], .rail .nav[aria-pressed='true'] { color: var(--sage); font-weight: 600; }
 .rail .nav[aria-current='page'] .glyph, .rail .nav[aria-pressed='true'] .glyph { background: var(--sage-tint); }
 .rail .nav[aria-current='page'] .icon { stroke-width: 1.9; }
+.rail .nav:first-child { margin-top: 0; }
 .rail .nav.toggle { margin-top: auto; }
 .rail .nav.toggle + .nav { margin-top: 0; }
 .badge { position: absolute; top: -4px; right: -2px; min-width: 18px; height: 18px; display: grid; place-items: center;
@@ -23,7 +20,9 @@
 .dot { position: absolute; top: -1px; right: 3px; width: 9px; height: 9px; border-radius: 50%; background: var(--amber);
   box-shadow: 0 0 0 2px var(--paper-sunk); }
 .avatar { flex: none; display: inline-grid; place-items: center; border-radius: 50%; overflow: hidden;
-  background: var(--sage); color: var(--paper-raised); font-family: var(--font-voice); font-weight: 600; user-select: none; }
+  background: linear-gradient(150deg, color-mix(in srgb, var(--sage) 72%, #fff), var(--sage));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 28%, transparent);
+  color: var(--paper-raised); font-family: var(--font-voice); font-weight: 600; user-select: none; }
 .avatar img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; display: block; }
 .icon { flex: none; display: block; }
 .app > main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0; }

@@ -5,6 +5,7 @@ import type { MainState } from '../../../shared/ipc'
 import { Avatar } from '../../shared/ui/Avatar'
 import { Confirm } from '../../shared/ui/Confirm'
 import { Icon } from '../../shared/ui/Icon'
+import { isPlaceholder } from '../placeholder'
 import { authorName, when } from './format'
 
 const PAGE = 30
@@ -138,12 +139,14 @@ export function FeedScreen({ state, profile }: { state: MainState; profile: stri
 
 /** 사진 한 장 틀. 원본 비율을 지키되 한계 안으로 자르고, 불러오는 동안·실패했을 때는 흐린 그라데이션을 보인다. */
 function Frame({ photos, onLike }: { photos: FeedPost['photos']; onLike: () => void }) {
-  const [ratio, setRatio] = useState(4 / 3)
+  // 자리 표시 사진은 1:1의 옅은 빈 칸. 진짜 사진은 원본 비율을 따른다.
+  const holder = photos.every((photo) => isPlaceholder(photo.desc))
+  const [ratio, setRatio] = useState(holder ? 1 : 4 / 3)
   const [index, setIndex] = useState(0)
   const [broken, setBroken] = useState<ReadonlySet<string>>(new Set())
   const [burst, setBurst] = useState(0)
   const track = useRef<HTMLDivElement>(null)
-  const clamped = Math.min(RATIO.max, Math.max(RATIO.min, ratio))
+  const clamped = holder ? 1 : Math.min(RATIO.max, Math.max(RATIO.min, ratio))
 
   return (
     <div className="frame" style={{ aspectRatio: String(clamped) }}
@@ -152,7 +155,9 @@ function Frame({ photos, onLike }: { photos: FeedPost['photos']; onLike: () => v
         onScroll={() => setIndex(Math.round(track.current!.scrollLeft / track.current!.clientWidth))}>
         {photos.map((photo, at) => (
           <div key={photo.url} className="slide">
-            {broken.has(photo.url)
+            {isPlaceholder(photo.desc)
+              ? <span className="holder" role="img" aria-label={photo.desc}><Icon name="image" size={36} /></span>
+              : broken.has(photo.url)
               ? <span className="gone"><Icon name="image-off" size={28} /><span>사진을 불러오지 못했어요</span></span>
               : <img src={photo.url} alt={photo.desc} draggable={false}
                   onLoad={at === 0 ? (event) => setRatio(event.currentTarget.naturalWidth / event.currentTarget.naturalHeight) : undefined}

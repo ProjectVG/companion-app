@@ -15,11 +15,12 @@
 .post .who b { display: block; font-weight: 600; line-height: 18px; }
 .post .who time { font: var(--t-caption); color: var(--ink-faint); }
 
-.frame { position: relative; width: 100%; background: linear-gradient(135deg, var(--sage-tint), var(--paper-sunk)); overflow: hidden; }
+.frame { position: relative; width: 100%; background: linear-gradient(160deg, color-mix(in srgb, var(--sage-tint) 70%, var(--paper-raised)), var(--paper-sunk)); overflow: hidden; }
 .frame .track { display: flex; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .frame .track::-webkit-scrollbar { display: none; }
 .frame .slide { flex: none; width: 100%; height: 100%; scroll-snap-align: center; display: grid; place-items: center; }
 .frame img { width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; }
+.frame .holder { color: color-mix(in srgb, var(--ink-faint) 70%, transparent); }
 .frame .gone { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); font: var(--t-body-s); color: var(--ink-soft); }
 .frame .count { position: absolute; top: var(--s-3); right: var(--s-3); padding: 2px var(--s-2); border-radius: 999px;
   background: rgba(20, 30, 25, .6); color: #fff; font: var(--t-caption); font-variant-numeric: tabular-nums; }

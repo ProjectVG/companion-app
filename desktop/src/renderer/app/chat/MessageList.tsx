@@ -7,6 +7,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, type MouseEvent, type Re
 import type { PackPhoto } from '../../../shared/ipc'
 import { Avatar } from '../../shared/ui/Avatar'
 import { Icon } from '../../shared/ui/Icon'
+import { isPlaceholder } from '../placeholder'
 import { dateLabel } from './dateLabel'
 import type { ChatMessage, OutgoingMessage, Row } from './timeline'
 
@@ -100,7 +101,9 @@ function Photo({ photo, onOpen }: { photo: PackPhoto | undefined; onOpen: () => 
   if (!photo) return <div className="bubble removed">사진을 볼 수 없어요</div>
   return (
     <button type="button" className="photo" data-testid="photo" onClick={onOpen} title="크게 보기">
-      <img src={photo.url} alt={photo.desc} draggable={false} />
+      {isPlaceholder(photo.desc)
+        ? <span className="holder" role="img" aria-label={photo.desc}><Icon name="image" size={32} /></span>
+        : <img src={photo.url} alt={photo.desc} draggable={false} />}
     </button>
   )
 }
