@@ -46,10 +46,10 @@ scenes/<장소>/
 - EEVEE에는 전역 조명이 없다. 어두운 면은 채움 빛과 톤 단계 색으로 맞춘다.
 - Poly Haven 소품(주전자, 계산기, 바구니, 조명)은 평균색으로 눌러도 모양이 실사라 가구보다 사실적이다. 필요하면 Kenney 모델이나 직접 모델링으로 바꾼다.
 
-## 피드 사진 경로(준비만, 연결 안 함)
+## 피드 사진 경로
 
-같은 장면에서 카메라만 바꿔 찍으면 서하의 피드 사진도 같은 세계에서 나온다. 아직 렌더하지 않는다. 약속만 적어 둔다.
+같은 장면에서 카메라만 바꿔 찍어 서하의 피드 사진을 만든다(서하·고양이 없음, 한 장짜리). 피드는 사진의 원본 비율을 따르므로 세로 4:5(1600×2000)와 정사각 1:1(1600×1600)을 섞는다.
 
-- 스크립트: `build_*.py`에 `PHOTOS = {이름: (카메라 위치, 바라보는 곳, 렌즈, 필요한 시간대 목록)}`를 둔다. 후보: 가게 `bookshelf_corner`(책장 구석), `counter_coffee`(카운터 위 커피), `window_seat`(창가 자리). 서하네 `desk_close`, `window_sill`.
-- 출력: `scenes/<장소>/photos/<이름>-<시간>.webp`(1600×1200, 4:3, 서하 없음) 와 `scene.json`의 `photos: [{id, time, caption_hint}]`.
-- 렌더는 `render_all`과 같은 시간대 빛을 쓰고, 깊이층·물건 패스는 건너뛴다(한 장짜리).
+- 스크립트: `build_shop.py`·`build_home.py`의 `PHOTOS`(이름, 비율, 카메라·바라보는 곳·렌즈, 시간대, 비 여부, 태그, 설명). 가게 7장, 서하네 5장, 모두 12장.
+- 렌더: `blender -b --python build_<장소>.py -- photo all <폴더>`(미리보기는 `photo-preview`, 40% 크기). 같은 시간대 빛을 쓰고 비 오는 날은 `photolib.rain_look`으로 햇빛을 죽이고 하늘을 회색으로 바꾼다.
+- 마무리: `python finish_photos.py <폴더> <팩> <shop|home>`가 비 오는 날 사진의 창 유리에 빗줄기를 얹고 JPEG로 `photos/`에 넣으며 `photos/photos.json`(id·file·tags·time·weather·desc)을 쓴다. 같은 장소의 옛 항목은 지우고 다시 쓴다.

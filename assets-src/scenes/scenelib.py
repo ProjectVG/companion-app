@@ -318,6 +318,9 @@ def load_kenney(name, loc=(0, 0, 0), rot=(0, 0, 0), scale=1.0, collection='mid',
 
 # ───────────────────────── 직접 모델링한 소품 ─────────────────────────
 # 부모 변환을 쓰지 않고 월드 좌표로 바로 만든다(box/cyl/sphere가 월드 좌표를 받는다).
+CLOCK_AT = {'day': (13, 10), 'late': (17, 20), 'evening': (20, 5), 'night': (23, 40)}   # 장면 시각에 맞춘 시계
+
+
 def _tag_all(objs, obj_id):
     if obj_id:
         for o in objs:
@@ -385,12 +388,37 @@ def wall_clock(loc, r=0.2, rot_z=0.0, collection='mid', obj_id=None, hand_deg=(4
     ]
     for k in range(12):
         a = math.radians(k * 30)
-        objs.append(box('ctick', (0.012, 0.01, r * (0.16 if k % 3 == 0 else 0.09)),
-                        _w(loc, rot_z, math.sin(a) * r * 0.70, -0.022, math.cos(a) * r * 0.70), dark, collection, rot=(0, -k * 30, rot_z)))
-    for length, deg, wd in ((r * 0.5, hand_deg[0], 0.014), (r * 0.7, hand_deg[1], 0.010)):
-        a = math.radians(deg)
-        objs.append(box('chand', (wd, 0.01, length), _w(loc, rot_z, math.sin(a) * length / 2, -0.026, math.cos(a) * length / 2), dark, collection, rot=(0, -deg, rot_z)))
+        big = k % 3 == 0
+        objs.append(box('ctick', (0.026 if big else 0.016, 0.012, r * (0.2 if big else 0.11)),
+                        _w(loc, rot_z, math.sin(a) * r * 0.68, -0.024, math.cos(a) * r * 0.68), dark, collection, rot=(0, -k * 30, rot_z)))
+        objs[-1]['no_outline'] = True
+    objs.append(sphere('cpin', r * 0.07, _w(loc, rot_z, 0, -0.04, 0), dark, collection))
+    objs[-1]['no_outline'] = True
+    objs += clock_hands(loc, r, rot_z, collection, hand_deg)
     return _tag_all(objs, obj_id)
+
+
+def clock_hands(loc, r, rot_z, collection, hand_deg):
+    """시침(짧고 굵게)과 분침. hand_deg=(시침 각도, 분침 각도), 12시 방향이 0도."""
+    dark = bpy.data.materials.get('chand') or new_material('chand', (0.18, 0.14, 0.12, 1))
+    out = []
+    for length, deg, wd in ((r * 0.46, hand_deg[0], 0.03), (r * 0.70, hand_deg[1], 0.02)):
+        a = math.radians(deg)
+        o = box('chand', (wd, 0.014, length), _w(loc, rot_z, math.sin(a) * length / 2, -0.034, math.cos(a) * length / 2),
+                dark, collection, rot=(0, -deg, rot_z))
+        o.name = 'chand'
+        o['no_outline'] = True
+        out.append(o)
+    return out
+
+
+def set_clock_time(loc, r, rot_z, hour, minute, collection='mid', obj_id=None):
+    """시계 바늘을 장면 시각으로 다시 놓는다(기존 바늘을 지운다)."""
+    for o in [o for o in bpy.data.objects if o.name.startswith('chand')]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    hands = clock_hands(loc, r, rot_z, collection, ((hour % 12) * 30 + minute * 0.5, minute * 6))
+    _tag_all(hands, obj_id)
+    return hands
 
 
 def world_bounds(root):
@@ -891,3 +919,88 @@ def render_all(out, apply_time, rig, object_ids, times=TIMES, object_time='day',
         apply_time(rig, object_time)
         for oid in object_ids:
             object_pass(oid, os.path.join(out, 'objects', f'{oid}.png'))
+
+
+# ───────────────────────── 창밖 풍경(층으로 쌓는다) ─────────────────────────
+WIN_ON = (1.0, 0.0, 0.7, 0.0, 0.45)      # 밤에 건너편 창 다섯 종류가 켜지는 정도(꺼진 창도 섞는다)
+SKY = {   # (꼭대기, 지평선) 하늘 색. 평면색 띠를 쌓아 그라데이션을 만든다.
+    'day': ((0.40, 0.68, 0.97), (0.80, 0.92, 1.0)),
+    'late': ((0.52, 0.60, 0.84), (1.0, 0.80, 0.52)),
+    'evening': ((0.20, 0.18, 0.42), (0.92, 0.50, 0.42)),
+    'night': ((0.015, 0.03, 0.10), (0.09, 0.13, 0.28)),
+}
+
+
+def sky_bands(y, z0=-0.5, z1=9.0, n=12):
+    """지평선에서 꼭대기까지 n개 띠. 하늘은 그림자를 만들지 않고 외곽선도 없다."""
+    mats = []
+    dz = (z1 - z0) / n
+    for i in range(n):
+        m = new_material(f'skyb{i}', (0, 0, 0, 1))
+        o = box(f'sky{i}', (90, 0.1, dz + 0.02), (0, y, z0 + dz * (i + 0.5)), m, 'back')
+        o.visible_shadow = False
+        o['no_outline'] = True
+        mats.append(m)
+    return mats
+
+
+def set_sky(mats, when):
+    top, hor = SKY[when]
+    n = len(mats)
+    for i, m in enumerate(mats):
+        t = (i / (n - 1)) ** 0.8
+        col = tuple(hor[k] + (top[k] - hor[k]) * t for k in range(3))
+        grp = next(nd for nd in m.node_tree.nodes if nd.type == 'GROUP')
+        grp.inputs['Emission'].default_value = lin(col)
+
+
+def opposite_building(name, x0, x1, y, h, wall, roof, cols, rows, rnd, win_mats, wz0=0.55, wsize=(0.46, 0.62)):
+    """맞은편 건물 하나: 평면색 벽, 지붕 턱, 창 격자. 창은 종류가 섞여 밤에 몇 군데만 켜진다."""
+    wm = new_material(name + '_w', wall)
+    o = box(name, (x1 - x0, 0.4, h), ((x0 + x1) / 2, y, h / 2), wm, 'back')
+    o.visible_shadow = False
+    r = box(name + '_roof', (x1 - x0 + 0.2, 0.55, 0.14), ((x0 + x1) / 2, y - 0.08, h + 0.05), new_material(name + '_r', roof), 'back')
+    r.visible_shadow = False
+    gx = (x1 - x0) / cols
+    gz = (h - wz0 - 0.35) / max(rows, 1)
+    for ci in range(cols):
+        for ri in range(rows):
+            m = win_mats[rnd.randrange(len(win_mats))]
+            w = box(f'{name}_win', (wsize[0], 0.05, wsize[1]),
+                    (x0 + gx * (ci + 0.5), y - 0.22, wz0 + gz * (ri + 0.5) + 0.1), m, 'back')
+            w.visible_shadow = False
+    return o
+
+
+def street_tree(name, x, y, scale, trunk_mat, leaf_a, leaf_b):
+    """가로수: 굵은 줄기와 뭉친 잎(납작한 구)."""
+    t = cyl(name + '_trunk', 0.11 * scale, 2.2 * scale, (x, y, 1.1 * scale), trunk_mat, 'back', verts=10)
+    t.visible_shadow = False
+    spots = ((0, 3.0, 0.95, leaf_a), (-0.8, 2.6, 0.62, leaf_b), (0.8, 2.7, 0.68, leaf_a), (0.1, 3.7, 0.62, leaf_b),
+             (-0.55, 3.35, 0.5, leaf_a), (0.6, 3.4, 0.5, leaf_b), (-1.1, 3.0, 0.42, leaf_a), (1.1, 3.1, 0.4, leaf_b))
+    for i, (dx, dz, r, m) in enumerate(spots):
+        s = sphere(f'{name}{i}', r * scale, (x + dx * scale, y, dz * scale * 0.85 + 0.15), m, 'back', scale=(1.0, 0.55, 0.9))
+        s.visible_shadow = False
+
+
+def far_skyline(y, rnd, x0=-12, x1=12, color=(0.62, 0.66, 0.80)):
+    """아득한 건물 실루엣(공기 때문에 푸르게). 가까운 건물 뒤에서 더 높이 솟는다."""
+    sil = new_material('sil', color)
+    x = x0
+    i = 0
+    while x < x1:
+        w = rnd.uniform(1.6, 3.0)
+        h = rnd.uniform(3.2, 7.5)
+        o = box(f'opp_far{i}', (w, 0.3, h), (x + w / 2, y, h / 2), sil, 'back')
+        o['no_outline'] = True
+        o.visible_shadow = False
+        x += w + rnd.uniform(0.0, 0.5)
+        i += 1
+    return sil
+
+
+def set_windows(win_mats, level, warm=(0.9, 0.42, 0.08)):
+    for m, on in zip(win_mats, WIN_ON):
+        g = next(nd for nd in m.node_tree.nodes if nd.type == 'GROUP')
+        v = level * on
+        g.inputs['Emission'].default_value = (warm[0] * v, warm[1] * v, warm[2] * v, 1)

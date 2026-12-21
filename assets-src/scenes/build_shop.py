@@ -77,28 +77,19 @@ def build(seed=7):
         ('f_h', (wx1 - wx0, 0.08, 0.05), ((wx0 + wx1) / 2, fy + 0.05, wz0 + (wz1 - wz0) * 0.68)),
     ):
         L.box(name, size, loc, mat['glass_frame'], 'back')
-    # 창 밖: 골목 건너 건물, 길, 가로등
+    # 창 밖: 하늘 띠, 아득한 건물, 맞은편 건물 셋, 가로수, 길
     L.box('road', (40, 9, 0.1), (0, FAR + 4.5, -0.05), mat['road'], 'back')
     OPP = FAR + 8.0
-    L.box('opp_wall', (24, 0.4, 3.2), (0, OPP, 1.6), mat['out_brick'], 'back')
-    L.box('opp_roof', (24, 0.7, 0.18), (0, OPP - 0.1, 3.3), mat['trim'], 'back')
-    for i, x in enumerate((-3.2, -0.9, 1.6, 3.9)):
-        L.box(f'opp_win{i}', (0.9, 0.05, 1.2), (x, OPP - 0.2, 1.7), L.new_material(f'ow{i}', (0.55, 0.64, 0.70, 1), (1, 0.8, 0.45, 1), 0.0), 'back')
-    L.box('opp_door', (1.3, 0.06, 2.2), (-5.0, OPP - 0.2, 1.0), mat['trim'], 'back')
-    L.box('opp_awning', (3.0, 0.9, 0.08), (3.9, OPP - 0.6, 2.45), L.new_material('awn', (0.7, 0.3, 0.25, 1)), 'back')
-    skyobj = L.box('sky', (80, 0.1, 40), (0, FAR + 30, 14), L.new_material('skyp', (0, 0, 0, 1)), 'back')
-    skyobj.visible_shadow = False
-    skyobj['no_outline'] = True
+    sky_m = L.sky_bands(FAR + 30)
+    L.far_skyline(OPP + 4.0, rnd)
+    win_m = [L.new_material(f'ow{i}', (0.55, 0.64, 0.70, 1), (1, 0.8, 0.45, 1), 0.0) for i in range(5)]
+    L.opposite_building('opp_a', -8.0, -3.4, OPP, 3.1, (0.90, 0.80, 0.62, 1), (0.50, 0.33, 0.21, 1), 4, 2, rnd, win_m)
+    L.opposite_building('opp_b', -3.3, -0.5, OPP, 2.15, (0.72, 0.38, 0.30, 1), (0.36, 0.22, 0.18, 1), 3, 1, rnd, win_m, wz0=0.5)
+    L.opposite_building('opp_c', -0.4, 4.5, OPP, 3.6, (0.58, 0.70, 0.62, 1), (0.34, 0.30, 0.28, 1), 5, 3, rnd, win_m)
+    L.box('opp_door', (0.9, 0.06, 1.6), (-1.9, OPP - 0.22, 0.8), mat['trim'], 'back')
+    L.box('opp_awning', (2.0, 0.8, 0.08), (-1.9, OPP - 0.6, 1.75), L.new_material('awn', (0.7, 0.3, 0.25, 1)), 'back')
     leaf2 = L.new_material('leaf2', (0.22, 0.42, 0.28, 1))
-    L.box('tree_trunk', (0.2, 0.2, 2.4), (-0.2, FAR + 4.2, 1.2), L.new_material('trunk', (0.38, 0.27, 0.2, 1)), 'back')
-    for i, (dx, dz, r, m) in enumerate(((0, 3.0, 0.9, 'leaf'), (-0.8, 2.6, 0.6, 'leaf2'), (0.8, 2.7, 0.65, 'leaf'), (0.1, 3.7, 0.6, 'leaf2'),
-                                        (-0.5, 3.4, 0.5, 'leaf'), (0.6, 3.4, 0.5, 'leaf2'), (-1.1, 3.0, 0.4, 'leaf'))):
-        L.sphere(f'tree{i}', r, (-0.2 + dx, FAR + 4.2, dz), mat[m] if m in mat else leaf2, 'back', scale=(1.0, 0.5, 0.9))
-    sil = L.new_material('sil', (0.62, 0.66, 0.78, 1))
-    for i, (x, w, h) in enumerate(((-6, 3.0, 5.2), (-2.8, 2.4, 6.4), (1.0, 3.2, 4.6), (4.8, 2.6, 5.8), (8.0, 3.0, 5.0))):
-        o = L.box(f'opp_far{i}', (w, 0.3, h), (x, OPP + 4.0, h / 2), sil, 'back')
-        o['no_outline'] = True
-        o.visible_shadow = False
+    L.street_tree('tree', -3.9, FAR + 4.4, 0.8, L.new_material('trunk', (0.38, 0.27, 0.2, 1)), mat['leaf'] if 'leaf' in mat else leaf2, leaf2)
     lamp_pole = L.cyl('lamp_pole', 0.05, 3.4, (2.4, FAR + 3.3, 1.7), L.new_material('pole', (0.2, 0.2, 0.2, 1)), 'back')
     st_mat = L.new_material('street_bulb', (1, 0.9, 0.6, 1), (1, 0.8, 0.45, 1), 0.0)
     L.sphere('street_bulb', 0.18, (2.4, FAR + 3.3, 3.5), st_mat, 'back')
@@ -179,7 +170,18 @@ def build(seed=7):
     rug = L.box('rug', (2.6, 1.7, 0.012), (-1.55, 3.0, 0.006), mat['rug'], 'back')
     L.box('rug_in', (2.3, 1.4, 0.014), (-1.55, 3.0, 0.007), mat['rug2'], 'back')
     # 고양이 방석(창가)
-    L.cyl('cushion', 0.28, 0.07, (-1.15, FAR - 0.22, 0.99), mat['cushion'], 'mid')
+    L.cyl('cushion', 0.34, 0.09, (-0.15, 3.0, 0.045), mat['cushion'], 'mid', verts=28)      # 카운터 옆 바닥 방석(먼지 자리)
+    # 서하가 잠깐 비운 자리: 벽 고리에 앞치마가 걸려 있다
+    ap = L.new_material('apron', (0.36, 0.52, 0.42, 1))
+    hem = L.new_material('apron_hem', (0.90, 0.86, 0.74, 1))
+    L.cyl('hook', 0.02, 0.1, (-0.12, FAR - 0.07, 2.02), mat['trim'], 'mid', rot=(90, 0, 0), verts=10)
+    for name, size, loc, m in (('apron_skirt', (0.44, 0.03, 0.36), (-0.12, FAR - 0.09, 1.50), ap),
+                               ('apron_bib', (0.24, 0.03, 0.26), (-0.12, FAR - 0.09, 1.80), ap),
+                               ('apron_pocket', (0.26, 0.02, 0.12), (-0.12, FAR - 0.115, 1.42), hem),
+                               ('apron_waist', (0.46, 0.035, 0.04), (-0.12, FAR - 0.085, 1.68), hem),
+                               ('apron_strap_l', (0.025, 0.02, 0.16), (-0.19, FAR - 0.085, 2.0), hem),
+                               ('apron_strap_r', (0.025, 0.02, 0.16), (-0.05, FAR - 0.085, 2.0), hem)):
+        L.box(name, size, loc, m, 'mid')
     # ── 앞(front): 카운터와 위 물건, 왼쪽 앞 화분 ──
     cz, cd = 1.02, 0.62
     cxm = 1.55
@@ -258,7 +260,7 @@ def build(seed=7):
             o.visible_shadow = False   # 골목 건너편은 햇빛을 막지 않는다(실제론 더 멀고 낮다)
     L.toonify_all()
     return dict(halos=halos, sun=sun, fill=fill, fill2=fill2, lamps=pls, street=street, sign=sign_mat,
-                street_bulb=st_mat, fairy=fairy_mat, skyp=bpy.data.materials['skyp'], opp=[bpy.data.materials[f'ow{i}'] for i in range(4)])
+                street_bulb=st_mat, fairy=fairy_mat, skyp=sky_m, opp=win_m)
 
 
 def world_center(root):
@@ -317,15 +319,13 @@ def apply_time(rig, t):
     grp = next(n for n in rig['fairy'].node_tree.nodes if n.type == 'GROUP')
     on = 1.0 if c['lamps'] > 0.3 else 0.0
     grp.inputs['Emission'].default_value = (1.0 * on, 0.72 * on, 0.32 * on, 1)
-    grp = next(n for n in rig['skyp'].node_tree.nodes if n.type == 'GROUP')
-    grp.inputs['Emission'].default_value = L.lin(c['skycolor'])
+    L.set_sky(rig['skyp'], t)
     grp = next(n for n in rig['street_bulb'].node_tree.nodes if n.type == 'GROUP')
     grp.inputs['Emission'].default_value = (1.0 * c['street'], 0.85 * c['street'], 0.5 * c['street'], 1)
-    for m in rig['opp']:
-        g = next(n for n in m.node_tree.nodes if n.type == 'GROUP')
-        g.inputs['Emission'].default_value = (0.75 * c['windows'], 0.36 * c['windows'], 0.07 * c['windows'], 1)
+    L.set_windows(rig['opp'], c['windows'])
     bpy.context.scene.view_settings.exposure = c['exp']
     hc = (1.0, 0.62, 0.25)
+    L.set_clock_time((0.05, FAR - 0.04, 2.28), 0.2, 0.0, *L.CLOCK_AT[t], obj_id=None)
     L.set_halo(rig['halos']['lamp0'], 0.9 * min(c['lamps'], 1.0), hc)
     L.set_halo(rig['halos']['lamp1'], 0.9 * min(c['lamps'], 1.0), hc)
     L.set_halo(rig['halos']['sign'], 0.55 * c['sign'], (1.0, 0.7, 0.3))
@@ -344,7 +344,7 @@ from defs_shop import OBJECTS  # noqa: E402
 SEOHA_FOOT = (1.55, 3.85, 0.0)
 CAT_BOX = ((-1.42, FAR - 0.42, 1.0), (-0.88, FAR - 0.1, 1.38))
 # 먼지가 앉는 자리(발 위치): 방석, 창턱 오른쪽
-CAT_SPOTS = [(-1.15, FAR - 0.22, 1.025), (-0.62, FAR - 0.22, 0.95)]
+CAT_SPOTS = [(-0.15, 3.0, 0.09), (0.75, 2.3, 0.0)]
 
 
 def meta():
@@ -354,9 +354,29 @@ def meta():
     return {
         'character': {'anchor': foot, 'scale': round((foot[1] - head[1]) * 1.06, 3)},
         'cat': L.region_rect(*CAT_BOX),
-        'cat_spots': [L.region_rect((x - 0.315, y, z - 0.0756), (x + 0.315, y, z + 0.5544)) for x, y, z in CAT_SPOTS],
+        'cat_spots': [L.region_rect((x - 0.4725, y, z - 0.1134), (x + 0.4725, y, z + 0.8316)) for x, y, z in CAT_SPOTS],
         'window': L.region_rect((-2.95, FAR, 0.9), (-0.45, FAR, 2.55)),
     }
+
+
+# 피드 사진 카메라. cam, target은 월드 좌표(m), lens는 mm(세로 사진은 센서 36이 세로에 걸린다)
+PHOTOS = [
+    dict(name='shop-counter-coffee', shape='sq', cam=(1.1, 1.9, 1.45), target=(1.9, 3.9, 1.0), lens=48, time='day',
+         tags=['shop', 'counter', 'coffee'], desc='카운터 위 주전자와 찻잔, 오후 빛'),
+    dict(name='shop-bookshelf', shape='por', cam=(1.7, 1.5, 1.5), target=(1.5, 4.6, 1.5), lens=34, time='late',
+         tags=['shop', 'books', 'shelf'], desc='저녁 빛이 드는 시집 책장'),
+    dict(name='shop-window-rain', shape='sq', cam=(-1.0, 2.0, 1.3), target=(-1.7, 4.7, 1.6), lens=34, time='day', rain=True,
+         tags=['shop', 'window', 'rain'], desc='비 오는 날 가게 창가'),
+    dict(name='shop-evening-lamps', shape='por', cam=(-0.2, 1.2, 1.4), target=(0.4, 4.4, 2.0), lens=30, time='evening',
+         tags=['shop', 'lamps', 'evening'], desc='불이 켜지기 시작한 저녁 가게의 조명'),
+    dict(name='shop-plant-corner', shape='sq', cam=(1.6, 0.9, 1.15), target=(2.6, 1.6, 0.95), lens=40, time='late',
+         tags=['shop', 'plant', 'corner'], desc='가게 구석 화분'),
+    dict(name='shop-night-sign', shape='por', cam=(-1.4, 1.4, 1.7), target=(-1.7, 4.8, 2.1), lens=34, time='night',
+         tags=['shop', 'sign', 'night'], desc='밤에 불 켜진 가게 간판'),
+    dict(name='shop-table-rain', shape='por', cam=(-1.8, 1.0, 1.25), target=(-2.2, 3.0, 0.8), lens=36, time='evening', rain=True,
+         tags=['shop', 'table', 'rain'], desc='비 오는 저녁 창가 테이블'),
+]
+PHOTO_WINDOW = ((-2.95, FAR, 0.9), (-0.45, FAR, 2.55))
 
 
 def main():
@@ -368,6 +388,10 @@ def main():
     L.make_camera(*CAMERA, lens=LENS)
     os.makedirs(out, exist_ok=True)
     times = L.TIMES if which == 'all' else (which,)
+    if mode in ('photo', 'photo-preview'):
+        import photolib
+        photolib.render_photos(out, PHOTOS, apply_time, rig, PHOTO_WINDOW, which, preview=mode == 'photo-preview')
+        return
     if mode == 'meta':   # 렌더 없이 화면 좌표만(scene.json의 ambient.window 등)
         L.json.dump(meta(), open(os.path.join(out, 'meta.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1)
         return

@@ -16,7 +16,7 @@ import scenelib as L  # noqa: E402
 FRAME = 256
 ROWS = [('sleep', 4, 3), ('tail', 6, 8), ('sit', 4, 3), ('walk', 8, 10)]   # 이름, 프레임 수, 초당 프레임
 WORLD = 1.05         # 한 칸이 담는 모델 공간(m)
-K = 0.6              # 모델 공간 → 실제 길이 배율. 한 칸의 실제 폭은 WORLD*K = 0.63m
+K = 0.9              # 모델 공간 → 실제 길이 배율. 한 칸의 실제 폭은 WORLD*K = 0.63m
 M = {}
 
 
