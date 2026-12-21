@@ -40,6 +40,14 @@ $env:COMPANION_PACK_DIR = "$PWD\tests\fixtures\scene-pack"; $env:COMPANION_RESPO
 - 말은 `shared/avatar.ts`의 `load`·`state`·`speech`·`resize` 네 가지뿐이고 zod로 검사한다. 대화 글은 넘기지 않는다. 아바타는 `load`의 성공 여부만 답한다.
 - 팩에 모델이 없거나 Cubism Core가 없으면 담는 화면의 정지 그림이 그대로 남는다.
 
+## 화면 E2E (메신저·통화·피드·서재)
+
+```powershell
+npm run build; node e2e/messenger.e2e.mjs --out <결과 폴더>
+```
+
+앱을 한 번 띄워 밝음·어두움·폭 900/1920·배율 150%·움직임 줄이기 캡처와 검사를 남깁니다. 사용자 화면을 가리지 않도록 보조 디스플레이에 포커스 없이 띄우거나(없으면 숨김), OS 마우스·키보드는 쓰지 않습니다.
+
 ## 설치본
 
 `npm run dist`. 준비할 것과 담는 범위는 [설치본](../docs/desktop/install.md).

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { CALL_BLOCK_TEXT, type CallBlock } from '../../shared/call'
 import type { MainState } from '../../shared/ipc'
 import { Confirm } from '../shared/ui/Confirm'
+import { Icon } from '../shared/ui/Icon'
 
 export interface Dial {
   call(video: boolean): void
@@ -42,10 +43,10 @@ export function CallButtons({ dial, state, onSettings }: { dial: Dial; state: Ma
   const short = state.call.blocked === 'vram'
   return (
     <div className="row call-buttons">
-      <button type="button" className="quiet" disabled={short} title={short ? CALL_BLOCK_TEXT.vram : undefined}
-        onClick={() => dial.call(false)}>음성 통화</button>
-      <button type="button" className="quiet" disabled={short} title={short ? CALL_BLOCK_TEXT.vram : undefined}
-        onClick={() => dial.call(true)}>영상 통화</button>
+      <button type="button" className="quiet iconbtn" disabled={short} aria-label="음성 통화"
+        title={short ? CALL_BLOCK_TEXT.vram : '음성 통화'} onClick={() => dial.call(false)}><Icon name="phone" size={20} /></button>
+      <button type="button" className="quiet iconbtn" disabled={short} aria-label="영상 통화"
+        title={short ? CALL_BLOCK_TEXT.vram : '영상 통화'} onClick={() => dial.call(true)}><Icon name="video" size={20} /></button>
       {short && <span className="note">{CALL_BLOCK_TEXT.vram}</span>}
       {dial.problem && dial.problem !== 'vram' && (
         <span className="note" role="status">
