@@ -1,0 +1,9 @@
+# CI 시험용 최소 의존성. 시험은 가짜 모델을 쓰므로 torch·sentence-transformers는 받지 않는다.
+# (실제 설치본 의존성은 requirements-desktop.lock이 따로 고정한다.)
+pytest>=8
+numpy>=2
+kiwipiepy>=0.24
+openai>=1.60
+tiktoken>=0.8
+onnxruntime>=1.20
+tokenizers>=0.20

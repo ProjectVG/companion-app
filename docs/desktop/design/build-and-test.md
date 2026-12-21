@@ -73,3 +73,24 @@ electron-builder `extraResources`: `build/python → python/`, `engine/src → e
 3. 상태 × 화면 점검 표([화면 명세](screens.md) 10절)의 해당 열을 시험 또는 수동 기록으로 확인.
 4. 로그에 대화 원문이 없음(자동 검사: 시험 대화의 표식 문자열이 로그에 나오면 실패).
 5. 소유자가 직접 써 보고 "기계 같은 순간" 기록을 남김.
+
+## 7. CI (GitHub Actions)
+
+`.github/workflows/ci.yml`. feat/m2-desktop·main 대상 PR과 두 브랜치 push에서 돈다. 비밀값과 실제 모델 호출은 없다.
+
+| 작업 | 내용 |
+|---|---|
+| engine | uv + Python 3.12, `engine/ci-requirements.txt`(torch 없는 최소 의존성), `pytest engine/tests`. 큰 모델이 필요한 시험은 `unittest.skipUnless`로 이미 건너뛴다(별도 마커 불필요). uv 캐시 사용 |
+| desktop | `npm ci`, typecheck, vitest, build, check-licenses. npm 캐시 사용 |
+| e2e (desktop 뒤) | `messenger.e2e.mjs`를 `COMPANION_TEST_DISPLAY=hidden`, echo 응답기, 가짜 음성, 엔진 시험 팩(`engine/tests/fixtures/pack`)으로 실행. 실패해도 캡처(png)와 결과 json을 artifact `e2e-out`으로 올린다 |
+
+### CI에서 뺀 것
+
+- **visit.e2e.mjs**: 깊이층 3장과 물건(주전자·고양이 등)이 든 렌더 장면 팩이 필요하다. 그 팩은 저장소 밖 개인 렌더이고, `desktop/tests/fixtures/scene-pack`은 배경만 있어 첫 검사에서 실패한다(CI에서 확인). 장면 검사용 작은 고정 팩(깊이층·물건 몇 개)을 저장소에 두면 켠다. 나머지 후속 작업이다.
+- **overlay.e2e.mjs**: Live2D 시험 모델(개인용)과 Cubism Core가 필요하다. 둘 다 저장소에 없고 라이선스상 CI에 넣을 수 없다. `fetch-cubism-core`는 CI에서 실행하지 않는다.
+- **설치본 빌드(`npm run dist`)**: 이번 범위 밖. 나중에 태그(`v*`) 릴리스 작업으로 추가할 수 있다(fetch-python → install-engine → check-licenses → electron-builder → check-bundle, 산출물은 release artifact). 코드 서명은 소유자 결정 사항이다.
+
+### overlay E2E 중 모델 없이 확인할 수 있는 부분(검토만, 구현은 PR #25 병합 뒤)
+
+창 위치(보조 디스플레이/구석 맞붙기), 앉기 상태 전환, 구석 이동, 유휴 CPU는 모델 렌더링과 무관해 보이므로 별도 파일(예: `overlay-nomodel.e2e.mjs`)로 나눌 수 있을 가능성이 크다. 다만 오버레이 코드가 PR #25에서 바뀌는 중이라 어떤 검사가 모델 없이 성립하는지(말풍선은 캐릭터 위치에 의존)는 병합 뒤 `overlay.e2e.mjs`를 읽고 정한다. 헤드리스 러너의 CPU 값은 변동이 커서 CPU는 임계값을 넉넉히 두거나 CI에서는 기록만 해야 할 수 있다.
+

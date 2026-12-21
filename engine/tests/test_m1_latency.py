@@ -57,7 +57,8 @@ class WarmupTest(CompanionTestCase):
             server.httpd.shutdown()
             server.httpd.server_close()
         stages = result["metrics"]["stages_ms"]
-        self.assertGreaterEqual(stages["warmup"], 250)
+        # 느린 러너에서는 턴 스레드가 늦게 시작해 기다린 시간이 0.3초보다 짧을 수 있어, 기다림이 따로 잡혔는지만 본다.
+        self.assertGreater(stages["warmup"], 0)
         self.assertLess(stages["context"], 250)
         self.assertLess(stages["response_total"] - stages["queue"], 250)
         self.say("다시")
