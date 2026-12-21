@@ -3,11 +3,13 @@
  * 바닥을 보고 있을 때만 새 말을 따라 내려가고, 위에 옛 말을 붙여도 보던 자리를 지킨다(anchorTo: 'end').
  */
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useCallback, useLayoutEffect, useRef, type MouseEvent } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, type MouseEvent, type ReactNode } from 'react'
 import type { PackPhoto } from '../../../shared/ipc'
+import { Avatar } from '../../shared/ui/Avatar'
+import { Icon } from '../../shared/ui/Icon'
+import { dateLabel } from './dateLabel'
 import type { ChatMessage, OutgoingMessage, Row } from './timeline'
 
-const dateFormat = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' })
 const timeFormat = new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const clock = (at: string) => timeFormat.format(new Date(at))
 const BOTTOM_SLACK = 80
@@ -15,7 +17,7 @@ const ROW_ESTIMATE = 48
 /** 끝의 몇 줄만 나타나는 움직임을 준다. 스크롤해 다시 그리는 옛 줄은 움직이지 않는다. */
 const ANIMATED_TAIL = 4
 
-export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight, onToggle, photos, onPhoto, onCallBack }: {
+export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight, onToggle, photos, onPhoto, onCallBack, profile, intro }: {
   onCallBack: () => void
   rows: Row[]
   hasMore: boolean
@@ -26,6 +28,9 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
   onToggle: (key: string) => void
   photos: Record<string, PackPhoto>
   onPhoto: (photoId: string) => void
+  profile: string | null
+  /** 지난 말을 모두 불러왔을 때 맨 위에 두는 대화 시작 안내. */
+  intro: ReactNode
 }) {
   const list = useRef<HTMLDivElement>(null)
   const sizer = useRef<HTMLDivElement>(null)
@@ -58,6 +63,16 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
     if (index >= 0) virtualizer.scrollToIndex(index, { align: 'center' })
   }, [highlight, rows.length]) // eslint-disable-line react-hooks/exhaustive-deps -- 고를 때 한 번만 옮긴다.
 
+  // 서하가 읽은 마지막 내 말에만 "읽음"을 붙인다(카카오톡처럼 끝의 하나).
+  const readKey = useMemo(() => {
+    for (let index = rows.length - 1; index >= 0; index -= 1) {
+      const row = rows[index]!
+      if (row.kind === 'message' && row.message.from === 'you') return row.message.unread ? null : row.key
+      if (row.kind === 'outgoing') return null
+    }
+    return null
+  }, [rows])
+
   function onScroll() {
     if (list.current!.scrollTop === 0 && hasMore) onOlder()
   }
@@ -65,12 +80,14 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
   return (
     <div className="messages" ref={list} onScroll={onScroll} tabIndex={0} aria-label="서하와 나눈 메시지">
       {hasMore && <button type="button" className="quiet older" onClick={onOlder}>이전 메시지 보기</button>}
+      {!hasMore && intro}
       <div className="rows" ref={sizer} style={{ height: virtualizer.getTotalSize() }}>
         {virtualizer.getVirtualItems().map((item) => (
           <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} className="row-slot"
             style={{ transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)` }}>
             <Line row={rows[item.index]!} fresh={item.index >= rows.length - ANIMATED_TAIL} highlight={highlight}
-              onRetry={onRetry} onMenu={onMenu} onToggle={onToggle} photos={photos} onPhoto={onPhoto} onCallBack={onCallBack} />
+              onRetry={onRetry} onMenu={onMenu} onToggle={onToggle} photos={photos} onPhoto={onPhoto} onCallBack={onCallBack}
+              profile={profile} read={rows[item.index]!.key === readKey} />
           </div>
         ))}
       </div>
@@ -88,8 +105,10 @@ function Photo({ photo, onOpen }: { photo: PackPhoto | undefined; onOpen: () => 
   )
 }
 
-function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhoto, onCallBack }: {
+function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhoto, onCallBack, profile, read }: {
   onCallBack: () => void
+  profile: string | null
+  read: boolean
   photos: Record<string, PackPhoto>
   onPhoto: (photoId: string) => void
   row: Row
@@ -109,7 +128,7 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
       </div>
     )
   }
-  if (row.kind === 'date') return <div className="date">{dateFormat.format(new Date(row.at))}</div>
+  if (row.kind === 'date') return <div className="date"><span>{dateLabel(row.at)}</span></div>
   const still = fresh ? '' : ' still'
   if (row.kind === 'call') {
     const { call } = row
@@ -118,8 +137,9 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
       : call.status === 'active' ? `${kind} 중`
         : `${kind} · ${Math.floor(call.durationS / 60)}분 ${call.durationS % 60}초`
     return (
-      <div className="date call-record" data-testid="call-record">
-        <span>{text} · <time dateTime={call.at}>{clock(call.at)}</time></span>
+      <div className="date call-record" data-testid="call-record" data-status={call.status}>
+        <span><Icon name={call.status === 'missed' ? 'phone-missed' : call.video ? 'video' : 'phone'} size={14} />
+          {text} · <time dateTime={call.at}>{clock(call.at)}</time></span>
         {row.count > 0 && (
           <button type="button" className="quiet" aria-expanded={row.open} onClick={() => onToggle(call.sessionId)}>
             {row.open ? '대화 접기' : `대화 ${row.count}개 보기`}
@@ -132,8 +152,11 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
   if (row.kind === 'typing') {
     return (
       <div className={`line seoha${row.first ? ' first' : ''}`}>
-        <span className="face" aria-hidden="true">{row.first ? '서' : ''}</span>
-        <div className="bubble typing" role="status" data-testid="typing">쓰는 중</div>
+        <span className="face">{row.first && <Avatar src={profile} size={32} />}</span>
+        <div className="bubble typing" role="status" data-testid="typing">
+          <span className="dots" aria-hidden="true"><i /><i /><i /></span>
+          <span className="visually-hidden">서하가 쓰는 중</span>
+        </div>
       </div>
     )
   }
@@ -154,10 +177,11 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
   return (
     <div data-seq={message.seq}
       className={`line ${message.from}${row.first ? ' first' : ''}${highlight === message.seq ? ' found' : ''}`}>
-      {!you && <span className="face" aria-hidden="true">{row.first ? '서' : ''}</span>}
+      {!you && <span className="face">{row.first && <Avatar src={profile} size={32} />}</span>}
       {you && (
         <span className="meta">
           {message.unread && <span className="unread" aria-label="서하가 아직 안 읽음" data-testid="unread">1</span>}
+          {read && <span className="read" data-testid="read">읽음</span>}
           {row.last && <time dateTime={message.at}>{clock(message.at)}</time>}
         </span>
       )}
