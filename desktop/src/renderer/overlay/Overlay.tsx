@@ -42,7 +42,7 @@ function TypedText({ bubble }: { bubble: Bubble }) {
   const [shown, setShown] = useState(() => visibleChars(bubble, performance.now()))
   const flow = useRef<HTMLSpanElement>(null)
   const rest = useRef<HTMLSpanElement>(null)
-  useLayoutEffect(() => {
+  const fit = () => {
     const p = flow.current?.parentElement
     if (!p || !flow.current) return
     const pTop = p.getBoundingClientRect().top - p.scrollTop
@@ -57,7 +57,15 @@ function TypedText({ bubble }: { bubble: Bubble }) {
     p.scrollTop = shift
     const box = p.parentElement
     if (box) { if (shift > 0) box.dataset.clipped = ''; else delete box.dataset.clipped }
-  })
+  }
+  useLayoutEffect(fit)
+  // 말풍선 폭이 바뀌어(옆으로 옮겨 가는 등) 글 높이가 달라지면 다시 맞춘다.
+  useEffect(() => {
+    if (!flow.current || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(fit)
+    observer.observe(flow.current)
+    return () => observer.disconnect()
+  }, [])
   useLayoutEffect(() => {
     if (!bubble.reveal || reducedMotion()) return setShown(bubble.text.length)
     let frame = 0

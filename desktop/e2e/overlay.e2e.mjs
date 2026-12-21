@@ -17,7 +17,7 @@ const { values } = parseArgs({ options: { pack: { type: 'string' }, out: { type:
 if (!values.pack) throw new Error('--pack 필요')
 const out = resolve(values.out ?? 'q-e2e')
 mkdirSync(out, { recursive: true })
-const SECONDS = Number(values.seconds ?? 20)
+const SECONDS = Number(values.seconds ?? 12)
 const WORK = quietArea()
 // 캡처·합성 영역: 보조 모니터의 아래 740px(소유자의 창이 위쪽에 열려 있을 수 있어 화면 녹화는 하지 않는다).
 const AREA = { x: WORK.x, y: WORK.y + WORK.height - 740, width: Math.min(1080, WORK.width), height: 740 }
@@ -35,6 +35,11 @@ const finish = async (code) => {
   if (stage) { stage.kill() }
   process.exit(code)
 }
+
+// ── 0-1. 오버레이가 내려져 있지 않은가(전체 화면·잠금·방해 금지면 커서·말풍선이 모두 멈춰 항목이 줄줄이 실패한다) ──
+const suppressed = await h.overlay.evaluate(async () => (await window.companion.state.snapshot()).data.state.overlay.suppressed)
+check('오버레이가 내려져 있지 않다(suppressed=false)', suppressed === false, { suppressed })
+if (suppressed !== false) await finish(1)
 
 // ── 0. 화면 검사: 보조 모니터 밖에 창이 하나라도 있으면 바로 끝낸다 ──
 const strays = await stray(h.app)
@@ -194,7 +199,7 @@ try {
     const cut = []
     const trouble = []
     const SAY = '어, 왔네. 오늘 가게 쉬는 날이라 밖에 나와 있어. 너는 뭐 해? 점심은 먹었어? 나는 방금 먹었는데 아직 배가 불러.'
-    const LONG = `${SAY} ${SAY}` // 음성 합성이 너무 오래 걸리지 않는 길이로 한 말풍선에 넘치게
+    const LONG = `${SAY} ${SAY.slice(0, 45)}` // 한 쪽(90자)을 넘고 한 번에 보낼 수 있는(120자) 길이: 한 문장짜리 긴 글
     const bubbleInfo = () => probe(() => {
       const el = document.querySelector('.bubble')
       const p = el?.querySelector('p')

@@ -32,7 +32,7 @@ import { fullscreenDetector } from './system/fullscreen'
 import { windowProbe } from './system/windows'
 import { createTray } from './system/tray'
 import { Visit } from './visit/visit'
-import { WindowManager } from './windows/manager'
+import { WindowManager, testDisplay } from './windows/manager'
 
 const ALL: WindowKind[] = ['app', 'overlay', 'call', 'ringing']
 const CONVERSATION: WindowKind[] = ['app', 'overlay', 'call']
@@ -148,7 +148,8 @@ async function main(): Promise<void> {
     }
   })
 
-  const detectFullscreen = fullscreenDetector()
+  // 시험 화면 규칙(COMPANION_TEST_DISPLAY)에서는 사용자의 전체 화면·자리 비움·조용한 시간이 시험을 막지 않게 끈다.
+  const detectFullscreen = testDisplay() ? () => false : fullscreenDetector()
   let locked = false
   let fullscreen = false
   let online = net.isOnline()
