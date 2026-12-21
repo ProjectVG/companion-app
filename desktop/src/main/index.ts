@@ -293,7 +293,9 @@ async function main(): Promise<void> {
       return [primary, ...screen.getAllDisplays().filter((display) => display.id !== primary.id)].map((d) => d.workArea)
     },
     areaAt: (point) => screen.getDisplayNearestPoint(point).workArea,
-    cursor: () => screen.getCursorScreenPoint(),
+    // 시험용(COMPANION_FAKE_CURSOR=1): 실제 커서를 건드리지 않고 globalThis.__fakeCursor로 좌표를 넣는다.
+    cursor: () => (process.env.COMPANION_FAKE_CURSOR === '1' ? (globalThis as { __fakeCursor?: { x: number; y: number } }).__fakeCursor : undefined)
+      ?? screen.getCursorScreenPoint(),
     // 다른 프로그램의 창 위(O3). 좌표는 물리 픽셀로 오므로 DIP로 바꾼다.
     windows: windowProbe({ toDip: (rect) => screen.screenToDipRect(null, rect) }),
     sendCursor: (cursor) => windows.send(['overlay'], CHANNEL.overlayCursor, cursor),

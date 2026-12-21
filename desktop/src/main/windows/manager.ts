@@ -36,7 +36,7 @@ export class WindowManager {
     })
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     window.once('ready-to-show', () => {
-      if (kind === 'overlay' || kind === 'ringing') window.showInactive()
+      if (kind === 'overlay' || kind === 'ringing' || quiet()) window.showInactive()
       else window.show()
     })
     // 메인 창을 닫으면 트레이로 숨는다.
@@ -85,14 +85,18 @@ export class WindowManager {
   }
 }
 
+/** 시험용(COMPANION_TEST_QUIET=1): 사용자가 쓰는 주 화면과 포커스를 건드리지 않게 보조 모니터에 포커스 없이 띄운다. */
+const quiet = (): boolean => process.env.COMPANION_TEST_QUIET === '1'
+
 function windowOptions(kind: WindowKind): BrowserWindowConstructorOptions {
-  const area = screen.getPrimaryDisplay().workArea
+  const primary = screen.getPrimaryDisplay()
+  const area = (quiet() ? screen.getAllDisplays().find((display) => display.id !== primary.id) ?? primary : primary).workArea
   const corner = (width: number, height: number) =>
     ({ width, height, x: area.x + area.width - width - 24, y: area.y + area.height - height })
   const floating = { frame: false, resizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true }
   switch (kind) {
     case 'app':
-      return { width: 1100, height: 760, minWidth: 760, minHeight: 560, title: '서하' }
+      return { width: 1100, height: 760, minWidth: 760, minHeight: 560, title: '서하', ...(quiet() ? { x: area.x + 20, y: area.y + 20 } : {}) }
     case 'overlay':
       return { ...corner(420, 640), ...floating, transparent: true, hasShadow: false, skipTaskbar: true,
         backgroundColor: '#00000000' }

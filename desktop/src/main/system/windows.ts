@@ -74,7 +74,7 @@ export function windowProbe(options: { toDip: (rect: Rect) => Rect; ownPid?: num
         const found: LedgeWindow[] = []
         handles.clear()
         let handle = getTop(null)
-        for (let guard = 0; handle && guard < 400; guard += 1) {
+        for (let guard = 0; handle && guard < 3000; guard += 1) {
           const rect = usable(handle, true)
           if (rect) {
             const id = key(handle)
