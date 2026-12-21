@@ -101,13 +101,22 @@ try {
           const matrix = new DOMMatrix(getComputedStyle(document.querySelector('.layer.front')).transform)
           return [matrix.m41, matrix.m42]
         })
+        // CI의 소프트웨어 렌더링은 프레임이 초당 몇 장뿐이라(raf 측정 참고) 이동이 가라앉을 때까지 기다린다.
+        const settle = async () => {
+          let last = await offset()
+          for (let i = 0; i < 20; i += 1) {
+            await sleep(1000)
+            const now = await offset()
+            if (Math.hypot(now[0] - last[0], now[1] - last[1]) < 0.05) return now
+            last = now
+          }
+          return last
+        }
         await page.mouse.move(2, 2)
-        await sleep(1800)
-        const left = await offset()
+        const left = await settle()
         const size = page.viewportSize() ?? await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
         await page.mouse.move(size.width - 4, size.height - 4)
-        await sleep(1800)
-        const right = await offset()
+        const right = await settle()
         const travel = Math.hypot(right[0] - left[0], right[1] - left[1])
         const probe = await page.evaluate(() => new Promise((done) => { let n = 0; const t = performance.now(); const f = () => { n += 1; performance.now() - t < 500 ? requestAnimationFrame(f) : done({ raf: n, vis: document.visibilityState, px: document.querySelector('.stage')?.style.getPropertyValue('--px'), w: innerWidth, h: innerHeight }) }; requestAnimationFrame(f) }))
         check('시차: 앞층이 움직인다', travel > 4, `이동 ${travel.toFixed(1)}px ${JSON.stringify(probe)}`)
@@ -115,10 +124,16 @@ try {
         await shot('shop-day-parallax-right')
         // 마우스 올림: 윤곽(그림 보임)과 이름.
         const kettle = page.locator('[data-object="counter_kettle"]')
-        await kettle.hover()
-        await sleep(350)
-        check('호버: 이름이 보인다', Number(await kettle.locator('.tag').evaluate((el) => getComputedStyle(el).opacity)) > 0.9)
-        check('호버: 윤곽 그림이 보인다', Number(await kettle.locator('img').evaluate((el) => getComputedStyle(el).opacity)) > 0.9)
+        await kettle.hover({ force: true })
+        const opaque = async (selector) => {   // 느린 러너에서는 전환이 늦게 끝나므로 최대 6초까지 기다린다
+          for (let i = 0; i < 24; i += 1) {
+            if (Number(await kettle.locator(selector).evaluate((el) => getComputedStyle(el).opacity)) > 0.9) return true
+            await sleep(250)
+          }
+          return false
+        }
+        check('호버: 이름이 보인다', await opaque('.tag'))
+        check('호버: 윤곽 그림이 보인다', await opaque('img'))
         await shot('shop-day-hover')
         // V7: 물건을 누르면 서하가 반응한다(CI에서는 echo 응답이 말풍선으로 오는지만 본다).
         await kettle.click({ force: true })
