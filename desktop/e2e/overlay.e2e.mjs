@@ -315,29 +315,7 @@ try {
     labelNow = ''
     await overlayPage()?.waitForFunction(() => window.__overlayProbe && window.__companionStage, null, { timeout: 60_000 })
     result.enterExitFrames = await stop()
-    check('O5 퇴장 뒤 숨고 다시 부르면 나타난다', hiddenNow === false && shownNow === true, { hiddenNow, shownNow })
-  }
-
-  // ── O4 구석 숨기기: 바깥 가장자리로 끌어 넣고 커서가 다가오면 내밀고 멀어지면 숨는다 ──
-  {
-    await place({ ...(await bounds()), ...HOME })
-    await sleep(600)
-    const area = (await h.info()).workArea
-    const b0 = await bounds()
-    await drag({ x: b0.x + b0.width / 2, y: b0.y + b0.height * 0.6 }, { x: area.x + area.width - 1, y: area.y + area.height - 200 })
-    await h.cursor(area.x + area.width / 2, area.y + 300)
-    await sleep(1500)
-    const hiddenState = await overlayState()
-    await shot('dock-hidden')
-    const bd = await bounds()
-    await h.cursor(area.x + area.width - 40, bd.y + bd.height * 0.5)
-    await sleep(1000)
-    const peekState = await overlayState()
-    await shot('dock-peek')
-    await h.cursor(area.x + area.width / 2, area.y + 300)
-    await sleep(2600)
-    const awayState = await overlayState()
-    check('O4 구석: 숨고, 커서가 오면 내밀고, 멀어지면 다시 숨는다', hiddenState.dock === 'right' && !hiddenState.peek && peekState.peek && !awayState.peek, { hiddenState, peekState, awayState })
+    check('O5 퇴장 뒤 숨고 다시 부르면 나타난다', hiddenNow === true && shownNow === true, { hiddenNow, shownNow })
   }
 
   // ── O9 CPU·프레임: 상황별 25초가 아니라 --seconds(기본 20)초 평균 ──
@@ -386,12 +364,26 @@ try {
     await h.cursor(away.x, away.y)
     await measure('speaking', (t) => probe((t) => window.__companionStage?.setMouth?.(Math.abs(Math.sin(t * 9)) * 0.7), t))
     await probe(() => window.__companionStage?.setMouth?.(null))
+    // ── O4 구석 숨기기: 바깥 가장자리로 끌어 넣고 커서가 다가오면 내밀고 멀어지면 숨는다. 숨은 채로 프레임 수도 잰다(12fps) ──
+    await place({ ...(await bounds()), ...HOME })
+    await sleep(600)
     const area = (await h.info()).workArea
-    const b1 = await bounds()
-    await drag({ x: b1.x + b1.width / 2, y: b1.y + b1.height * 0.6 }, { x: area.x + area.width - 1, y: b1.y + b1.height * 0.6 })
+    const b0 = await bounds()
+    await drag({ x: b0.x + b0.width / 2, y: b0.y + b0.height * 0.6 }, { x: area.x + area.width - 1, y: area.y + area.height - 200 })
     await h.cursor(area.x + area.width / 2, area.y + 300)
-    await sleep(4000)
-    await measure('dockedHidden', null)
+    await sleep(3500)
+    const hiddenState = await overlayState()
+    await shot('dock-hidden')
+    const bd = await bounds()
+    await h.cursor(area.x + area.width - 40, bd.y + bd.height * 0.5)
+    await sleep(1000)
+    const peekState = await overlayState()
+    await shot('dock-peek')
+    await h.cursor(area.x + area.width / 2, area.y + 300)
+    await sleep(2600)
+    const awayState = await overlayState()
+    check('O4 구석: 숨고, 커서가 오면 내밀고, 멀어지면 다시 숨는다', hiddenState.dock === 'right' && !hiddenState.peek && peekState.peek && !awayState.peek, { hiddenState, peekState, awayState })
+      await measure('dockedHidden', null)
     const m = result.measures
     check('O9 CPU: 모든 상황에서 한 코어의 5% 이하', Object.values(m).every((x) => x.oneCorePct <= 5), Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.oneCorePct])))
     check('O9 프레임: 가만히 있으면 약 30fps, 움직이면 약 60fps, 숨으면 약 12fps', m.still.fps <= 36 && m.activeGaze.fps >= 55 && m.dockedHidden.fps <= 16, Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.fps])))
