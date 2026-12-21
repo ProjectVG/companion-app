@@ -50,6 +50,14 @@ export interface Scene {
   character: { anchor: [number, number]; scale: number }
   objects: SceneObject[]
   rain: boolean
+  /** 깊이 3층(뒤·가운데·앞). 있으면 시차로 움직인다. 없으면 backgrounds 한 장을 쓴다. */
+  layers: Partial<Record<Light, SceneLayers>>
+}
+
+export interface SceneLayers {
+  back: string
+  mid: string
+  front: string
 }
 
 export interface Scenes {

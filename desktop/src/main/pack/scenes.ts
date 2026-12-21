@@ -14,6 +14,7 @@ const LIGHTS: Light[] = ['day', 'late', 'evening', 'night']
 
 const ratio = z.number().min(0).max(1)
 const file = z.string().min(1).max(200)
+const layerSet = z.object({ back: file, mid: file, front: file })
 const sceneSchema = z.object({
   place: z.enum(['shop', 'home']),
   name: z.string().min(1).max(40),
@@ -30,6 +31,7 @@ const sceneSchema = z.object({
     desc: z.string().min(1).max(80),
   })),
   ambient: z.object({ rain_overlay: z.boolean() }).partial().optional(),
+  layers: z.object({ day: layerSet, late: layerSet, evening: layerSet, night: layerSet }).partial().optional(),
 })
 
 const packSchema = z.object({ format: z.literal(1), character_id: z.string() })
@@ -82,6 +84,15 @@ function loadScene(packDir: string, place: Place): Scene | null {
     if (address) backgrounds[light] = address
   }
   if (!Object.keys(backgrounds).length) return null
+  // 층 그림은 셋이 다 있는 시간대만 쓴다. 하나라도 없으면 그 시간대는 한 장 배경으로 보인다.
+  const layers: Scene['layers'] = {}
+  for (const light of LIGHTS) {
+    const set = data.layers?.[light]
+    const back = set ? url(set.back) : null
+    const mid = set ? url(set.mid) : null
+    const front = set ? url(set.front) : null
+    if (back && mid && front) layers[light] = { back, mid, front }
+  }
   return {
     place,
     name: data.name,
@@ -93,6 +104,7 @@ function loadScene(packDir: string, place: Place): Scene | null {
       image: o.image ? url(o.image) : null, actor: o.actor ?? null,
     })),
     rain: data.ambient?.rain_overlay ?? false,
+    layers,
   }
 }
 

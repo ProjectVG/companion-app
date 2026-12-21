@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -38,6 +38,25 @@ describe('장면 팩', () => {
     expect(shop.backgrounds.night).toBe('pack://pack/scenes/shop/bg-night.png')
     expect(shop.objects).toHaveLength(5)
     expect(shop.objects.find((o) => o.id === 'dust')).toMatchObject({ actor: 'cat', verbs: ['pet', 'look'] })
+  })
+
+  it('깊이층은 세 장이 다 있는 시간대만 쓴다', () => {
+    const dir = copyPack()
+    for (const name of ['back-day', 'mid-day', 'front-day', 'back-night', 'mid-night']) {
+      mkdirSync(join(dir, 'scenes/shop/layers'), { recursive: true })
+      writeFileSync(join(dir, `scenes/shop/layers/${name}.png`), '')
+    }
+    edit(dir, 'scenes/shop/scene.json', (scene) => {
+      scene.layers = {
+        day: { back: 'layers/back-day.png', mid: 'layers/mid-day.png', front: 'layers/front-day.png' },
+        night: { back: 'layers/back-night.png', mid: 'layers/mid-night.png', front: 'layers/front-night.png' },
+      }
+    })
+    const shop = loadScenes(dir).scenes[0]!
+    expect(Object.keys(shop.layers)).toEqual(['day'])
+    expect(shop.layers.day).toEqual({ back: 'pack://pack/scenes/shop/layers/back-day.png',
+      mid: 'pack://pack/scenes/shop/layers/mid-day.png', front: 'pack://pack/scenes/shop/layers/front-day.png' })
+    expect(loadScenes(PACK).scenes[0]!.layers).toEqual({})
   })
 
   it('팩이 없거나 다른 캐릭터면 놀러 갈 곳이 없다', () => {
