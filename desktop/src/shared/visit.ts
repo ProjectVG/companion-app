@@ -50,6 +50,8 @@ export interface Scene {
   character: { anchor: [number, number]; scale: number }
   objects: SceneObject[]
   rain: boolean
+  /** 창 유리의 화면 비율 [x, y, 너비, 높이]. 비 줄기와 햇빛이 여기서 나온다. */
+  window: [number, number, number, number] | null
   /** 깊이 3층(뒤·가운데·앞). 있으면 시차로 움직인다. 없으면 backgrounds 한 장을 쓴다. */
   layers: Partial<Record<Light, SceneLayers>>
 }

@@ -1,5 +1,5 @@
 /** 놀러 가기 화면의 순수 함수. */
-import type { Light, PlaceState, Scene } from '../../../shared/visit'
+import type { Light, PlaceState, Scene, SceneLayers } from '../../../shared/visit'
 
 const ORDER: Light[] = ['day', 'late', 'evening', 'night']
 
@@ -8,6 +8,13 @@ export function backgroundFor(scene: Scene, light: Light): string | undefined {
   const at = ORDER.indexOf(light)
   const nearest = [...ORDER.slice(0, at + 1).reverse(), ...ORDER.slice(at + 1)]
   return nearest.map((key) => scene.backgrounds[key]).find(Boolean)
+}
+
+/** 깊이층. backgroundFor와 같은 규칙으로 가까운 시간대를 쓴다. 층이 하나도 없으면 undefined(한 장 배경). */
+export function layersFor(scene: Scene, light: Light): SceneLayers | undefined {
+  const at = ORDER.indexOf(light)
+  const nearest = [...ORDER.slice(0, at + 1).reverse(), ...ORDER.slice(at + 1)]
+  return nearest.map((key) => scene.layers[key]).find(Boolean)
 }
 
 /** 장면 제목의 시각. 예: "저녁 7:12" */

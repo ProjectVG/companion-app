@@ -30,7 +30,7 @@ const sceneSchema = z.object({
     verbs: z.array(z.enum(['look', 'pet'])).min(1),
     desc: z.string().min(1).max(80),
   })),
-  ambient: z.object({ rain_overlay: z.boolean() }).partial().optional(),
+  ambient: z.object({ rain_overlay: z.boolean(), window: z.tuple([ratio, ratio, ratio, ratio]).nullable() }).partial().optional(),
   layers: z.object({ day: layerSet, late: layerSet, evening: layerSet, night: layerSet }).partial().optional(),
 })
 
@@ -104,6 +104,7 @@ function loadScene(packDir: string, place: Place): Scene | null {
       image: o.image ? url(o.image) : null, actor: o.actor ?? null,
     })),
     rain: data.ambient?.rain_overlay ?? false,
+    window: data.ambient?.window ?? null,
     layers,
   }
 }

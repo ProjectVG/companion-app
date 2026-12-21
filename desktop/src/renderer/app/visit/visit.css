@@ -6,16 +6,12 @@
 .places .place span { color: var(--ink-soft); }
 
 .scene { position: fixed; inset: 0; z-index: 20; overflow: hidden; background: #000; animation: scene-in 600ms var(--ease-out); }
-.scene.out { opacity: 0; transition: opacity 600ms var(--ease-out); pointer-events: none; }
+.scene.out { opacity: 0; transition: opacity 260ms var(--ease-out) 340ms; pointer-events: none; }
 @keyframes scene-in { from { opacity: 0; } }
 .stage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 .backdrop { position: absolute; inset: 0; width: 100%; height: 100%; animation: scene-in 600ms var(--ease-out); }
 .light { position: absolute; inset: 0; pointer-events: none; }
 .light.morning { background: linear-gradient(115deg, rgba(255, 226, 170, .28), transparent 65%); mix-blend-mode: screen; }
-.light.rain { background: repeating-linear-gradient(104deg, transparent 0 22px, rgba(220, 235, 245, .22) 22px 23px,
-  transparent 23px 41px); background-size: 200% 200%; animation: rain 700ms linear infinite; }
-@keyframes rain { to { background-position: -60px 240px; } }
-
 .character { position: absolute; aspect-ratio: 3 / 5; transform: translateX(-50%); pointer-events: none; }
 .character .figure { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
   justify-content: flex-end; animation: look-up 900ms var(--ease-out), breathe 5.2s var(--ease-in-out) 900ms infinite;
@@ -72,6 +68,75 @@
 .scene-input input { flex: 1; padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-control);
   background: var(--paper-raised); color: var(--ink); font: var(--t-body); }
 
+/* ── 깊이층과 시차(V3). 가장 앞층이 12px 움직인다. 위쪽 2% 겹침으로 가장자리가 비지 않는다 ── */
+.world, .mid-group.hotspots { position: absolute; inset: 0; transform-origin: 50% 50%; }
+.world { transform: scale(1.02); }
+.mid-group { position: absolute; inset: 0; pointer-events: none; transform: translate(calc(var(--px, 0) * -7px), calc(var(--py, 0) * -4px)); }
+.mid-group.hotspots { transform: scale(1.02) translate(calc(var(--px, 0) * -7px), calc(var(--py, 0) * -4px)); }
+.mid-group.hotspots .hotspot { pointer-events: auto; }
+.layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.layer.back { transform: translate(calc(var(--px, 0) * -3px), calc(var(--py, 0) * -2px)); }
+.layer.mid { transform: translate(calc(var(--px, 0) * -7px), calc(var(--py, 0) * -4px)); }
+.layer.front { transform: translate(calc(var(--px, 0) * -12px), calc(var(--py, 0) * -7px)); }
+
+/* ── 빛 층(V4) ── */
+.light-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.beams { position: absolute; overflow: hidden; pointer-events: none; mix-blend-mode: screen; }
+.beams i { position: absolute; top: 0; bottom: 0; width: 26%; transform: skewX(-20deg);
+  background: linear-gradient(to bottom, rgba(255, 238, 196, var(--beam)), rgba(255, 238, 196, 0) 92%);
+  filter: blur(6px); animation: beam-drift 52s var(--ease-in-out) infinite alternate; }
+.beams i:nth-child(1) { left: 4%; }
+.beams i:nth-child(2) { left: 38%; width: 18%; animation-duration: 67s; animation-delay: -21s; }
+.beams i:nth-child(3) { left: 66%; width: 22%; animation-duration: 79s; animation-delay: -44s; }
+.beams[data-light='evening'] i { background: linear-gradient(to bottom, rgba(255, 176, 120, var(--beam)), rgba(255, 176, 120, 0) 92%); }
+@keyframes beam-drift { from { transform: translateX(-6%) skewX(-20deg); } to { transform: translateX(14%) skewX(-24deg); } }
+.steam { position: absolute; width: 0; height: 0; pointer-events: none; }
+.steam i { position: absolute; left: -.5vw; bottom: 0; width: 1vw; height: 3vw; border-radius: 50%; opacity: 0;
+  background: radial-gradient(ellipse at 50% 60%, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 70%); filter: blur(3px);
+  animation: steam 4s ease-out infinite; }
+.steam i:nth-child(2) { left: 0; animation-duration: 5.1s; animation-delay: -1.7s; }
+.steam i:nth-child(3) { left: -1vw; animation-duration: 3.4s; animation-delay: -2.6s; }
+@keyframes steam { 0% { transform: translateY(0) scale(.7); opacity: 0; } 25% { opacity: .55; }
+  100% { transform: translateY(-3.4vw) translateX(.6vw) scale(1.5); opacity: 0; } }
+
+/* ── 서하를 장면 빛에 맞춘다(V6): 시간대 색 보정과 발밑 그림자 ── */
+.character { transition: filter 800ms var(--ease-out); }
+.scene[data-light='late'] .character { filter: brightness(.97) sepia(.18) saturate(1.08) hue-rotate(-8deg); }
+.scene[data-light='evening'] .character { filter: brightness(.8) sepia(.24) saturate(.95) hue-rotate(-14deg); }
+.scene[data-light='night'] .character { filter: brightness(.58) saturate(.72) hue-rotate(10deg); }
+.foot-shadow { position: absolute; aspect-ratio: 5 / 1; transform: translate(-50%, -45%); pointer-events: none;
+  background: radial-gradient(ellipse at 50% 50%, rgba(40, 28, 24, .42), rgba(40, 28, 24, .18) 55%, transparent 72%); filter: blur(1.5px); }
+.scene[data-light='evening'] .foot-shadow { opacity: .8; }
+.scene[data-light='night'] .foot-shadow { opacity: .55; }
+
+/* ── 물건: 올리면 부드러운 윤곽과 이름(V7). 층이 있는 장면은 평소에는 그림을 숨긴다(배경에 이미 있다) ── */
+.stage[data-layered='true'] .hotspot:hover:not(:disabled), .stage[data-layered='true'] .hotspot:focus-visible { background: none; border-color: transparent; }
+.stage[data-layered='true'] .hotspot > img { opacity: 0; transition: opacity 180ms var(--ease-out); }
+.stage[data-layered='true'] .hotspot:hover > img, .stage[data-layered='true'] .hotspot:focus-visible > img { opacity: 1;
+  filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, .95)) drop-shadow(0 0 7px rgba(255, 244, 214, .65)); }
+
+/* ── 문(V9): 들어올 때 열리고, 나올 때는 바깥이 잠깐 보인다 ── */
+.door { position: absolute; inset: 0; z-index: 4; pointer-events: none; display: flex; animation: door-gone 0s 600ms forwards; }
+.door i { flex: 1; background: linear-gradient(90deg, #6b4a34, #7d5a40 40%, #6b4a34);
+  box-shadow: inset 0 0 0 clamp(6px, 1vw, 14px) #5a3d2b, inset 0 0 0 clamp(8px, 1.2vw, 18px) rgba(255, 255, 255, .07); }
+.door i:first-child { animation: door-left 600ms cubic-bezier(.5, 0, .2, 1) both; transform-origin: 0 50%; }
+.door i:last-child { animation: door-right 600ms cubic-bezier(.5, 0, .2, 1) both; transform-origin: 100% 50%; }
+.scene[data-place='home'] .door i { background: linear-gradient(90deg, #d8cdb9, #e6dcc8 40%, #d8cdb9);
+  box-shadow: inset 0 0 0 clamp(6px, 1vw, 14px) #c4b79f; }
+@keyframes door-left { to { transform: perspective(1400px) rotateY(-78deg); } }
+@keyframes door-right { to { transform: perspective(1400px) rotateY(78deg); } }
+@keyframes door-gone { to { visibility: hidden; } }
+.outside { position: absolute; inset: 0; z-index: 5; opacity: 0; pointer-events: none; transition: opacity 300ms var(--ease-out);
+  background: linear-gradient(to bottom, #bfdcf5 0 55%, #d7c9b2 55% 100%); }
+.outside::before { content: ''; position: absolute; left: 0; right: 0; top: 18%; height: 40%;
+  background: linear-gradient(90deg, #c9b39b 0 14%, #b5876f 14% 33%, #d6c3a9 33% 52%, #a97c66 52% 75%, #cdb89f 75%); opacity: .8; filter: blur(3px); }
+.outside[data-light='late'] { background: linear-gradient(to bottom, #f5c79b 0 55%, #cdb293 55%); }
+.outside[data-light='evening'] { background: linear-gradient(to bottom, #8d6d92 0 55%, #6d5a60 55%); }
+.outside[data-light='night'] { background: linear-gradient(to bottom, #1b2442 0 55%, #1d2030 55%); }
+.outside[data-place='home'] { filter: saturate(.7); }
+.scene.out .outside { opacity: 1; }
+
 @media (prefers-reduced-motion: reduce) {
   .scene, .scene *, .scene.out { animation: none !important; transition: none !important; }
+  .door { display: none; }
 }

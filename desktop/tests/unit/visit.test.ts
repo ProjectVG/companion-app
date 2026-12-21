@@ -7,7 +7,7 @@ import { allowed, requests } from '../../src/main/ipc/contract'
 import { loadScenes } from '../../src/main/pack/scenes'
 import { engineLaunch } from '../../src/main/supervisor/engine'
 import { buildRows, toMessages } from '../../src/renderer/app/chat/timeline'
-import { backgroundFor, placeStatus, timeLabel } from '../../src/renderer/app/visit/scene'
+import { backgroundFor, layersFor, placeStatus, timeLabel } from '../../src/renderer/app/visit/scene'
 import { CHANNEL } from '../../src/shared/ipc'
 import type { EngineEvent } from '../../src/shared/engine-types'
 import type { PlaceState, Scene } from '../../src/shared/visit'
@@ -91,6 +91,17 @@ describe('장면 팩', () => {
     const paths = { python: 'python', source: 'src', dataDir: 'data' }
     expect(engineLaunch(paths, { kind: 'echo' }, '1', PACK).args).toContain('--pack')
     expect(engineLaunch(paths, { kind: 'echo' }, '1').args).not.toContain('--pack')
+  })
+})
+
+describe('장면 연출', () => {
+  const set = (name: string) => ({ back: `${name}-b`, mid: `${name}-m`, front: `${name}-f` })
+  it('깊이층도 없는 시간대는 가까운 앞 시간대를 쓴다', () => {
+    const scene = { layers: { day: set('day'), night: set('night') } } as unknown as Scene
+    expect(layersFor(scene, 'late')?.back).toBe('day-b')
+    expect(layersFor(scene, 'evening')?.back).toBe('day-b')
+    expect(layersFor(scene, 'night')?.back).toBe('night-b')
+    expect(layersFor({ layers: {} } as unknown as Scene, 'day')).toBeUndefined()
   })
 })
 
