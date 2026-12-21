@@ -32,7 +32,7 @@ const withModel = Boolean(values.model)
 const app = await _electron.launch({
   executablePath: electron, args: [root], cwd: root,
   env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_PACK_DIR: tmpPack,
-    COMPANION_VISIT_FORCE: force({ light: 'day' }), COMPANION_TEST_DISPLAY: 'secondary' },
+    COMPANION_VISIT_FORCE: force({ light: 'day' }), COMPANION_TEST_DISPLAY: process.env.COMPANION_TEST_DISPLAY ?? 'secondary' },
 })
 let page
 try {
