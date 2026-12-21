@@ -215,7 +215,9 @@ try {
         l: window.screen.availLeft, t: window.screen.availTop, r: window.screen.availLeft + window.screen.availWidth, b: window.screen.availTop + window.screen.availHeight,
         text: flow.textContent, rest: flow.querySelector('.rest')?.textContent ?? '', clipped: el.hasAttribute('data-clipped'),
         pHeight: p.clientHeight, flowHeight: flow.offsetHeight, lineHeight: parseFloat(getComputedStyle(p).lineHeight) || 27,
-        lastVisible: !!last && last.bottom <= pr.bottom + 1.5 }
+        lastVisible: !!last && last.bottom <= pr.bottom + 1.5,
+        // 원인 추적용: 보이는 높이(--vh)·최대 높이(--maxh)·자리·폭·스크롤
+        debug: { vh: p.style.getPropertyValue('--vh'), maxh: p.style.getPropertyValue('--maxh'), side: el.dataset.side ?? 'above', boxWidth: Math.round(box.width), scrollTop: p.scrollTop, flowWidth: flow.offsetWidth } }
     })
     const settle = async () => { for (let i = 0; i < 40; i += 1) { const r = await bubbleInfo(); if (r && r.rest === '') return r; await sleep(250) } return bubbleInfo() }
     for (const [name, at, text] of [['short', { x: AREA.x + 300, y: AREA.y + 100 }, '응, 왔어.'], ['inside', { x: AREA.x + 300, y: AREA.y + 100 }, SAY],
@@ -235,9 +237,10 @@ try {
       if (r) {
         if (r.text !== text) trouble.push({ name, why: '글이 바뀜/잘림', text: r.text })
         if (!r.lastVisible) trouble.push({ name, why: '마지막 줄이 안 보임' })
+        // 넘치면(보이는 높이 < 글 높이) 반드시 앞부분이 밀려 올라가 있어야 한다.
+        if (r.pHeight < r.flowHeight - 3 && !r.clipped) trouble.push({ name, why: '글이 넘치는데 밀려 올라가지 않음', pHeight: r.pHeight, flowHeight: r.flowHeight, debug: r.debug })
         if (!r.clipped && Math.abs(r.pHeight - r.flowHeight) > 3) trouble.push({ name, why: '높이가 글보다 큼/작음', pHeight: r.pHeight, flowHeight: r.flowHeight })
         if (name === 'short' && r.pHeight > r.lineHeight * 1.3) trouble.push({ name, why: '한 줄 글인데 말풍선이 큼', pHeight: r.pHeight })
-        if (name === 'long' && !r.clipped) trouble.push({ name, why: '아주 긴 글인데 밀려 올라가지 않음' })
       }
       await shot(`bubble-${name}`)
     }
@@ -394,6 +397,8 @@ try {
     await hold('neutral')
     const b = await bounds()
     const head = { x: b.x + b.width / 2, y: b.y + 190 }
+    // 앞 시험의 말풍선이 남아 있으면 움직임으로 센다.
+    await probe(() => document.querySelector('.bubble button[aria-label]')?.click())
     await h.cursor(away.x, away.y)
     await sleep(8000)
     await measure('still', null)

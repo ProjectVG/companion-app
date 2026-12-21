@@ -31,6 +31,11 @@ export function bubbleTop(headTop: number, height: number, topLimit: number): nu
   return Math.max(topLimit, headTop + 1 - height)
 }
 
+/** 자리에 따른 글의 최대 높이: 위에서는 머리 위 빈 자리(최소 두 줄), 옆에서는 작업 영역 높이. */
+export function maxHeightFor(mode: 'above' | 'l' | 'r', room: number, side: number, lineHeight: number): number {
+  return mode === 'above' ? Math.max(room, lineHeight * 2) : side
+}
+
 /** 옆에 놓을 수 있는 가장 좁은 폭. */
 export const MIN_SIDE_WIDTH = 120
 

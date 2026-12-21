@@ -9,7 +9,7 @@ import { partsFor } from '../character/parts'
 import { useMainState } from '../shared/useCompanion'
 import { Effects, FX_MS, type Fx } from './Effects'
 import { loadCubismCore } from './core'
-import { MIN_SIDE_WIDTH, bubbleTop, placeBubble, scrollFor, sideRoom, textRoom, visibleHeight } from './bubble-layout'
+import { MIN_SIDE_WIDTH, bubbleTop, maxHeightFor, placeBubble, scrollFor, sideRoom, textRoom, visibleHeight } from './bubble-layout'
 import { SentenceFeeder } from './sentences'
 import { TalkButton } from './TalkButton'
 import { Speaker, visibleChars, type Bubble } from './speaker'
@@ -244,6 +244,7 @@ export function Overlay() {
     const lineHeight = (text && parseFloat(getComputedStyle(text).lineHeight)) || 27
     const setMax = (max: number) => {
       if (!text) return
+      if (box.dataset.maxh !== max.toFixed(0)) box.dataset.maxh = max.toFixed(0)
       text.style.setProperty('--maxh', `${max.toFixed(0)}px`)
       const visible = parseFloat(text.style.getPropertyValue('--vh'))
       const shift = Number.isFinite(visible) ? scrollFor(visible, max) : 0
@@ -257,8 +258,8 @@ export function Overlay() {
     }
     const room = textRoom(headTop, topLimit, hasLink)
     const flow = text?.querySelector('.flow') as HTMLElement | null
-    setMax(Math.max(room, lineHeight * 2))
-    let { w, h } = measure(hi - lo)
+    // 최대 높이는 자리를 정한 뒤 한 번만 쓴다. 중간 값을 쓰고 레이아웃을 읽으면 높이 전환이 프레임마다 다시 시작돼 목표에 닿지 못한다.
+    let { w } = measure(hi - lo)
     const needAbove = flow ? flow.offsetHeight : 0
     // 머리 위에 글이 다 안 들어가면 캐릭터 옆(넓은 쪽)에 최대폭으로 둔다. 옆에도 안 되면 위에서 앞부분이 밀려 올라간다.
     let mode: 'above' | 'l' | 'r' = 'above'
@@ -274,12 +275,10 @@ export function Overlay() {
         need = flow ? flow.offsetHeight : 0
       }
       mode = placeBubble({ needAbove, room, wasSide: state.mode !== 'above', side: { dir, width, need, room: sideMax } })
-      if (mode === 'above') ({ w, h } = measure(hi - lo))
-      else {
-        setMax(sideMax)
-        ;({ w, h } = measure(width))
-      }
+      ;({ w } = measure(mode === 'above' ? hi - lo : width))
     }
+    setMax(maxHeightFor(mode, room, sideRoom(topLimit, bottomLimit, hasLink), lineHeight))
+    const h = box.offsetHeight
     state.mode = mode
 
     let x: number

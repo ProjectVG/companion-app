@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { Speaker, type Bubble } from '../../src/renderer/overlay/speaker'
-import { bubbleTop, scrollFor, sideRoom, textRoom, visibleHeight, placeBubble } from '../../src/renderer/overlay/bubble-layout'
+import { bubbleTop, scrollFor, sideRoom, textRoom, visibleHeight, placeBubble, maxHeightFor } from '../../src/renderer/overlay/bubble-layout'
 
 describe('말풍선 배치', () => {
   it('글은 자르지 않는다: 줄임표(line-clamp)를 쓰지 않는다', () => {
@@ -50,6 +50,13 @@ describe('말풍선 배치', () => {
     // 높이가 모자람
     expect(placeBubble({ needAbove: 150, room: 80, wasSide: false, side: { dir: 'r', width: 200, need: 600, room: 500 } })).toBe('above')
     expect(placeBubble({ needAbove: 150, room: 80, wasSide: false, side: null })).toBe('above')
+  })
+
+  it('최대 높이는 자리에 따라 하나로 정해진다(위: 빈 자리, 최소 두 줄 / 옆: 작업 영역 높이)', () => {
+    expect(maxHeightFor('above', 100, 580, 27)).toBe(100)
+    expect(maxHeightFor('above', 10, 580, 27)).toBe(54)
+    expect(maxHeightFor('r', 100, 580, 27)).toBe(580)
+    expect(maxHeightFor('l', 100, 580, 27)).toBe(580)
   })
 
   it('옆에서 위로 돌아올 때는 여유를 더 둔다(경계에서 흔들리지 않는다)', () => {
