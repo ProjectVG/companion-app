@@ -29,6 +29,7 @@ import { engineLaunch, modelsDir, modelsLaunch, type Responder } from './supervi
 import { cleanupOrphan, recordEngine } from './supervisor/orphan'
 import { ProcessSupervisor } from './supervisor/process'
 import { fullscreenDetector } from './system/fullscreen'
+import { windowProbe } from './system/windows'
 import { createTray } from './system/tray'
 import { Visit } from './visit/visit'
 import { WindowManager } from './windows/manager'
@@ -293,6 +294,9 @@ async function main(): Promise<void> {
     },
     areaAt: (point) => screen.getDisplayNearestPoint(point).workArea,
     cursor: () => screen.getCursorScreenPoint(),
+    // 다른 프로그램의 창 위(O3). 좌표는 물리 픽셀로 오므로 DIP로 바꾼다.
+    windows: windowProbe({ toDip: (rect) => screen.screenToDipRect(null, rect) }),
+    sendCursor: (cursor) => windows.send(['overlay'], CHANNEL.overlayCursor, cursor),
     store, settings, hub,
     opened: () => void voice.ensure(),
   })
@@ -475,8 +479,12 @@ async function main(): Promise<void> {
     },
     overlayMenu: () => Menu.buildFromTemplate(overlayMenu({
       activity: store.current.overlay.activity, voiceEnabled: settings.current.voiceEnabled,
+      perch: store.current.overlay.perch, dock: store.current.overlay.dock,
       actions: {
         input: () => overlay.requestInput(),
+        perchFront: () => void overlay.perchOnFront(),
+        stepDown: () => overlay.stepDown(),
+        toggleDock: () => overlay.toggleDock(),
         activity: (kind, minutes) => void overlay.activity(kind, minutes),
         voice: (on) => {
           settings.update({ voiceEnabled: on })

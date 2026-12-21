@@ -37,6 +37,7 @@ const schema = z.object({
   overlayOnTop: z.boolean().default(true),
   overlayOutfit: z.string().max(60).default('auto'),
   overlayPosition: z.object({ x: z.number(), y: z.number() }).nullable().default(null),
+  overlayDock: z.enum(['', 'left', 'right']).default(''),
   overlayGreeted: z.boolean().default(false),
   /** 마지막으로 알린 서하 말의 시각. */
   notifiedAt: z.string().max(40).default(''),

@@ -55,6 +55,7 @@ export const overlay: OverlayApi = {
   menu: () => ipcRenderer.invoke(CHANNEL.overlayMenu),
   input: (open) => ipcRenderer.invoke(CHANNEL.overlayInput, { open }),
   openApp: () => ipcRenderer.invoke(CHANNEL.overlayOpenApp),
+  onCursor: (listener) => on(CHANNEL.overlayCursor, listener),
 }
 
 export const voice: VoiceApi = {

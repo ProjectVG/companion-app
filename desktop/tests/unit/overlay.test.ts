@@ -25,18 +25,18 @@ afterEach(() => {
 })
 
 describe('오버레이 자리', () => {
-  it('저장한 자리가 없으면 주 모니터 오른쪽 아래', () => {
-    expect(placeOverlay(null, 1, [PRIMARY])).toEqual({ x: 1920 - 420 - 24, y: 1040 - 640, width: 420, height: 640 })
+  it('저장한 자리가 없으면 주 모니터 오른쪽 아래(발 아래 그림자 여백만큼 작업 영역 밖으로 내려간다)', () => {
+    expect(placeOverlay(null, 1, [PRIMARY])).toEqual({ x: 1920 - 420 - 24, y: 1040 - 640 + 19, width: 420, height: 640 })
   })
 
   it('두 번째 모니터에 저장한 자리를 지키고, 그 모니터가 빠지면 주 모니터로', () => {
     const saved = { x: 2400, y: 40 }
     expect(placeOverlay(saved, 1, [PRIMARY, SECOND])).toMatchObject(saved)
-    expect(placeOverlay(saved, 1, [PRIMARY])).toMatchObject({ x: 1476, y: 400 })
+    expect(placeOverlay(saved, 1, [PRIMARY])).toMatchObject({ x: 1476, y: 419 })
   })
 
   it('작업 영역 밖으로 나가지 않고, 화면이 작으면 창을 줄인다', () => {
-    expect(placeOverlay({ x: 1800, y: 600 }, 1, [PRIMARY])).toMatchObject({ x: 1500, y: 400 })
+    expect(placeOverlay({ x: 1800, y: 600 }, 1, [PRIMARY])).toMatchObject({ x: 1500, y: 419 })
     expect(placeOverlay(null, 1.4, [SECOND])).toMatchObject({ height: 720 })
     expect(dragOverlay({ x: -50, y: 10 }, { x: 100, y: 100 }, 1, PRIMARY)).toMatchObject({ x: 0, y: 0 })
   })
@@ -216,7 +216,7 @@ describe('같이 있기 창', () => {
     expect(store.current.overlay).toMatchObject({ open: true, greet: 1 })
     controller.toggle()
     expect(store.current.overlay.leaving).toBe('bye')
-    await vi.advanceTimersByTimeAsync(2000)
+    await vi.advanceTimersByTimeAsync(2300) // 손 흔들고 내려가는 연출이 끝난 뒤
     expect(store.current.overlay.open).toBe(false)
     expect(windows[0]!.shown).toBe(false)
     expect(requests.map((request) => request.type)).toEqual(['session.start', 'session.end'])
