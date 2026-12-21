@@ -176,6 +176,8 @@ function guardTestWindow(window: BrowserWindow, kind: WindowKind): void {
   window.setBounds = (bounds, animate) => {
     const area = place()
     if (area) setBounds(fit(kind, { ...window.getBounds(), ...bounds }, area), animate)
+    // hidden: 창은 끝까지 보이지 않으므로 위치를 그대로 받아 준다(앉기·구석 같은 위치 논리를 시험하려면 필요하다).
+    else if (mode === 'hidden') setBounds({ ...window.getBounds(), ...bounds }, animate)
   }
   const show = () => {
     const area = place()

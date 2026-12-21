@@ -36,7 +36,7 @@ describe('장면 팩', () => {
     expect(scenes.map((scene) => scene.place)).toEqual(['shop', 'home'])
     const shop = scenes[0]!
     expect(shop.backgrounds.night).toBe('pack://pack/scenes/shop/bg-night.png')
-    expect(shop.objects).toHaveLength(5)
+    expect(shop.objects).toHaveLength(6)
     expect(shop.objects.find((o) => o.id === 'dust')).toMatchObject({ actor: 'cat', verbs: ['pet', 'look'] })
   })
 
@@ -56,7 +56,8 @@ describe('장면 팩', () => {
     expect(Object.keys(shop.layers)).toEqual(['day'])
     expect(shop.layers.day).toEqual({ back: 'pack://pack/scenes/shop/layers/back-day.png',
       mid: 'pack://pack/scenes/shop/layers/mid-day.png', front: 'pack://pack/scenes/shop/layers/front-day.png' })
-    expect(loadScenes(PACK).scenes[0]!.layers).toEqual({})
+    // 시험 팩(깊이층 day·night 두 시간대)은 두 시간대를 그대로 읽는다
+    expect(Object.keys(loadScenes(PACK).scenes[0]!.layers)).toEqual(['day', 'night'])
   })
 
   it('팩이 없거나 다른 캐릭터면 놀러 갈 곳이 없다', () => {

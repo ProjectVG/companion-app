@@ -8,8 +8,8 @@
     "night": "bg-night.png"
   },
   "size": [
-    960,
-    540
+    512,
+    288
   ],
   "character": {
     "anchor": [
@@ -79,20 +79,81 @@
       "id": "dust",
       "name": "먼지",
       "rect": [
-        0.73,
-        0.76,
-        0.11,
-        0.12
+        0.4831,
+        0.4359,
+        0.1174,
+        0.2242
       ],
+      "actor": "cat",
       "verbs": [
         "pet",
         "look"
       ],
-      "desc": "회색 고양이. 겁이 많다",
-      "actor": "cat"
+      "desc": "회색 고양이",
+      "sprite": {
+        "image": "cat.webp",
+        "frame": [
+          64,
+          64
+        ],
+        "rows": {
+          "sleep": {
+            "row": 0,
+            "frames": 4,
+            "fps": 3
+          },
+          "tail": {
+            "row": 1,
+            "frames": 6,
+            "fps": 8
+          },
+          "sit": {
+            "row": 2,
+            "frames": 4,
+            "fps": 3
+          },
+          "walk": {
+            "row": 3,
+            "frames": 8,
+            "fps": 10
+          }
+        },
+        "spots": [
+          [
+            0.4831,
+            0.4359,
+            0.1174,
+            0.2242
+          ],
+          [
+            0.5831,
+            0.5914,
+            0.1441,
+            0.2937
+          ]
+        ]
+      }
     }
   ],
   "ambient": {
-    "rain_overlay": true
+    "rain_overlay": true,
+    "window": [
+      0.1323,
+      0.2477,
+      0.2168,
+      0.293
+    ]
+  },
+  "layers": {
+    "day": {
+      "back": "layers/back-day.webp",
+      "mid": "layers/mid-day.webp",
+      "front": "layers/front-day.webp"
+    },
+    "night": {
+      "back": "layers/back-night.webp",
+      "mid": "layers/mid-night.webp",
+      "front": "layers/front-night.webp"
+    }
   }
 }

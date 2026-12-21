@@ -13,20 +13,27 @@ import { parseArgs } from 'node:util'
 import electron from 'electron'
 import { launch, quietArea, root, sleep, stray } from '../scripts/overlay-q/harness.mjs'
 
-const { values } = parseArgs({ options: { pack: { type: 'string' }, out: { type: 'string' }, ffmpeg: { type: 'string' }, seconds: { type: 'string' } } })
-if (!values.pack) throw new Error('--pack 필요')
+const { values } = parseArgs({ options: { pack: { type: 'string' }, out: { type: 'string' }, ffmpeg: { type: 'string' }, seconds: { type: 'string' },
+  'no-model': { type: 'boolean' }, display: { type: 'string' } } })
+// --no-model: Live2D 모델·Cubism Core 없이 도는 부분만(창 위치, 앉기·따라가기·떨어지기, 구석, CPU). 시선·표정·말풍선·프레임·퇴장 확인은 건너뛴다.
+// CI는 --no-model --display hidden으로 저장소의 시험 팩(tests/fixtures/scene-pack)을 쓴다.
+const NOMODEL = Boolean(values['no-model'])
+const DISPLAY = values.display ?? 'secondary'
+if (DISPLAY !== 'secondary' && DISPLAY !== 'hidden') throw new Error('--display는 secondary 또는 hidden')
+if (!values.pack && !NOMODEL) throw new Error('--pack 필요')
+const PACK = values.pack ?? 'tests/fixtures/scene-pack'
 const out = resolve(values.out ?? 'q-e2e')
 mkdirSync(out, { recursive: true })
-const SECONDS = Number(values.seconds ?? 12)
-const WORK = quietArea()
+const SECONDS = Number(values.seconds ?? (NOMODEL ? 6 : 12))
+const WORK = quietArea(DISPLAY)
 // 캡처·합성 영역: 보조 모니터의 아래 740px(소유자의 창이 위쪽에 열려 있을 수 있어 화면 녹화는 하지 않는다).
 const AREA = { x: WORK.x, y: WORK.y + WORK.height - 740, width: Math.min(1080, WORK.width), height: 740 }
 const HOME = { x: AREA.x + 330, y: AREA.y + 119 }
-const result = { area: AREA, work: WORK, cores: cpus().length, checks: [], measures: {} }
+const result = { noModel: NOMODEL, display: DISPLAY, skipped: NOMODEL ? ['O1 시선', 'O8 표정', '말하기 버튼', 'O7 말풍선', 'O5 퇴장·등장', 'O9 프레임'] : [], area: AREA, work: WORK, cores: cpus().length, checks: [], measures: {} }
 process.on('unhandledRejection', (reason) => { result.checks.push({ name: '처리되지 않은 오류', ok: false, detail: String(reason?.stack ?? reason) }); console.log('FAIL 처리되지 않은 오류', String(reason?.stack ?? reason)) })
 const check = (name, ok, detail) => { result.checks.push({ name, ok: !!ok, detail }); console.log(ok ? 'PASS' : 'FAIL', name, detail === undefined ? '' : JSON.stringify(detail)) }
 
-const h = await launch({ pack: values.pack, out, settings: { overlayPosition: HOME, overlayScale: 1 } })
+const h = await launch({ pack: PACK, out, display: DISPLAY, noModel: NOMODEL, settings: { overlayPosition: HOME, overlayScale: 1 } })
 let stage = null
 const finish = async (code) => {
   result.logs = h.logs.filter((line) => !/ log |\[CSM\]|info /.test(line)).slice(0, 30)
@@ -47,8 +54,8 @@ check('소리: 모든 창이 음소거', muted.length > 0 && muted.every(Boolean
 if (!muted.every(Boolean)) await finish(1)
 
 // ── 0. 화면 검사: 보조 모니터 밖에 창이 하나라도 있으면 바로 끝낸다 ──
-const strays = await stray(h.app)
-check('화면: 모든 창이 보조 모니터 안', strays.length === 0, strays)
+const strays = await stray(h.app, DISPLAY)
+check('화면: 모든 창이 보조 모니터 안(hidden이면 해당 없음)', strays.length === 0, strays)
 if (strays.length) await finish(1)
 
 const overlayPage = () => h.app.windows().find((page) => !page.isClosed() && page.url().includes('/overlay/index.html'))
@@ -112,12 +119,17 @@ function sampler(name, victim = () => null) {
 
 try {
   await sleep(2500)
+  {
+    // 창 위치: 저장해 둔 자리에 뜬다(모델 없이도 성립한다).
+    const b = await bounds()
+    check('창 위치: 저장한 자리에 오버레이 창이 뜬다', Math.abs(b.x - HOME.x) <= 3 && Math.abs(b.y - HOME.y) <= 3, { bounds: b, home: HOME })
+  }
   await hold('neutral')
   await h.cursor(away.x, away.y)
   await sleep(1200)
 
   // ── O1 시선: 커서를 머리 둘레로 옮겨 값과 클립을 남긴다 ──
-  {
+  if (!NOMODEL) {
     const b = await bounds()
     const head = { x: b.x + b.width / 2, y: b.y + 190 }
     const stop = sampler('gaze')
@@ -148,7 +160,7 @@ try {
   }
 
   // ── O8 표정 + 감정 효과 층: 네 표정을 이어서 보이고 효과가 실제로 그려지는지 센다 ──
-  {
+  if (!NOMODEL) {
     const stop = sampler('expressions')
     const fxSeen = {}
     const countFx = () => probe(() => document.querySelectorAll('.fx > *').length)
@@ -173,7 +185,7 @@ try {
   }
 
   // ── 말하기 버튼: 평소 숨김, 커서가 가까우면 보임 ──
-  {
+  if (!NOMODEL) {
     await h.cursor(away.x, away.y)
     await sleep(1800)
     const b = await bounds()
@@ -191,7 +203,7 @@ try {
   }
 
   // ── O7 말풍선: 창을 가장자리에 걸쳐도 작업 영역 안에 머문다 ──
-  {
+  if (!NOMODEL) {
     const size = { width: (await bounds()).width, height: (await bounds()).height }
     await hold('joy')
     const cases = [
@@ -343,7 +355,7 @@ try {
   }
 
   // ── O5 등장·퇴장 ──
-  {
+  if (!NOMODEL) {
     await hold('neutral')
     await h.cursor(away.x, away.y)
     const stop = sampler('enter-exit')
@@ -368,10 +380,11 @@ try {
   {
     const pids = await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w.webContents.getURL().includes('/overlay/'))?.webContents.getOSProcessId())
     const metrics = () => h.app.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, cpu: m.cpu.percentCPUUsage })))
-    await probe(() => { window.__ticks = 0; window.__companionStage.app.ticker.add(() => { window.__ticks += 1 }) })
+    if (!NOMODEL) await probe(() => { window.__ticks = 0; window.__companionStage.app.ticker.add(() => { window.__ticks += 1 }) })
     let lastTicks = 0
     let lastAt = Date.now()
     const fps = async () => {
+      if (NOMODEL) return 0
       const ticks = await probe(() => window.__ticks)
       const now = Date.now()
       const rate = ((ticks - lastTicks) * 1000) / (now - lastAt)
@@ -408,9 +421,9 @@ try {
     await h.cursor(away.x, away.y)
     await sleep(8000)
     await measure('still', null)
-    await measure('activeGaze', (t) => h.cursor(head.x + Math.cos(t * 1.6) * 320, head.y + Math.sin(t * 1.6) * 240))
+    if (!NOMODEL) await measure('activeGaze', (t) => h.cursor(head.x + Math.cos(t * 1.6) * 320, head.y + Math.sin(t * 1.6) * 240))
     await h.cursor(away.x, away.y)
-    await measure('speaking', (t) => probe((t) => window.__companionStage?.setMouth?.(Math.abs(Math.sin(t * 9)) * 0.7), t))
+    if (!NOMODEL) await measure('speaking', (t) => probe((t) => window.__companionStage?.setMouth?.(Math.abs(Math.sin(t * 9)) * 0.7), t))
     await probe(() => window.__companionStage?.setMouth?.(null))
     // ── O4 구석 숨기기: 바깥 가장자리로 끌어 넣고 커서가 다가오면 내밀고 멀어지면 숨는다. 숨은 채로 프레임 수도 잰다(12fps) ──
     await place({ ...(await bounds()), ...HOME })
@@ -433,8 +446,9 @@ try {
     check('O4 구석: 숨고, 커서가 오면 내밀고, 멀어지면 다시 숨는다', hiddenState.dock === 'right' && !hiddenState.peek && peekState.peek && !awayState.peek, { hiddenState, peekState, awayState })
       await measure('dockedHidden', null)
     const m = result.measures
-    check('O9 CPU: 모든 상황에서 한 코어의 5% 이하', Object.values(m).every((x) => x.oneCorePct <= 5), Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.oneCorePct])))
-    check('O9 프레임: 가만히 있으면 약 30fps, 움직이면 약 60fps, 숨으면 약 12fps', m.still.fps <= 36 && m.activeGaze.fps >= 55 && m.dockedHidden.fps <= 16, Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.fps])))
+    // 모델이 없는 CI 러너는 코어 수·부하가 들쭉날쭉해 값만 남기고, 넉넉한 한도(한 코어의 25%)로만 거른다.
+    check(`O9 CPU: 모든 상황에서 한 코어의 ${NOMODEL ? 25 : 5}% 이하`, Object.values(m).every((x) => x.oneCorePct <= (NOMODEL ? 25 : 5)), Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.oneCorePct])))
+    if (!NOMODEL) check('O9 프레임: 가만히 있으면 약 30fps, 움직이면 약 60fps, 숨으면 약 12fps', m.still.fps <= 36 && m.activeGaze.fps >= 55 && m.dockedHidden.fps <= 16, Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.fps])))
   }
   // O6 선명도: 배율 150%는 이 PC의 실제 배율을 바꾸지 않고는 같은 실행에서 만들 수 없어 --force-device-scale-factor 시험은 별도(scripts/overlay-q/shots.mjs --scale 1.5)로 둔다.
   const errors = h.logs.filter((line) => /pageerror| error /.test(line))
@@ -447,11 +461,11 @@ try {
 await h.close()
 if (stage) stage.kill()
 const py = process.platform === 'win32' ? 'python' : 'python3'
-for (const name of ['gaze', 'expressions', 'enter-exit', 'perch']) {
+for (const name of NOMODEL ? [] : ['gaze', 'expressions', 'enter-exit', 'perch']) {
   const r = spawnSync(py, [join(root, 'scripts', 'overlay-q', 'compose.py'), join(out, name), ...(values.ffmpeg ? ['--ffmpeg', values.ffmpeg] : [])], { encoding: 'utf8' })
   console.log(name, r.status === 0 ? 'clip ok' : `clip failed ${r.stderr?.slice(-200)}`)
 }
-spawnSync(py, [join(root, 'scripts', 'overlay-q', 'sheets.py'), out], { encoding: 'utf8', stdio: 'inherit' })
+if (!NOMODEL) spawnSync(py, [join(root, 'scripts', 'overlay-q', 'sheets.py'), out], { encoding: 'utf8', stdio: 'inherit' })
 result.logs = h.logs.filter((line) => !/ log |\[CSM\]|info /.test(line)).slice(0, 30)
 writeFileSync(join(out, 'e2e-result.json'), JSON.stringify(result, null, 2))
 const failed = result.checks.filter((c) => !c.ok)

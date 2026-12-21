@@ -1,4 +1,5 @@
 /** 놀러 가기 요청을 엔진의 L9 제어 요청으로 옮긴다. */
+import { randomUUID } from 'node:crypto'
 import type { AppError, Result } from '../../shared/ipc'
 import type { PlacesState, PlaceState, Scenes, VisitRequest } from '../../shared/visit'
 import type { EventHub } from '../hub/events'
@@ -16,13 +17,16 @@ export class Visit {
   /**
    * 화면 확인용 고정(개발·E2E 전용). COMPANION_VISIT_FORCE에 JSON을 주면 엔진의 시계와 영업시간 대신
    * 그 상태를 쓴다. 예: {"light":"evening","sky":"rain","open":true,"present":true}.
-   * 입장·행동·나가기는 엔진 없이 성공으로 답한다. 말하기는 엔진으로 간다.
+   * 입장·행동·나가기는 엔진 없이 성공으로 답한다. 말하기는 엔진으로 간다. 행동(물건 누르기)은 "그 물건을 봤다"는
+   * 말을 대신 보내 응답기(echo)의 답이 오는 흐름까지 확인할 수 있게 한다.
    */
   private forced(): (Partial<PlaceState> & { sky?: string | null }) | null {
     const raw = process.env.COMPANION_VISIT_FORCE
     if (!raw) return null
     try { return JSON.parse(raw) as Partial<PlaceState> & { sky?: string | null } } catch { return null }
   }
+
+  private forcedPlace: 'shop' | 'home' = 'shop'
 
   async handle(request: VisitRequest): Promise<Result<unknown>> {
     const force = this.forced()
@@ -32,8 +36,13 @@ export class Visit {
       switch (request.op) {
         case 'places':
           return { ok: true, data: { places: [state('shop'), state('home')], sky: force.sky ?? null } satisfies PlacesState }
-        case 'enter': return { ok: true, data: { sessionId: 'forced', greeting: false } }
-        case 'act': return { ok: true, data: { reacts: true } }
+        case 'enter':
+          this.forcedPlace = request.place
+          return { ok: true, data: { sessionId: 'forced', greeting: false } }
+        case 'act': {
+          await this.hub.sendInVisit(`${request.object}을(를) 봤어`, randomUUID(), this.forcedPlace)
+          return { ok: true, data: { reacts: true } }
+        }
         case 'leave': return { ok: true, data: { farewell: null } }
         default: break
       }
