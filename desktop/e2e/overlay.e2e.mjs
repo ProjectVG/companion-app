@@ -17,7 +17,7 @@ const { values } = parseArgs({ options: { pack: { type: 'string' }, out: { type:
 if (!values.pack) throw new Error('--pack 필요')
 const out = resolve(values.out ?? 'q-e2e')
 mkdirSync(out, { recursive: true })
-const SECONDS = Number(values.seconds ?? 20)
+const SECONDS = Number(values.seconds ?? 12)
 const WORK = quietArea()
 // 캡처·합성 영역: 보조 모니터의 아래 740px(소유자의 창이 위쪽에 열려 있을 수 있어 화면 녹화는 하지 않는다).
 const AREA = { x: WORK.x, y: WORK.y + WORK.height - 740, width: Math.min(1080, WORK.width), height: 740 }
@@ -35,6 +35,16 @@ const finish = async (code) => {
   if (stage) { stage.kill() }
   process.exit(code)
 }
+
+// ── 0-1. 오버레이가 내려져 있지 않은가(전체 화면·잠금·방해 금지면 커서·말풍선이 모두 멈춰 항목이 줄줄이 실패한다) ──
+const suppressed = await h.overlay.evaluate(async () => (await window.companion.state.snapshot()).data.state.overlay.suppressed)
+check('오버레이가 내려져 있지 않다(suppressed=false)', suppressed === false, { suppressed })
+if (suppressed !== false) await finish(1)
+
+// ── 0-2. 소리가 꺼져 있는가(가짜 음성이 스피커로 나오면 사용자가 괴롭다) ──
+const muted = await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed()).map((w) => w.webContents.isAudioMuted()))
+check('소리: 모든 창이 음소거', muted.length > 0 && muted.every(Boolean), muted)
+if (!muted.every(Boolean)) await finish(1)
 
 // ── 0. 화면 검사: 보조 모니터 밖에 창이 하나라도 있으면 바로 끝낸다 ──
 const strays = await stray(h.app)
@@ -194,7 +204,7 @@ try {
     const cut = []
     const trouble = []
     const SAY = '어, 왔네. 오늘 가게 쉬는 날이라 밖에 나와 있어. 너는 뭐 해? 점심은 먹었어? 나는 방금 먹었는데 아직 배가 불러.'
-    const LONG = SAY.repeat(4)
+    const LONG = `${SAY} ${SAY.slice(0, 45)}` // 한 쪽(90자)을 넘고 한 번에 보낼 수 있는(120자) 길이: 한 문장짜리 긴 글
     const bubbleInfo = () => probe(() => {
       const el = document.querySelector('.bubble')
       const p = el?.querySelector('p')
@@ -210,9 +220,12 @@ try {
         l: window.screen.availLeft, t: window.screen.availTop, r: window.screen.availLeft + window.screen.availWidth, b: window.screen.availTop + window.screen.availHeight,
         text: flow.textContent, rest: flow.querySelector('.rest')?.textContent ?? '', clipped: el.hasAttribute('data-clipped'),
         pHeight: p.clientHeight, flowHeight: flow.offsetHeight, lineHeight: parseFloat(getComputedStyle(p).lineHeight) || 27,
-        lastVisible: !!last && last.bottom <= pr.bottom + 1.5 }
+        lastVisible: !!last && last.bottom <= pr.bottom + 1.5,
+        // 원인 추적용: 보이는 높이(--vh)·최대 높이(--maxh)·자리·폭·스크롤
+        debug: { restLength: flow.querySelector('.rest')?.textContent.length ?? 0, vh: p.style.getPropertyValue('--vh'), maxh: p.style.getPropertyValue('--maxh'), side: el.dataset.side ?? 'above', boxWidth: Math.round(box.width), scrollTop: p.scrollTop, flowWidth: flow.offsetWidth } }
     })
-    const settle = async () => { for (let i = 0; i < 40; i += 1) { const r = await bubbleInfo(); if (r && r.rest === '') return r; await sleep(250) } return bubbleInfo() }
+    const settle = async () => { for (let i = 0; i < 160; i += 1) { const r = await bubbleInfo(); if (r && r.rest === '') return r; await sleep(250) } return bubbleInfo() }
+    // 긴 글은 글이 다 나오기까지(가짜 음성 길이) 오래 걸린다. 다 나온 뒤에 잰다.
     for (const [name, at, text] of [['short', { x: AREA.x + 300, y: AREA.y + 100 }, '응, 왔어.'], ['inside', { x: AREA.x + 300, y: AREA.y + 100 }, SAY],
       ...cases.slice(1).map(([n, a]) => [n, a, SAY]),
       // 아주 긴 글은 말이 끝나기까지 오래 걸려 뒤 말풍선을 막으므로 맨 마지막에 둔다.
@@ -230,9 +243,10 @@ try {
       if (r) {
         if (r.text !== text) trouble.push({ name, why: '글이 바뀜/잘림', text: r.text })
         if (!r.lastVisible) trouble.push({ name, why: '마지막 줄이 안 보임' })
+        // 넘치면(보이는 높이 < 글 높이) 반드시 앞부분이 밀려 올라가 있어야 한다.
+        if (r.pHeight < r.flowHeight - 3 && !r.clipped) trouble.push({ name, why: '글이 넘치는데 밀려 올라가지 않음', pHeight: r.pHeight, flowHeight: r.flowHeight, debug: r.debug })
         if (!r.clipped && Math.abs(r.pHeight - r.flowHeight) > 3) trouble.push({ name, why: '높이가 글보다 큼/작음', pHeight: r.pHeight, flowHeight: r.flowHeight })
         if (name === 'short' && r.pHeight > r.lineHeight * 1.3) trouble.push({ name, why: '한 줄 글인데 말풍선이 큼', pHeight: r.pHeight })
-        if (name === 'long' && !r.clipped) trouble.push({ name, why: '아주 긴 글인데 밀려 올라가지 않음' })
       }
       await shot(`bubble-${name}`)
     }
@@ -389,6 +403,8 @@ try {
     await hold('neutral')
     const b = await bounds()
     const head = { x: b.x + b.width / 2, y: b.y + 190 }
+    // 앞 시험의 말풍선이 남아 있으면 움직임으로 센다.
+    await probe(() => document.querySelector('.bubble button[aria-label]')?.click())
     await h.cursor(away.x, away.y)
     await sleep(8000)
     await measure('still', null)

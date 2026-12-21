@@ -4,6 +4,7 @@
 // 시험 규칙(소유자가 같은 PC를 쓴다): 실제 마우스·OS 드래그·포커스를 쓰지 않는다.
 //  - 커서는 COMPANION_FAKE_CURSOR=1로 메인에 좌표를 넣는다(h.cursor). 끌기는 IPC(overlay.drag)와 가짜 커서로 흉내 낸다.
 //  - 창은 COMPANION_TEST_DISPLAY=secondary로 주 화면이 아닌 모니터에 포커스 없이 띄운다(보조 모니터가 없으면 주 화면).
+//  - 소리는 모두 끈다: --mute-audio 인자와 (COMPANION_TEST_DISPLAY일 때) 메인의 webContents.setAudioMuted(true).
 //  - 녹화·캡처도 그 모니터 영역만 잡는다(h.area).
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -48,7 +49,7 @@ export async function launch({ pack, out, scale, extraEnv = {}, settings = {} })
   writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ onboarded: true, overlayPosition: fallback, ...settings }))
   const app = await _electron.launch({
     executablePath: electron,
-    args: [root, ...(scale ? [`--force-device-scale-factor=${scale}`] : [])],
+    args: [root, '--mute-audio', ...(scale ? [`--force-device-scale-factor=${scale}`] : [])],
     cwd: root,
     env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
       COMPANION_PACK_DIR: resolve(pack), COMPANION_OPEN_WINDOWS: 'overlay', COMPANION_FAKE_CURSOR: '1', COMPANION_TEST_DISPLAY: 'secondary', ...extraEnv },

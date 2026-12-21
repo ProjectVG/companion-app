@@ -9,7 +9,7 @@ import { partsFor } from '../character/parts'
 import { useMainState } from '../shared/useCompanion'
 import { Effects, FX_MS, type Fx } from './Effects'
 import { loadCubismCore } from './core'
-import { bubbleTop, needsSide, scrollFor, sideRoom, textRoom, visibleHeight } from './bubble-layout'
+import { MIN_SIDE_WIDTH, bubbleTop, maxHeightFor, placeBubble, scrollFor, sideRoom, textRoom, visibleHeight } from './bubble-layout'
 import { SentenceFeeder } from './sentences'
 import { TalkButton } from './TalkButton'
 import { Speaker, visibleChars, type Bubble } from './speaker'
@@ -33,6 +33,24 @@ interface Failure {
   needsSettings: boolean
 }
 
+/** 말풍선 글(p)의 보이는 높이(--vh)를 지금 레이아웃으로 다시 재고 밀어 올림·옅어짐을 맞춘다. 글이 나올 때와 폭이 바뀔 때마다 부른다. */
+function fitText(p: HTMLElement): void {
+  const flow = p.querySelector('.flow') as HTMLElement | null
+  const rest = p.querySelector('.rest') as HTMLElement | null
+  if (!flow) return
+  const pTop = p.getBoundingClientRect().top - p.scrollTop
+  const rects = rest?.getClientRects()
+  const first = rects && rects.length && rest?.textContent ? rects[0] : null
+  const lineHeight = parseFloat(getComputedStyle(p).lineHeight) || 22
+  const visible = visibleHeight(flow.offsetHeight, first ? { bottom: first.bottom - pTop, height: first.height } : null, lineHeight)
+  p.style.setProperty('--vh', `${visible.toFixed(1)}px`)
+  const max = parseFloat(p.style.getPropertyValue('--maxh'))
+  const shift = Number.isFinite(max) ? scrollFor(visible, max) : 0
+  p.scrollTop = shift
+  const box = p.parentElement
+  if (box) { if (shift > 0) box.dataset.clipped = ''; else delete box.dataset.clipped }
+}
+
 /**
  * 목소리에 맞춰 글이 나온다. 안 보이는 글도 자리를 차지해 폭은 처음부터 정해지고,
  * 높이는 나온 글만큼만 부드럽게 자란다(--vh). 최대 높이(--maxh)를 넘으면 앞부분이 위로 밀려 올라간다.
@@ -42,22 +60,15 @@ function TypedText({ bubble }: { bubble: Bubble }) {
   const [shown, setShown] = useState(() => visibleChars(bubble, performance.now()))
   const flow = useRef<HTMLSpanElement>(null)
   const rest = useRef<HTMLSpanElement>(null)
-  useLayoutEffect(() => {
-    const p = flow.current?.parentElement
-    if (!p || !flow.current) return
-    const pTop = p.getBoundingClientRect().top - p.scrollTop
-    const rects = rest.current?.getClientRects()
-    const first = rects && rects.length && rest.current?.textContent ? rects[0] : null
-    const lineHeight = parseFloat(getComputedStyle(p).lineHeight) || 22
-    const total = flow.current.offsetHeight
-    const visible = visibleHeight(total, first ? { bottom: first.bottom - pTop, height: first.height } : null, lineHeight)
-    p.style.setProperty('--vh', `${visible.toFixed(1)}px`)
-    const max = parseFloat(getComputedStyle(p).getPropertyValue('--maxh'))
-    const shift = Number.isFinite(max) ? scrollFor(visible, max) : 0
-    p.scrollTop = shift
-    const box = p.parentElement
-    if (box) { if (shift > 0) box.dataset.clipped = ''; else delete box.dataset.clipped }
-  })
+  const fit = () => { if (flow.current?.parentElement) fitText(flow.current.parentElement) }
+  useLayoutEffect(fit)
+  // 말풍선 폭이 바뀌어(옆으로 옮겨 가는 등) 글 높이가 달라지면 다시 맞춘다.
+  useEffect(() => {
+    if (!flow.current || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(fit)
+    observer.observe(flow.current)
+    return () => observer.disconnect()
+  }, [])
   useLayoutEffect(() => {
     if (!bubble.reveal || reducedMotion()) return setShown(bubble.text.length)
     let frame = 0
@@ -132,6 +143,7 @@ export function Overlay() {
     return new Promise((resolve) => {
       let started = false
       const finish = (ok: boolean) => {
+        clearTimeout(stall)
         offChunk()
         offEnd()
         cancelSound.current = null
@@ -153,8 +165,10 @@ export function Overlay() {
         if (started) onLength?.(audio.position().duration)
         void audio.finished().then(() => finish(started && !end.error))
       })
+      // 목소리가 거절하거나 아무 소리도 안 보내면 영영 기다리지 않는다(대화가 막힌다).
+      const stall = setTimeout(() => { if (!started) { void window.companion.voice!.stop(); finish(false) } }, 15_000)
       cancelSound.current = () => finish(false)
-      void window.companion.voice!.say(streamId, text)
+      void window.companion.voice!.say(streamId, text).then((result) => { if (!result.ok) finish(false) }, () => finish(false))
     })
   }
 
@@ -233,6 +247,7 @@ export function Overlay() {
     const lineHeight = (text && parseFloat(getComputedStyle(text).lineHeight)) || 27
     const setMax = (max: number) => {
       if (!text) return
+      if (box.dataset.maxh !== max.toFixed(0)) box.dataset.maxh = max.toFixed(0)
       text.style.setProperty('--maxh', `${max.toFixed(0)}px`)
       const visible = parseFloat(text.style.getPropertyValue('--vh'))
       const shift = Number.isFinite(visible) ? scrollFor(visible, max) : 0
@@ -245,20 +260,29 @@ export function Overlay() {
       return { w: box.offsetWidth, h: box.offsetHeight }
     }
     const room = textRoom(headTop, topLimit, hasLink)
-    setMax(Math.max(room, lineHeight * 2))
-    let { w, h } = measure(hi - lo)
-    // 머리 위에 두 줄도 못 들어가면 캐릭터 옆으로. 옆에서 위로 돌아올 때는 여유를 더 둬서 경계에서 흔들리지 않게 한다.
+    const flow = text?.querySelector('.flow') as HTMLElement | null
+    // 최대 높이는 자리를 정한 뒤 한 번만 쓴다. 중간 값을 쓰고 레이아웃을 읽으면 높이 전환이 프레임마다 다시 시작돼 목표에 닿지 못한다.
+    let { w } = measure(hi - lo)
+    const needAbove = flow ? flow.offsetHeight : 0
+    // 머리 위에 글이 다 안 들어가면 캐릭터 옆(넓은 쪽)에 최대폭으로 둔다. 옆에도 안 되면 위에서 앞부분이 밀려 올라간다.
     let mode: 'above' | 'l' | 'r' = 'above'
-    if (needsSide(room - (state.mode === 'above' ? 0 : lineHeight * 0.7), lineHeight)) {
+    if (needAbove > room - (state.mode === 'above' ? 0 : 16)) {
       const right = hi - (head + body * 0.6) - 14
       const left = head - body * 0.6 - 14 - lo
-      const best = Math.max(right, left)
-      if (best >= 140) {
-        mode = right >= left ? 'r' : 'l'
-        setMax(sideRoom(topLimit, bottomLimit, hasLink))
-        ;({ w, h } = measure(best))
+      const dir = right >= left ? 'r' : 'l'
+      const width = Math.max(right, left)
+      const sideMax = sideRoom(topLimit, bottomLimit, hasLink)
+      let need = Infinity
+      if (width >= MIN_SIDE_WIDTH) {
+        measure(width)
+        need = flow ? flow.offsetHeight : 0
       }
+      mode = placeBubble({ needAbove, room, wasSide: state.mode !== 'above', side: { dir, width, need, room: sideMax } })
+      ;({ w } = measure(mode === 'above' ? hi - lo : width))
     }
+    if (text) fitText(text) // 폭이 바뀐 뒤의 글 높이로 보이는 높이를 다시 잰다
+    setMax(maxHeightFor(mode, room, sideRoom(topLimit, bottomLimit, hasLink), lineHeight))
+    const h = box.offsetHeight
     state.mode = mode
 
     let x: number

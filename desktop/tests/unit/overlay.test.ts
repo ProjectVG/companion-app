@@ -111,7 +111,7 @@ describe('말풍선과 목소리', () => {
 
 describe('연출', () => {
   const input: DirectorInput = { activity: 'shop', mood: 'neutral', together: 'idle', listening: false,
-    thinking: false, speaking: false, mouth: 0, pointer: null }
+    thinking: false, speaking: false, mouth: 0, pointer: null, hour: 14 }
   const seeded = () => {
     let seed = 7
     return () => (seed = (seed * 16807) % 2147483647) / 2147483647

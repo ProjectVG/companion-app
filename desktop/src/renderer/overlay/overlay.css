@@ -81,7 +81,7 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; position
 .bubble[data-pinned] { outline: 2px solid var(--amber); }
 .bubble p { position: relative; margin: 0; overflow: hidden; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; cursor: pointer;
   /* 높이는 나온 글(--vh)에 맞고 최대 높이(--maxh)를 넘지 않는다. 글이 늘 때 부드럽게 자란다. */
-  height: min(var(--vh, 1.4em), var(--maxh, 9999px)); transition: height var(--d-base, 220ms) var(--ease-out); scroll-behavior: smooth; }
+  height: min(var(--vh, 1.4em), var(--maxh, 9999px)); transition: height var(--d-base, 220ms) var(--ease-out); }
 .bubble p .flow { display: block; }
 /* 넘쳐 앞부분이 밀려 올라갔으면 위쪽을 옅게. */
 .bubble[data-clipped] p { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px); mask-image: linear-gradient(to bottom, transparent 0, #000 22px); }
@@ -93,7 +93,7 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; position
   .stage, .shadow, .bubble { animation: none; }
   .stage[data-leaving] { transition: opacity 120ms; opacity: 0; transform: none; }
   .bubble { animation: bubble-fade 120ms linear backwards; }
-  .bubble p { transition: none; scroll-behavior: auto; }
+  .bubble p { transition: none; }
   @keyframes bubble-fade { from { opacity: 0; } }
 }
 

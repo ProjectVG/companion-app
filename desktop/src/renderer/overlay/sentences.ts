@@ -3,7 +3,7 @@ export const MAX_SENTENCE = 120
 
 const END = /[.!?…~。！？]+["')\]]*(\s|$)|\n+/g
 
-function cut(text: string): string[] {
+export function cut(text: string): string[] {
   const out: string[] = []
   let rest = text.trim()
   while (rest.length > MAX_SENTENCE) {

@@ -29,7 +29,7 @@ const check = (name, ok, detail = '') => { checks.push({ name, ok: !!ok, detail 
 
 const app = await _electron.launch({
   executablePath: electron,
-  args: [root],
+  args: [root, '--mute-audio'],
   cwd: root,
   env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
     COMPANION_PACK_DIR: pack, COMPANION_TEST_DISPLAY: display },
