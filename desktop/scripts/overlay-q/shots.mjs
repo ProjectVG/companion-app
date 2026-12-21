@@ -14,12 +14,23 @@ const shot = (name) => h.overlay.screenshot({ path: join(out, `${name}${tag}.png
 try {
   await sleep(2500)
   await shot('idle')
-  // 표정 세 개: 시각을 낮으로 고정하고 감정을 바꾼다.
+  // 표정: 시각을 낮으로 고정하고 감정을 바꾼다. 효과(만푸)는 짧게 나타나므로 바꾼 뒤 여러 시점에 찍는다.
+  const frames = [0.8, 1.5, 2.4, 3.6]
   for (const [name, mood] of [['joy', 'joy'], ['sorry', 'dismay'], ['sleepy', 'sleepy'], ['neutral', 'neutral']]) {
     await h.overlay.evaluate(({ mood }) => window.__overlayProbe.override({ mood, hour: 14, activity: 'day_off', pointer: null }), { mood })
-    await sleep(3200)
-    await shot(`expr-${name}`)
+    let waited = 0
+    for (const at of frames) {
+      await sleep((at - waited) * 1000)
+      waited = at
+      await shot(`expr-${name}-${at}`)
+    }
   }
+  // 놀람: 앉은 창이 사라져 떨어질 때의 반응.
+  await h.overlay.evaluate(() => window.__overlayProbe.override({ mood: 'neutral', hour: 14, activity: 'day_off', pointer: null }))
+  await sleep(2500)
+  await h.overlay.evaluate(() => window.__overlayProbe.react('startle'))
+  await sleep(450)
+  await shot('expr-surprise-0.45')
 } finally {
   console.log(h.logs.filter((line) => !line.includes('info')).slice(0, 20).join('\n'))
   await h.close()

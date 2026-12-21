@@ -1,5 +1,11 @@
 // 같이 있기 확인용 공통 실행기: 빌드한 앱을 개인 시험 팩으로 띄우고 오버레이 창을 돌려준다.
 // 가짜 TTS·echo 응답기라 모델 호출이 없다. 데이터 폴더는 --out 아래에만 쓴다.
+//
+// 시험 규칙(소유자가 같은 PC를 쓴다): 실제 마우스·OS 드래그·포커스를 쓰지 않는다.
+//  - 커서는 COMPANION_FAKE_CURSOR=1로 메인에 좌표를 넣는다(h.cursor). 끌기는 IPC(overlay.drag)와 가짜 커서로 흉내 낸다.
+//  - 창은 COMPANION_TEST_QUIET=1로 주 화면이 아닌 모니터에 포커스 없이 띄운다(보조 모니터가 없으면 주 화면).
+//  - 녹화·캡처도 그 모니터 영역만 잡는다(h.area).
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,19 +15,36 @@ import electron from 'electron'
 export const root = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
+/** 모니터 목록(주 화면 여부, 배율, 영역). */
+export function displays() {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'ELECTRON_RUN_AS_NODE'))
+  const text = execFileSync(electron, [join(root, 'scripts', 'overlay-q', 'displays.cjs')], { encoding: 'utf8', env })
+  return JSON.parse(text.split('\n').find((line) => line.startsWith('DISPLAYS '))?.slice(9) ?? '[]')
+}
+
+/** 시험 창을 둘 작업 영역: 주 화면이 아닌 모니터, 없으면 주 화면. */
+export function quietArea() {
+  const all = displays()
+  return (all.find((display) => !display.primary) ?? all[0]).workArea
+}
+
 export async function launch({ pack, out, scale, extraEnv = {}, settings = {} }) {
+  const area = quietArea()
+  const fallback = { x: area.x + area.width - 450, y: area.y + area.height - 700 }
   const data = join(out, 'data')
   rmSync(data, { recursive: true, force: true })
   mkdirSync(data, { recursive: true })
-  writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ onboarded: true, ...settings }))
+  writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ onboarded: true, overlayPosition: fallback, ...settings }))
   const app = await _electron.launch({
     executablePath: electron,
     args: [root, ...(scale ? [`--force-device-scale-factor=${scale}`] : [])],
     cwd: root,
     env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
-      COMPANION_PACK_DIR: resolve(pack), COMPANION_OPEN_WINDOWS: 'overlay', ...extraEnv },
+      COMPANION_PACK_DIR: resolve(pack), COMPANION_OPEN_WINDOWS: 'overlay', COMPANION_FAKE_CURSOR: '1', COMPANION_TEST_QUIET: '1', ...extraEnv },
   })
-  app.process().stdout?.on('data', (chunk) => { if (process.env.COMPANION_DEBUG_PERCH) process.stdout.write(String(chunk)) })
+  /** 메인 프로세스의 커서 공급원에 좌표를 넣는다(화면 좌표). 실제 커서는 움직이지 않는다. */
+  const cursor = (x, y) => app.evaluate((_, point) => { globalThis.__fakeCursor = point }, { x: Math.round(x), y: Math.round(y) })
+  await cursor(area.x + area.width / 2, area.y + area.height / 2)
   const windowOf = async (name) => {
     for (let i = 0; i < 300; i += 1) {
       const page = app.windows().find((candidate) => candidate.url().includes(`/${name}/index.html`))
@@ -50,5 +73,16 @@ export async function launch({ pack, out, scale, extraEnv = {}, settings = {} })
     await app.evaluate(({ app }) => app.quit()).catch(() => {})
     await app.close().catch(() => {})
   }
-  return { app, main, overlay, logs, info, close, windowOf }
+  /** 오버레이 창을 IPC로 끈다(가짜 커서를 단계별로 옮긴다). 실제 마우스는 쓰지 않는다. */
+  const drag = async (from, to, steps = 24) => {
+    await cursor(from.x, from.y)
+    await overlay.evaluate(() => window.companion.overlay.drag('start'))
+    for (let i = 1; i <= steps; i += 1) {
+      await cursor(from.x + (to.x - from.x) * (i / steps), from.y + (to.y - from.y) * (i / steps))
+      await overlay.evaluate(() => window.companion.overlay.drag('move'))
+      await sleep(16)
+    }
+    await overlay.evaluate(() => window.companion.overlay.drag('end'))
+  }
+  return { app, main, overlay, logs, info, close, windowOf, area, cursor, drag }
 }

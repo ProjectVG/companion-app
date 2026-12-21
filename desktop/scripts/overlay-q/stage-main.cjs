@@ -1,6 +1,6 @@
 // 확인용 무대(별도 Electron 프로세스): 화면 녹화에 사용자의 실제 화면이 찍히지 않도록 단색 배경 창을 깔고,
 // 그 위에 "시험 창" 하나를 둔다. 오버레이는 다른 프로세스의 창 위에만 앉으므로 이 창이 별도 프로세스여야 한다.
-// stdin으로 한 줄에 JSON 명령 하나: {"move":{"x":..,"y":..}} {"glide":{"x":..,"y":..,"ms":..}} {"close":1} {"quit":1}
+// 명령은 --cmd 파일에 한 줄에 JSON 하나씩 적는다(포커스를 빼앗지 않게 showInactive로 띄운다. 시험 창은 오버레이가 "앉을 수 있는 창"으로 읽어야 하므로 focusable이다. 배경 창만 focusable:false): {"move":{"x":..,"y":..}} {"glide":{"x":..,"y":..,"ms":..}} {"close":1} {"quit":1}
 // stdout으로 준비되면 {"ready":{"back":{...},"win":{...}}}를 한 줄 낸다.
 const { app, BrowserWindow, screen } = require('electron')
 const fs = require('node:fs')
@@ -35,7 +35,8 @@ app.whenReady().then(() => {
         '<div style="height:10px;width:88%;background:#e9e6df;border-radius:5px;margin-bottom:10px"></div>'.repeat(7)`)
     })
     victim.once('ready-to-show', () => {
-      victim.show()
+      victim.showInactive()
+      victim.moveTop()
       send({ ready: { back: back.getBounds(), win: victim.getBounds() } })
     })
   }

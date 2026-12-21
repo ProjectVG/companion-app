@@ -1,26 +1,26 @@
 // 창 위에 앉기(O3) 확인: 시험 창(다른 프로세스)을 띄우고 캐릭터를 끌어다 놓으면 앉고, 창을 끌면 따라 움직이고,
-// 창을 닫으면 작업 표시줄 쪽으로 내려앉는다. --record면 단색 배경 위에서 화면을 10초 녹화한다.
+// 창을 닫으면 작업 표시줄 쪽으로 내려앉는다. --record면 합성용 프레임(frames/)을 남긴다. python compose.py <out>로 영상을 만든다.
 //   npm run build && node scripts/overlay-q/perch.mjs --pack <팩 폴더> --out <폴더> [--record]
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import electron from 'electron'
-import { launch, root, sleep } from './harness.mjs'
+import { launch, quietArea, root, sleep } from './harness.mjs'
 
 const { values } = parseArgs({ options: { pack: { type: 'string' }, out: { type: 'string' }, record: { type: 'boolean' } } })
 const out = resolve(values.out ?? 'q-out')
 mkdirSync(out, { recursive: true })
-const mouseScript = join(root, 'scripts', 'r0', 'mouse.ps1')
-const mouse = (...args) => execFileSync('pwsh', ['-NoProfile', '-File', mouseScript, ...args.map(String)], { encoding: 'utf8' }).trim()
-const FFMPEG = process.env.FFMPEG ?? 'ffmpeg'
 
-// 배경 창이 덮는 영역(물리 픽셀 = DIP, 배율 100% 가정). 이 안만 녹화한다.
-const AREA = { x: 60, y: 0, width: 1400, height: 1032 }
+// 배경 창이 덮는 영역(물리 픽셀 = DIP, 배율 100% 가정): 주 화면이 아닌 모니터의 아래쪽. 이 안만 녹화한다.
+// 실제 마우스·주 화면·포커스는 쓰지 않는다(harness.mjs 머리말).
+const WORK = quietArea()
+// 아래쪽 740px만 쓴다: 소유자의 창이 위쪽에 열려 있을 수 있어 녹화에 찍히지 않게 피한다(녹화 뒤에는 프레임을 보고 확인한다).
+const AREA = { x: WORK.x, y: WORK.y + WORK.height - 740, width: Math.min(1080, WORK.width), height: 740 }
 const cmdFile = join(out, 'stage-cmd.jsonl')
 writeFileSync(cmdFile, '')
-const stage = spawn(electron, [join(root, 'scripts', 'overlay-q', 'stage-main.cjs'), `--area=${JSON.stringify(AREA)}`, `--win=${JSON.stringify({ x: 520, y: 620, width: 560, height: 340 })}`, `--cmd=${cmdFile}`], {
+const stage = spawn(electron, [join(root, 'scripts', 'overlay-q', 'stage-main.cjs'), `--area=${JSON.stringify(AREA)}`, `--win=${JSON.stringify({ x: AREA.x + 300, y: AREA.y + 380, width: 560, height: 340 })}`, `--cmd=${cmdFile}`], {
   stdio: ['ignore', 'pipe', 'inherit'], env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'ELECTRON_RUN_AS_NODE')) })
 const events = []
 const waiters = []
@@ -39,39 +39,49 @@ const next = (key) => new Promise((resolve) => {
 const command = (message) => appendFileSync(cmdFile, `${JSON.stringify(message)}\n`)
 
 const result = { steps: [] }
-let recorder
 try {
   const ready = await next('ready')
   result.stage = ready
-  const h = await launch({ pack: values.pack, out, settings: { overlayPosition: { x: 1000, y: 60 }, overlayScale: 0.8 } })
+  const h = await launch({ pack: values.pack, out, settings: { overlayPosition: { x: AREA.x + 700, y: AREA.y + 20 }, overlayScale: 0.6 } })
   try {
     await sleep(1500)
     const info = async () => (await h.info()).bounds
     const dragTo = async (cursor, from) => {
       const b = await info()
       const grab = from ?? { x: b.x + b.width / 2, y: b.y + b.height * 0.6 }
-      mouse('move', grab.x, grab.y)
-      await sleep(80)
-      await h.overlay.evaluate(() => window.companion.overlay.drag('start'))
-      const steps = 24
-      for (let i = 1; i <= steps; i += 1) {
-        const u = i / steps
-        mouse('move', Math.round(grab.x + (cursor.x - grab.x) * u), Math.round(grab.y + (cursor.y - grab.y) * u))
-        await h.overlay.evaluate(() => window.companion.overlay.drag('move'))
-        await sleep(16)
-      }
-      await h.overlay.evaluate(() => window.companion.overlay.drag('end'))
+      await h.drag(grab, cursor)
       return grab
     }
-    const record = (name, seconds) => {
-      if (!values.record) return
-      recorder = spawn(FFMPEG, ['-y', '-f', 'gdigrab', '-framerate', '30', '-offset_x', String(AREA.x), '-offset_y', String(AREA.y),
-        '-video_size', `${AREA.width}x${AREA.height}`, '-i', 'desktop', '-t', String(seconds), '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
-        '-crf', '20', join(out, `${name}.mp4`)], { stdio: 'ignore' })
+    // 화면 녹화 대신 합성 프레임: 보조 모니터에 소유자의 창이 열려 있을 수 있어 화면을 찍지 않는다.
+    // 오버레이 페이지를 투명 PNG로 캡처하고(소유자 화면이 섞이지 않는다) 오버레이·시험 창의 위치를 함께 남기면
+    // compose.py가 단색 배경 위에 합쳐 영상으로 만든다.
+    const track = { win: { ...ready.win }, glide: null, open: true }
+    const victimAt = (now) => {
+      if (!track.open) return null
+      const g = track.glide
+      if (!g) return { ...track.win }
+      const u = Math.min(1, (now - g.start) / g.ms)
+      const e = u * u * (3 - 2 * u)
+      return { ...track.win, x: Math.round(g.from.x + (g.to.x - g.from.x) * e), y: Math.round(g.from.y + (g.to.y - g.from.y) * e) }
     }
-    const saved = mouse('get').split(' ')
-
-    record('perch', 13)
+    const samples = []
+    let sampling = false
+    let sampler = Promise.resolve()
+    const record = () => {
+      if (!values.record) return
+      mkdirSync(join(out, 'frames'), { recursive: true })
+      sampling = true
+      sampler = (async () => {
+        for (let i = 0; sampling; i += 1) {
+          const [bounds, png] = await Promise.all([info(), h.overlay.screenshot({ omitBackground: true })])
+          const at = Date.now()
+          writeFileSync(join(out, 'frames', `o${i}.png`), png)
+          samples.push({ i, at, overlay: bounds, victim: victimAt(at) })
+          await sleep(30)
+        }
+      })()
+    }
+    record()
     await sleep(500)
     // 1) 시험 창 위 가장자리로 끌어다 놓는다. 발이 40px 안이면 앉는다.
     const win = ready.win
@@ -88,7 +98,8 @@ try {
       state: await h.overlay.evaluate(async () => (await window.companion.state.snapshot()).data.state.overlay.perch) })
     // 2) 시험 창을 끈다: 따라오는지(발과 가장자리 간격)를 재 본다.
     const gaps = []
-    command({ glide: { x: win.x - 260, y: win.y + 90, ms: 1400 } })
+    command({ glide: { x: win.x - 260, y: win.y + 20, ms: 1400 } })
+    track.glide = { from: { x: win.x, y: win.y }, to: { x: win.x - 260, y: win.y + 20 }, ms: 1400, start: Date.now() }
     const t0 = Date.now()
     while (Date.now() - t0 < 1500) {
       const o = await info()
@@ -104,6 +115,7 @@ try {
     // 3) 창을 닫는다: 내려앉는다.
     command({ close: 1 })
     await next('closed')
+    track.open = false
     const falling = []
     for (let i = 0; i < 16; i += 1) {
       falling.push((await info()).y)
@@ -114,8 +126,9 @@ try {
     const area = (await h.info()).workArea
     result.steps.push({ step: 'closed_and_fell', y: falling, landedFeet: landed.y + landed.height - pad, ground: area.y + area.height,
       state: await h.overlay.evaluate(async () => (await window.companion.state.snapshot()).data.state.overlay.perch) })
-    mouse('move', saved[0], saved[1])
-    if (recorder) await new Promise((done) => recorder.on('exit', done))
+    sampling = false
+    await sampler
+    if (samples.length) writeFileSync(join(out, 'frames', 'frames.json'), JSON.stringify({ area: AREA, work: WORK, samples }))
   } finally {
     result.logs = h.logs.filter((line) => !/ log |\[CSM\]/.test(line))
     await h.close()
