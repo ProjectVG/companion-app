@@ -18,6 +18,7 @@
 | [로드맵](roadmap.md) | R0~R7 순서와 이유 |
 | [요구사항 변경](requirements-delta.md) | PRD·마일스톤·인수 기준에 넣은 항목 (2026-12-14 반영) |
 | [R0 실측 뒤 결정](r0-decisions.md) | Live2D 라이브러리, 오버레이 CSP, 메모리 예산, whisper 정밀도, VRAM 단계, 음성 시작 시한 |
+| [제품 품질 기준](quality-bar.md) | 같이 있기·놀러 가기가 시안 수준에 머문 원인, Blender 툰 렌더 장면, 오버레이 연출, 눈으로 보는 기준표 V1~V10·O1~O9 |
 | [R3 실측](r3-findings.md) | 같이 있기 확인 결과, 고친 것, 확인하지 못한 것 |
 | [R4 실측](r4-findings.md) | 통화의 CER·지연 값, 설계와 달라진 점, 확인하지 못한 것 |
 | [시안](mockup/index.html) | 디자인 시스템을 적용한 고해상도 시안 |
