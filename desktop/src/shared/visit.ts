@@ -30,6 +30,15 @@ export interface PlacesState {
   sky: string | null
 }
 
+/** 먼지 스프라이트 시트. rows의 키는 sleep·tail·sit·walk. 칸은 frame 크기, 한 행이 동작 하나다. */
+export interface CatSprite {
+  image: string
+  frame: [number, number]
+  rows: Record<string, { row: number; frames: number; fps: number }>
+  /** 먼지가 앉는 자리들(칸 전체의 화면 비율 [x, y, 너비, 높이]). 걸어서 옮겨 다닌다. */
+  spots: Array<[number, number, number, number]>
+}
+
 export interface SceneObject {
   id: string
   name: string
@@ -37,6 +46,8 @@ export interface SceneObject {
   rect: [number, number, number, number]
   image: string | null
   actor: 'cat' | null
+  /** 먼지의 그림. 없으면 화면이 도형 고양이를 그린다. */
+  sprite: CatSprite | null
   verbs: Verb[]
   desc: string
 }

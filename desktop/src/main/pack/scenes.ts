@@ -6,7 +6,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import type { Light, Place, Scene, Scenes } from '../../shared/visit'
+import type { CatSprite, Light, Place, Scene, Scenes } from '../../shared/visit'
 import { packUrl, resolvePackFile } from './path'
 
 const PLACES: Place[] = ['shop', 'home']
@@ -27,6 +27,12 @@ const sceneSchema = z.object({
     rect: z.tuple([ratio, ratio, ratio, ratio]),
     image: file.optional(),
     actor: z.literal('cat').optional(),
+    sprite: z.object({
+      image: file,
+      frame: z.tuple([z.int().positive(), z.int().positive()]),
+      rows: z.record(z.string(), z.object({ row: z.int().min(0), frames: z.int().positive().max(32), fps: z.number().positive().max(30) })),
+      spots: z.array(z.tuple([ratio, ratio, ratio, ratio])).min(1).max(8),
+    }).optional(),
     verbs: z.array(z.enum(['look', 'pet'])).min(1),
     desc: z.string().min(1).max(80),
   })),
@@ -101,12 +107,20 @@ function loadScene(packDir: string, place: Place): Scene | null {
     character: data.character,
     objects: data.objects.map((o) => ({
       id: o.id, name: o.name, rect: o.rect, verbs: o.verbs, desc: o.desc,
-      image: o.image ? url(o.image) : null, actor: o.actor ?? null,
+      image: o.image ? url(o.image) : null, actor: o.actor ?? null, sprite: sprite(o.sprite, url),
     })),
     rain: data.ambient?.rain_overlay ?? false,
     window: data.ambient?.window ?? null,
     layers,
   }
+}
+
+/** 스프라이트 시트 파일이 없으면 null(화면이 도형 고양이로 돌아간다). 동작 네 가지가 다 있어야 쓴다. */
+function sprite(data: z.infer<typeof sceneSchema>['objects'][number]['sprite'], url: (name: string) => string | null): CatSprite | null {
+  if (!data) return null
+  const image = url(data.image)
+  if (!image || !['sleep', 'tail', 'sit', 'walk'].every((name) => data.rows[name])) return null
+  return { image, frame: data.frame, rows: data.rows, spots: data.spots }
 }
 
 /** avatar/faces/{옷}-neutral.png. 없으면 화면이 자리 표시를 그린다. */

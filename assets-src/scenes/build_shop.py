@@ -343,6 +343,8 @@ def stand_in():
 from defs_shop import OBJECTS  # noqa: E402
 SEOHA_FOOT = (1.55, 3.85, 0.0)
 CAT_BOX = ((-1.42, FAR - 0.42, 1.0), (-0.88, FAR - 0.1, 1.38))
+# 먼지가 앉는 자리(발 위치): 방석, 창턱 오른쪽
+CAT_SPOTS = [(-1.15, FAR - 0.22, 1.025), (-0.62, FAR - 0.22, 0.95)]
 
 
 def meta():
@@ -352,6 +354,8 @@ def meta():
     return {
         'character': {'anchor': foot, 'scale': round((foot[1] - head[1]) * 1.06, 3)},
         'cat': L.region_rect(*CAT_BOX),
+        'cat_spots': [L.region_rect((x - 0.315, y, z - 0.0756), (x + 0.315, y, z + 0.5544)) for x, y, z in CAT_SPOTS],
+        'window': L.region_rect((-2.95, FAR, 0.9), (-0.45, FAR, 2.55)),
     }
 
 
@@ -364,6 +368,9 @@ def main():
     L.make_camera(*CAMERA, lens=LENS)
     os.makedirs(out, exist_ok=True)
     times = L.TIMES if which == 'all' else (which,)
+    if mode == 'meta':   # 렌더 없이 화면 좌표만(scene.json의 ambient.window 등)
+        L.json.dump(meta(), open(os.path.join(out, 'meta.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1)
+        return
     if final:
         L.json.dump(meta(), open(os.path.join(out, 'meta.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1)
         L.render_all(out, apply_time, rig, [o[0] for o in OBJECTS], times)

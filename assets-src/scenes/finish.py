@@ -44,9 +44,16 @@ for oid, name, desc, verbs in defs.OBJECTS:
     objects.append({'id': oid, 'name': name, 'rect': [round(box[0] / W, 4), round(box[1] / H, 4), round((box[2] - box[0]) / W, 4), round((box[3] - box[1]) / H, 4)],
                     'image': f'objects/{oid}.webp', 'verbs': verbs, 'desc': desc})
 cat = meta['cat']
-objects.append({'id': 'dust', 'name': '먼지', 'rect': cat, 'actor': 'cat', 'verbs': ['pet', 'look'], 'desc': '회색 고양이'})
+dust = {'id': 'dust', 'name': '먼지', 'rect': cat, 'actor': 'cat', 'verbs': ['pet', 'look'], 'desc': '회색 고양이'}
+cat_dir = os.environ.get('CAT_DIR', 'D:/workspace/Project/AIChat/scene-out/cat')
+if os.path.exists(os.path.join(cat_dir, 'cat.json')) and meta.get('cat_spots'):
+    info = json.load(open(os.path.join(cat_dir, 'cat.json'), encoding='utf8'))
+    Image.open(os.path.join(cat_dir, 'cat.png')).convert('RGBA').save(os.path.join(dst, 'cat.webp'), quality=92, method=6, exact=True)
+    dust['rect'] = meta['cat_spots'][0]
+    dust['sprite'] = {'image': 'cat.webp', 'frame': info['frame'], 'rows': info['rows'], 'spots': meta['cat_spots']}
+objects.append(dust)
 scene = {'place': place, 'name': defs.NAME, 'backgrounds': backgrounds, 'size': [W, H],
-         'character': meta['character'], 'objects': objects, 'ambient': {'rain_overlay': True},
+         'character': meta['character'], 'objects': objects, 'ambient': {'rain_overlay': True, 'window': meta.get('window')},
          'layers': {t: {l: f'layers/{l}-{t}.webp' for l in ('back', 'mid', 'front')} for t in backgrounds}}
 json.dump(scene, open(os.path.join(dst, 'scene.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=2)
 print('wrote', dst, size, len(objects))

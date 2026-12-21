@@ -106,6 +106,25 @@ try {
       })
     }
   }
+  // 10초 영상: 가게 저녁에서 커서를 천천히 훑으며 0.25초 간격으로 캡처한다(프레임은 GIF로 합친다).
+  await visit('shop', { light: 'late' }, 'shop-late-cat', async () => {
+    check('먼지: 스프라이트로 그려진다', (await page.locator('.cat-sprite').count()) === 1)
+    const frames = join(out, 'frames')
+    mkdirSync(frames, { recursive: true })
+    const started = Date.now()
+    for (let i = 0; Date.now() - started < 10000; i += 1) {
+      const t = (Date.now() - started) / 10000
+      await page.mouse.move(40 + t * 1000, 80 + Math.sin(t * 6) * 200)
+      await page.screenshot({ path: join(frames, `f${String(i).padStart(3, '0')}.png`) })
+      await sleep(120)
+    }
+    report.frames = (await import('node:fs')).readdirSync(frames).length
+    await page.mouse.move(10, 600)
+    const cat = page.locator('[data-object="dust"]')
+    await cat.hover()
+    check('먼지: 마우스 올리면 이름', Number(await cat.locator('.tag').evaluate((el) => getComputedStyle(el).opacity)) > 0.9)
+    await shot('shop-late-cat-hover')
+  })
   await visit('shop', { light: 'day', sky: 'rain' }, 'shop-day-rain', async () => {
     check('비: 창 캔버스에 비가 있다', (await page.locator('[data-testid="light-canvas"]').getAttribute('data-rain')) === 'true')
   })

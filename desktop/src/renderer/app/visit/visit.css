@@ -37,6 +37,13 @@
   padding: 0 var(--s-2); border-radius: 999px; background: rgba(20, 24, 22, .8); color: #fff; font: var(--t-caption);
   pointer-events: none; }
 .hotspot:hover .tag, .hotspot:focus-visible .tag { opacity: 1; }
+.hotspot.cat-spot { border-color: transparent; background: none; }
+.cat-sprite { display: block; width: 100%; height: 100%; background-repeat: no-repeat; image-rendering: auto; }
+.hotspot.cat-spot:hover:not(:disabled) { background: none; border-color: transparent; }
+.hotspot.cat-spot:hover .cat-sprite { filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, .95)) drop-shadow(0 0 6px rgba(255, 244, 214, .6)); }
+.scene[data-light='late'] .cat-sprite { filter: brightness(.97) sepia(.18) saturate(1.08) hue-rotate(-8deg); }
+.scene[data-light='evening'] .cat-sprite { filter: brightness(.8) sepia(.24) saturate(.95) hue-rotate(-14deg); }
+.scene[data-light='night'] .cat-sprite { filter: brightness(.58) saturate(.72) hue-rotate(10deg); }
 .cat svg, .cat img { width: 100%; height: 100%; }
 .cat { display: block; width: 100%; height: 100%; }
 .cat svg { fill: #8b8d90; }

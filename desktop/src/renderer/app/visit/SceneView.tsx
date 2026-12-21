@@ -7,6 +7,7 @@ import type { PlaceState, Scene, SceneObject } from '../../../shared/visit'
 import { mergeEvents, toMessages, turnStatus } from '../chat/timeline'
 import { useReveal } from '../chat/useReveal'
 import { Cat } from './Cat'
+import { CatSprite } from './CatSprite'
 import { SceneCharacter } from './SceneCharacter'
 import { startAmbience, type Ambience } from './ambience'
 import { LightLayers } from './LightLayers'
@@ -230,6 +231,9 @@ export function SceneView({ scene, faces, avatar, sessionId, base, state, leavin
         <div className="mid-group hotspots">
           {scene.objects.map((object) => {
             const [x, y, w, h] = object.rect
+            if (object.actor === 'cat' && object.sprite) {
+              return <CatSprite key={object.id} object={object} sprite={object.sprite} petted={petted} onPress={() => void press(object)} />
+            }
             return (
               <button key={object.id} type="button" className="hotspot" data-object={object.id}
                 style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}

@@ -20,6 +20,8 @@ CAMERA = ((-1.15, -2.3, 1.38), (0.55, 3.5, 1.12))
 LENS = 30
 SEOHA_FOOT = (0.3, 2.7, 0.0)
 CAT_BOX = ((1.6, FAR - 0.95, 0.62), (2.1, FAR - 0.25, 0.98))
+# 먼지가 앉는 자리(발 위치): 침대 오른쪽, 왼쪽
+CAT_SPOTS = [(1.9, FAR - 0.55, 0.54), (1.35, FAR - 0.55, 0.54)]
 
 
 def srgb(*c):
@@ -294,7 +296,9 @@ def meta():
     foot = L.project(SEOHA_FOOT)
     head = L.project((SEOHA_FOOT[0], SEOHA_FOOT[1], 1.62))
     return {'character': {'anchor': foot, 'scale': round((foot[1] - head[1]) * 1.06, 3)},
-            'cat': L.region_rect(*CAT_BOX)}
+            'cat': L.region_rect(*CAT_BOX),
+            'cat_spots': [L.region_rect((x - 0.315, y, z - 0.0756), (x + 0.315, y, z + 0.5544)) for x, y, z in CAT_SPOTS],
+            'window': L.region_rect((-2.0, FAR, 0.95), (-0.45, FAR, 2.15))}
 
 
 def main():
@@ -306,6 +310,9 @@ def main():
     L.make_camera(*CAMERA, lens=LENS)
     os.makedirs(out, exist_ok=True)
     times = L.TIMES if which == 'all' else (which,)
+    if mode == 'meta':   # 렌더 없이 화면 좌표만(scene.json의 ambient.window 등)
+        L.json.dump(meta(), open(os.path.join(out, 'meta.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1)
+        return
     if final:
         L.json.dump(meta(), open(os.path.join(out, 'meta.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1)
         L.render_all(out, apply_time, rig, [o[0] for o in OBJECTS], times)
