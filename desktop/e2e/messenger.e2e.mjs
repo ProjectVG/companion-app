@@ -1,5 +1,7 @@
 // 메신저·통화·피드·서재 화면 E2E(제품 품질 기준 M1~M8). 앱을 한 번 띄워 모든 화면을 변형(밝음·어두움·배율·폭·움직임 줄이기)별로 캡처한다.
-//   npm run build && node e2e/messenger.e2e.mjs --out <폴더> [--pack <팩>]
+//   npm run build && node e2e/messenger.e2e.mjs --out <폴더> [--pack <팩>] [--display secondary|hidden]
+// 화면 규칙(소유자 지시): 기본은 secondary(보조 디스플레이에 showInactive). 보조 화면이 세로 1080폭이라 더 넓은 캡처
+// (1280·1920·150% 배율의 CSS 900px)는 --display hidden으로 숨긴 창을 capturePage로 찍는다.
 // - 응답기는 echo(모델 호출 없음). 데이터는 --out/data에만 쓰고 팩은 읽기만 한다(기본: 엔진 시험 팩).
 // - 사용자 화면을 가리지 않는다: COMPANION_E2E_WINDOWS로 보조 디스플레이에 포커스 없이 띄우거나, 없으면 숨기고
 //   webContents.capturePage로 캡처한다. 입력은 Playwright(CDP)만 쓰고 OS 마우스·키보드는 쓰지 않는다.
@@ -10,7 +12,9 @@ import { parseArgs } from 'node:util'
 import { _electron } from 'playwright-core'
 import electron from 'electron'
 
-const { values } = parseArgs({ options: { pack: { type: 'string' }, out: { type: 'string' } } })
+const { values } = parseArgs({ options: { pack: { type: 'string' }, out: { type: 'string' }, display: { type: 'string' } } })
+const display = values.display ?? 'secondary'
+if (display !== 'secondary' && display !== 'hidden') throw new Error('--display는 secondary 또는 hidden')
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const out = resolve(values.out ?? 'e2e-out')
 const data = join(out, 'data')
@@ -28,8 +32,25 @@ const app = await _electron.launch({
   args: [root],
   cwd: root,
   env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
-    COMPANION_PACK_DIR: pack, COMPANION_E2E_WINDOWS: '1' },
+    COMPANION_PACK_DIR: pack, COMPANION_TEST_DISPLAY: display },
 })
+
+/** 보이는 창이 주 디스플레이에 걸치면 바로 앱을 닫고 실패로 끝낸다. */
+const onPrimary = () => app.evaluate(({ BrowserWindow, screen }) => {
+  const p = screen.getPrimaryDisplay().bounds
+  return BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && w.isVisible()).some((w) => {
+    const b = w.getBounds()
+    return b.x < p.x + p.width && b.x + b.width > p.x && b.y < p.y + p.height && b.y + b.height > p.y
+  })
+})
+async function guardPrimary() {
+  if (await onPrimary()) {
+    console.error('FAIL 창이 주 디스플레이에 떴다. 앱을 닫는다.')
+    await app.evaluate(({ app: a }) => a.exit(1)).catch(() => {})
+    process.exit(1)
+  }
+}
+await guardPrimary()
 
 try {
   let page
@@ -39,15 +60,29 @@ try {
   }
   page.on('console', (m) => log.push(`${m.type()} ${m.text()}`))
   page.on('pageerror', (e) => log.push(`pageerror ${e.message}`))
+  await guardPrimary()
   await page.locator('.app[data-connected="true"]').waitFor({ timeout: 60_000 })
+  await guardPrimary()
 
   /** 창 크기(DIP)와 배율(Chromium 확대)을 바꾼다. CSS 너비 = 창 너비 / 배율. */
-  const setView = (width, height, zoom = 1) => app.evaluate(({ BrowserWindow }, [w, h, z]) => {
-    const win = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('/app/'))
-    win.setContentSize(w, h)
-    win.webContents.setZoomFactor(z)
-  }, [width, height, zoom])
+  const setView = async (width, height, zoom = 1) => {
+    const got = await app.evaluate(({ BrowserWindow, screen }, [w, h, z, hidden]) => {
+      const win = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('/app/'))
+      // secondary에서는 보조 작업 영역을 넘기지 않는다(넘으면 주 화면에 걸칠 수 있다).
+      const area = hidden ? null : screen.getAllDisplays().find((d) => d.id !== screen.getPrimaryDisplay().id)?.workArea
+      const cw = area ? Math.min(w, area.width) : w
+      const ch = area ? Math.min(h, area.height) : h
+      win.setContentSize(cw, ch)
+      win.webContents.setZoomFactor(z)
+      return [cw, ch]
+    }, [width, height, zoom, display === 'hidden'])
+    if (got[0] !== width) log.push(`warn 폭 ${width}px는 ${got[0]}px로 줄였다(--display hidden이면 그대로)`)
+    await guardPrimary()
+  }
   const shot = async (dir, name) => {
+    await guardPrimary()
+    // 숨긴 창은 그릴 일이 없으면 이전 프레임을 돌려주므로 두 프레임을 기다린 뒤 찍는다.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
     mkdirSync(join(out, dir), { recursive: true })
     const base64 = await app.evaluate(async ({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('/app/'))
@@ -70,11 +105,12 @@ try {
   const presence = await page.locator('[data-testid="presence"]').textContent().catch(() => '')
   await go('통화'); await sleep(400); await shot('light', 'calls-empty')
   check('통화 빈 상태가 통화 걸기를 안내', await page.locator('.calls-empty button.primary').count() === 1)
-  await go('피드'); await sleep(1200); await shot('light', 'feed')
+  await go('피드'); await page.locator('.post').nth(1).waitFor({ timeout: 30_000 }); await sleep(800); await shot('light', 'feed')
   const post = page.locator('.post').nth(1)
   await post.scrollIntoViewIfNeeded()
   const ratio = await page.locator('.post .frame').evaluateAll((frames) => frames.map((f) => Math.round(f.clientWidth / f.clientHeight * 100) / 100))
-  check('피드 사진 비율이 4:5~1.91:1 안에서 서로 다르다', ratio.every((r) => r >= 0.79 && r <= 1.92) && new Set(ratio).size > 1, JSON.stringify(ratio))
+  check('피드 사진 비율이 4:5~1.91:1 안(자리 표시는 1:1)', ratio.every((r) => r >= 0.79 && r <= 1.92), JSON.stringify(ratio))
+  check('자리 표시 사진은 1:1 옅은 칸', await post.locator('.frame .holder').count() > 0)
   await post.locator('.like').click(); await sleep(150); await shot('light', 'feed-liked')
   check('좋아요가 눌림 상태', await post.locator('.like[aria-pressed="true"]').count() === 1)
   await post.locator('.frame').dblclick(); await sleep(300); await shot('light', 'feed-burst')
@@ -112,8 +148,10 @@ try {
   await sleep(500); await shot('light', 'chat-typing')
   await sleep(3500); await shot('light', 'chat')
   check('머리글이 사람 말 상태', presence && !/^\s*$/.test(presence) && !/_/.test(presence), presence)
-  const avatarSrc = await page.locator('.rail .profile img').getAttribute('src').catch(() => null)
-  check('프로필이 팩 사진', !!avatarSrc && avatarSrc.startsWith('pack:'), String(avatarSrc))
+  // 시험 팩에는 프로필 사진이 없다: 글자 원(그라데이션)이어야 하고, 사이드바 맨 위에는 얼굴이 없다.
+  check('사진이 없으면 글자 원', await page.locator('.who .avatar:not(:has(img))').count() === 1)
+  check('사이드바 맨 위에 서하 얼굴이 없다', await page.locator('.rail .avatar').count() === 0)
+
   // 사진 메시지는 엔진이 먼저 보낼 때만 생긴다. 모양만 보려고 같은 마크업을 끼워 넣는다.
   const photoUrl = await page.evaluate(async () => Object.values((await window.companion.state.snapshot()).data.state.pack.photos)[0].url)
   await page.evaluate((url) => {
@@ -149,8 +187,9 @@ try {
     }
     if (v.reduce) {
       await go('메시지')
+      await page.locator('.chat').waitFor({ state: 'visible' })
       await box.fill('움직임 줄이기 확인'); await box.press('Enter')
-      await sleep(150)
+      await page.waitForFunction(() => [...document.querySelectorAll('.line.you .bubble:not(.still)')].length > 0, null, { timeout: 5000 }).catch(() => {})
       const names = await page.locator('.line.you .bubble:not(.still)').evaluateAll((els) => els.map((el) => getComputedStyle(el).animationName))
       check('움직임 줄이기: 말풍선은 투명도만(fade)', names.length > 0 && names.every((n) => n === 'fade' || n === 'none'), JSON.stringify(names))
     }
