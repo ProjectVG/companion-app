@@ -3,6 +3,7 @@ import { BrowserWindow, screen, type BrowserWindowConstructorOptions, type WebCo
 import { join } from 'node:path'
 import type { WindowKind } from '../../shared/ipc'
 import { isAvatarPage } from './avatar-page'
+import { placeOnSecondary, revealOnSecondary, testDisplay } from './test-display'
 
 export class WindowManager {
   private readonly windows = new Map<WindowKind, BrowserWindow>()
@@ -11,7 +12,8 @@ export class WindowManager {
   open(kind: WindowKind): BrowserWindow {
     const existing = this.windows.get(kind)
     if (existing) {
-      if (kind === 'overlay' || kind === 'ringing') existing.showInactive()
+      if (testDisplay()) revealOnSecondary(existing)
+      else if (kind === 'overlay' || kind === 'ringing') existing.showInactive()
       else {
         existing.show()
         existing.focus()
@@ -26,6 +28,7 @@ export class WindowManager {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        backgroundThrottling: !testDisplay(),   // 숨겨 둔 시험 창도 그림을 그린다
       },
     })
     this.windows.set(kind, window)
@@ -35,8 +38,10 @@ export class WindowManager {
       if (!event.isMainFrame && !isAvatarPage(event.url, window.webContents.getURL())) event.preventDefault()
     })
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    if (testDisplay()) placeOnSecondary(window)
     window.once('ready-to-show', () => {
-      if (kind === 'overlay' || kind === 'ringing') window.showInactive()
+      if (testDisplay()) revealOnSecondary(window)
+      else if (kind === 'overlay' || kind === 'ringing') window.showInactive()
       else window.show()
     })
     // 메인 창을 닫으면 트레이로 숨는다.
