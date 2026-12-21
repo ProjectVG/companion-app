@@ -60,6 +60,17 @@ const bounds = async () => {
 const place = (b) => h.app.evaluate(({ BrowserWindow }, b) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('/overlay/'))?.setBounds(b), b)
 const shot = (name) => overlayPage().screenshot({ path: join(out, `${name}.png`), omitBackground: true })
 const overlayState = () => probe(async () => { const { dock, peek, perch } = (await window.companion.state.snapshot()).data.state.overlay; return { dock, peek, perch } })
+// 퇴장 뒤 오버레이 창이 새로 만들어지므로 h.overlay가 아니라 지금 열린 페이지로 끈다(실제 마우스는 쓰지 않는다).
+async function drag(from, to, steps = 24) {
+  await h.cursor(from.x, from.y)
+  await probe(() => window.companion.overlay.drag('start'))
+  for (let i = 1; i <= steps; i += 1) {
+    await h.cursor(from.x + (to.x - from.x) * (i / steps), from.y + (to.y - from.y) * (i / steps))
+    await probe(() => window.companion.overlay.drag('move'))
+    await sleep(16)
+  }
+  await probe(() => window.companion.overlay.drag('end'))
+}
 const away = { x: AREA.x + 40, y: AREA.y + 40 }
 
 // ── 합성용 표본 추출기: 화면을 녹화하지 않고 오버레이를 투명 PNG로 캡처 + 창 위치·커서·라벨을 남긴다 ──
@@ -247,7 +258,7 @@ try {
     const grab = { x: before.x + before.width / 2, y: before.y + before.height * 0.6 }
     const wantX = win.x + win.width * 0.55 - before.width / 2
     const wantY = win.y - before.height + pad - 14
-    await h.drag(grab, { x: Math.round(wantX + (grab.x - before.x)), y: Math.round(wantY + (grab.y - before.y)) })
+    await drag(grab, { x: Math.round(wantX + (grab.x - before.x)), y: Math.round(wantY + (grab.y - before.y)) })
     await sleep(600)
     const perched = await bounds()
     const feet1 = perched.y + perched.height - pad - win.y
@@ -302,6 +313,7 @@ try {
     await sleep(5000)
     const shownNow = !!(await h.info())?.visible
     labelNow = ''
+    await overlayPage()?.waitForFunction(() => window.__overlayProbe && window.__companionStage, null, { timeout: 60_000 })
     result.enterExitFrames = await stop()
     check('O5 퇴장 뒤 숨고 다시 부르면 나타난다', hiddenNow === false && shownNow === true, { hiddenNow, shownNow })
   }
@@ -312,7 +324,7 @@ try {
     await sleep(600)
     const area = (await h.info()).workArea
     const b0 = await bounds()
-    await h.drag({ x: b0.x + b0.width / 2, y: b0.y + b0.height * 0.6 }, { x: area.x + area.width - 1, y: area.y + area.height - 200 })
+    await drag({ x: b0.x + b0.width / 2, y: b0.y + b0.height * 0.6 }, { x: area.x + area.width - 1, y: area.y + area.height - 200 })
     await h.cursor(area.x + area.width / 2, area.y + 300)
     await sleep(1500)
     const hiddenState = await overlayState()
@@ -376,7 +388,7 @@ try {
     await probe(() => window.__companionStage?.setMouth?.(null))
     const area = (await h.info()).workArea
     const b1 = await bounds()
-    await h.drag({ x: b1.x + b1.width / 2, y: b1.y + b1.height * 0.6 }, { x: area.x + area.width - 1, y: b1.y + b1.height * 0.6 })
+    await drag({ x: b1.x + b1.width / 2, y: b1.y + b1.height * 0.6 }, { x: area.x + area.width - 1, y: b1.y + b1.height * 0.6 })
     await h.cursor(area.x + area.width / 2, area.y + 300)
     await sleep(4000)
     await measure('dockedHidden', null)

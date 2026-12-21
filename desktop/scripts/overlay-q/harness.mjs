@@ -3,7 +3,7 @@
 //
 // 시험 규칙(소유자가 같은 PC를 쓴다): 실제 마우스·OS 드래그·포커스를 쓰지 않는다.
 //  - 커서는 COMPANION_FAKE_CURSOR=1로 메인에 좌표를 넣는다(h.cursor). 끌기는 IPC(overlay.drag)와 가짜 커서로 흉내 낸다.
-//  - 창은 COMPANION_TEST_DISPLAY=secondary(COMPANION_TEST_QUIET=1과 같다)로 주 화면이 아닌 모니터에 포커스 없이 띄운다(보조 모니터가 없으면 주 화면).
+//  - 창은 COMPANION_TEST_DISPLAY=secondary로 주 화면이 아닌 모니터에 포커스 없이 띄운다(보조 모니터가 없으면 주 화면).
 //  - 녹화·캡처도 그 모니터 영역만 잡는다(h.area).
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -51,7 +51,7 @@ export async function launch({ pack, out, scale, extraEnv = {}, settings = {} })
     args: [root, ...(scale ? [`--force-device-scale-factor=${scale}`] : [])],
     cwd: root,
     env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
-      COMPANION_PACK_DIR: resolve(pack), COMPANION_OPEN_WINDOWS: 'overlay', COMPANION_FAKE_CURSOR: '1', COMPANION_TEST_QUIET: '1', COMPANION_TEST_DISPLAY: 'secondary', ...extraEnv },
+      COMPANION_PACK_DIR: resolve(pack), COMPANION_OPEN_WINDOWS: 'overlay', COMPANION_FAKE_CURSOR: '1', COMPANION_TEST_DISPLAY: 'secondary', ...extraEnv },
   })
   /** 메인 프로세스의 커서 공급원에 좌표를 넣는다(화면 좌표). 실제 커서는 움직이지 않는다. */
   const cursor = (x, y) => app.evaluate((_, point) => { globalThis.__fakeCursor = point }, { x: Math.round(x), y: Math.round(y) })
