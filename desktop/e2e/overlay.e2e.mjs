@@ -194,7 +194,7 @@ try {
     const cut = []
     const trouble = []
     const SAY = '어, 왔네. 오늘 가게 쉬는 날이라 밖에 나와 있어. 너는 뭐 해? 점심은 먹었어? 나는 방금 먹었는데 아직 배가 불러.'
-    const LONG = SAY.repeat(4)
+    const LONG = `${SAY} ${SAY}` // 음성 합성이 너무 오래 걸리지 않는 길이로 한 말풍선에 넘치게
     const bubbleInfo = () => probe(() => {
       const el = document.querySelector('.bubble')
       const p = el?.querySelector('p')

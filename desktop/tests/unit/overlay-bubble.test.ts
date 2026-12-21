@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { bubbleTop, needsSide, scrollFor, sideRoom, textRoom, visibleHeight } from '../../src/renderer/overlay/bubble-layout'
+import { Speaker, type Bubble } from '../../src/renderer/overlay/speaker'
+import { bubbleTop, scrollFor, sideRoom, textRoom, visibleHeight, placeBubble } from '../../src/renderer/overlay/bubble-layout'
 
 describe('말풍선 배치', () => {
   it('글은 자르지 않는다: 줄임표(line-clamp)를 쓰지 않는다', () => {
@@ -34,8 +35,41 @@ describe('말풍선 배치', () => {
     expect(bubbleTop(200, 400, 18)).toBe(18)
   })
 
-  it('머리 위에 두 줄도 안 들어가면 옆으로 간다', () => {
-    expect(needsSide(40, 27)).toBe(true)
-    expect(needsSide(60, 27)).toBe(false)
+  it('머리 위에 글이 다 들어가면 위에 둔다', () => {
+    expect(placeBubble({ needAbove: 80, room: 100, wasSide: false, side: { dir: 'r', width: 200, need: 60, room: 500 } })).toBe('above')
+  })
+
+  it('위가 모자라면 캐릭터 옆(넓은 쪽)에 둔다', () => {
+    expect(placeBubble({ needAbove: 150, room: 80, wasSide: false, side: { dir: 'l', width: 200, need: 90, room: 500 } })).toBe('l')
+    expect(placeBubble({ needAbove: 150, room: 80, wasSide: false, side: { dir: 'r', width: 130, need: 200, room: 500 } })).toBe('r')
+  })
+
+  it('옆에도 자리가 없을 때만 위에서 밀려 올라간다', () => {
+    // 폭이 모자람
+    expect(placeBubble({ needAbove: 150, room: 80, wasSide: false, side: { dir: 'r', width: 100, need: 60, room: 500 } })).toBe('above')
+    // 높이가 모자람
+    expect(placeBubble({ needAbove: 150, room: 80, wasSide: false, side: { dir: 'r', width: 200, need: 600, room: 500 } })).toBe('above')
+    expect(placeBubble({ needAbove: 150, room: 80, wasSide: false, side: null })).toBe('above')
+  })
+
+  it('옆에서 위로 돌아올 때는 여유를 더 둔다(경계에서 흔들리지 않는다)', () => {
+    const side = { dir: 'r' as const, width: 200, need: 60, room: 500 }
+    expect(placeBubble({ needAbove: 95, room: 100, wasSide: false, side })).toBe('above')
+    expect(placeBubble({ needAbove: 95, room: 100, wasSide: true, side })).toBe('r')
+    expect(placeBubble({ needAbove: 80, room: 100, wasSide: true, side })).toBe('above')
+  })
+})
+
+describe('긴 글의 말풍선', () => {
+  it('120자를 넘는 글은 나눠 소리 내고, 합성이 늦어도 글이 먼저 뜬다', async () => {
+    const spoken: string[] = []
+    const shown: (Bubble | null)[] = []
+    const speaker = new Speaker({ voiceReady: () => true, wait: () => Promise.resolve(), stopSound: () => {}, show: (b) => shown.push(b),
+      sound: (text) => { spoken.push(text); return new Promise(() => {}) } })
+    speaker.say('a', '가나다라 '.repeat(60))
+    await new Promise((done) => setTimeout(done, 20))
+    expect(spoken.length).toBeGreaterThan(0)
+    expect(spoken.every((text) => text.length <= 120)).toBe(true)
+    expect(shown.some((b) => b && b.text.length > 0)).toBe(true)
   })
 })

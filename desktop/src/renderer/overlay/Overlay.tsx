@@ -9,7 +9,7 @@ import { partsFor } from '../character/parts'
 import { useMainState } from '../shared/useCompanion'
 import { Effects, FX_MS, type Fx } from './Effects'
 import { loadCubismCore } from './core'
-import { bubbleTop, needsSide, scrollFor, sideRoom, textRoom, visibleHeight } from './bubble-layout'
+import { MIN_SIDE_WIDTH, bubbleTop, placeBubble, scrollFor, sideRoom, textRoom, visibleHeight } from './bubble-layout'
 import { SentenceFeeder } from './sentences'
 import { TalkButton } from './TalkButton'
 import { Speaker, visibleChars, type Bubble } from './speaker'
@@ -132,6 +132,7 @@ export function Overlay() {
     return new Promise((resolve) => {
       let started = false
       const finish = (ok: boolean) => {
+        clearTimeout(stall)
         offChunk()
         offEnd()
         cancelSound.current = null
@@ -153,8 +154,10 @@ export function Overlay() {
         if (started) onLength?.(audio.position().duration)
         void audio.finished().then(() => finish(started && !end.error))
       })
+      // 목소리가 거절하거나 아무 소리도 안 보내면 영영 기다리지 않는다(대화가 막힌다).
+      const stall = setTimeout(() => { if (!started) { void window.companion.voice!.stop(); finish(false) } }, 15_000)
       cancelSound.current = () => finish(false)
-      void window.companion.voice!.say(streamId, text)
+      void window.companion.voice!.say(streamId, text).then((result) => { if (!result.ok) finish(false) }, () => finish(false))
     })
   }
 
@@ -245,18 +248,28 @@ export function Overlay() {
       return { w: box.offsetWidth, h: box.offsetHeight }
     }
     const room = textRoom(headTop, topLimit, hasLink)
+    const flow = text?.querySelector('.flow') as HTMLElement | null
     setMax(Math.max(room, lineHeight * 2))
     let { w, h } = measure(hi - lo)
-    // 머리 위에 두 줄도 못 들어가면 캐릭터 옆으로. 옆에서 위로 돌아올 때는 여유를 더 둬서 경계에서 흔들리지 않게 한다.
+    const needAbove = flow ? flow.offsetHeight : 0
+    // 머리 위에 글이 다 안 들어가면 캐릭터 옆(넓은 쪽)에 최대폭으로 둔다. 옆에도 안 되면 위에서 앞부분이 밀려 올라간다.
     let mode: 'above' | 'l' | 'r' = 'above'
-    if (needsSide(room - (state.mode === 'above' ? 0 : lineHeight * 0.7), lineHeight)) {
+    if (needAbove > room - (state.mode === 'above' ? 0 : 16)) {
       const right = hi - (head + body * 0.6) - 14
       const left = head - body * 0.6 - 14 - lo
-      const best = Math.max(right, left)
-      if (best >= 140) {
-        mode = right >= left ? 'r' : 'l'
-        setMax(sideRoom(topLimit, bottomLimit, hasLink))
-        ;({ w, h } = measure(best))
+      const dir = right >= left ? 'r' : 'l'
+      const width = Math.max(right, left)
+      const sideMax = sideRoom(topLimit, bottomLimit, hasLink)
+      let need = Infinity
+      if (width >= MIN_SIDE_WIDTH) {
+        measure(width)
+        need = flow ? flow.offsetHeight : 0
+      }
+      mode = placeBubble({ needAbove, room, wasSide: state.mode !== 'above', side: { dir, width, need, room: sideMax } })
+      if (mode === 'above') ({ w, h } = measure(hi - lo))
+      else {
+        setMax(sideMax)
+        ;({ w, h } = measure(width))
       }
     }
     state.mode = mode

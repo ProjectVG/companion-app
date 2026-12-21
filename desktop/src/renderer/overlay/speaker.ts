@@ -1,9 +1,11 @@
 /**
  * 말풍선과 목소리의 순서(m2-overlay-design.md 대화의 흐름).
- * - 목소리가 있으면 문장의 첫 소리가 날 때 글자가 나오고, 없으면 바로 나온다.
+ * - 목소리가 있으면 문장의 첫 소리가 날 때 글자가 나온다(합성이 0.7초 넘게 늦으면 글부터). 없으면 바로 나온다.
  * - 입력칸을 쓰는 중이거나 내려가 있으면 미루고, 기본 앱 대화를 보고 있으면 말풍선 없이 말만 한다.
  * - 목소리가 실패하면 남은 글을 그대로 보여 준다. 대화를 막지 않는다.
  */
+import { MAX_SENTENCE, cut } from './sentences'
+
 export interface Line {
   /** 말풍선 하나(메시지)를 가리킨다. */
   key: string
@@ -50,6 +52,8 @@ export interface SpeakerDeps {
 const PAGE = 90
 const READ_MS = 90
 const MIN_HOLD_MS = 4000
+/** 첫 소리가 이만큼(ms) 안에 안 오면 글부터 보인다. 음성 합성이 느려도 말풍선이 늦게 뜨지 않는다. */
+const FIRST_SOUND_MS = 700
 
 /** 같은 답에서 나온 메시지들은 `turn:index` 키를 쓴다. 조용히 하기는 그 답에만 건다. */
 const turnOf = (key: string) => key.replace(/:\d+$/, '')
@@ -71,7 +75,8 @@ export class Speaker {
   constructor(private readonly deps: SpeakerDeps) {}
 
   say(key: string, text: string): void {
-    this.queue.push({ key, text })
+    // 음성 서버가 한 번에 받는 상한(120자)을 넘는 글은 나눠서 보낸다. 그대로 보내면 거절당해 소리도 말풍선도 영영 안 나온다.
+    for (const piece of text.length > MAX_SENTENCE ? cut(text) : [text]) this.queue.push({ key, text: piece })
     void this.run()
   }
 
@@ -134,7 +139,9 @@ export class Speaker {
       if (this.bubble && this.bubble.key !== line.key) await this.deps.wait(600)
       if (this.deps.voiceReady() && !muted()) {
         this.speaking = true
-        const sounded = await this.deps.sound(line.text, () => reveal(this.deps.pace?.() ?? 0),
+        const pace = () => this.deps.pace?.() ?? 0
+        void this.deps.wait(FIRST_SOUND_MS).then(() => reveal(pace()))
+        const sounded = await this.deps.sound(line.text, () => reveal(pace()),
           (seconds) => generation === this.generation && this.retime(seconds))
         this.speaking = false
         reveal()

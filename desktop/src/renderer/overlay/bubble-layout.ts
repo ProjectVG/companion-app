@@ -31,7 +31,26 @@ export function bubbleTop(headTop: number, height: number, topLimit: number): nu
   return Math.max(topLimit, headTop + 1 - height)
 }
 
-/** 위가 너무 좁아(글이 두 줄도 안 들어감) 옆으로 가야 하는지. */
-export function needsSide(room: number, lineHeight: number): boolean {
-  return room < lineHeight * 2
+/** 옆에 놓을 수 있는 가장 좁은 폭. */
+export const MIN_SIDE_WIDTH = 120
+
+export interface SideOption {
+  dir: 'l' | 'r'
+  /** 옆의 빈 폭(최대폭까지 쓴다). */
+  width: number
+  /** 그 폭에서 글 전체가 차지하는 높이. */
+  need: number
+  /** 옆에서 글이 쓸 수 있는 높이. */
+  room: number
+}
+
+/**
+ * 말풍선 자리(설계 결정): 머리 위에 글이 다 들어가면 위. 모자라면 캐릭터 옆(넓은 쪽)에 최대폭으로 두고,
+ * 옆에도 안 들어갈 때만 위에서 앞부분이 밀려 올라가게 한다. 옆에서 위로 돌아올 때는 여유(16px)를 더 둬 경계에서 흔들리지 않게 한다.
+ */
+export function placeBubble(input: { needAbove: number; room: number; wasSide: boolean; side: SideOption | null }): 'above' | 'l' | 'r' {
+  const { needAbove, room, wasSide, side } = input
+  if (needAbove <= room - (wasSide ? 16 : 0)) return 'above'
+  if (side && side.width >= MIN_SIDE_WIDTH && side.need <= side.room) return side.dir
+  return 'above'
 }
