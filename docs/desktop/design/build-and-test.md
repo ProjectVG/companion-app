@@ -82,10 +82,11 @@ electron-builder `extraResources`: `build/python → python/`, `engine/src → e
 |---|---|
 | engine | uv + Python 3.12, `engine/ci-requirements.txt`(torch 없는 최소 의존성), `pytest engine/tests`. 큰 모델이 필요한 시험은 `unittest.skipUnless`로 이미 건너뛴다(별도 마커 불필요). uv 캐시 사용 |
 | desktop | `npm ci`, typecheck, vitest, build, check-licenses. npm 캐시 사용 |
-| e2e (desktop 뒤) | `messenger.e2e.mjs`, `visit.e2e.mjs`를 `COMPANION_TEST_DISPLAY=hidden`, echo 응답기, 가짜 음성, 시험 팩(messenger는 `engine/tests/fixtures/pack`, visit는 장면이 든 `desktop/tests/fixtures/scene-pack`)으로 실행. 실패해도 캡처(png)와 결과 json을 artifact `e2e-out`으로 올린다 |
+| e2e (desktop 뒤) | `messenger.e2e.mjs`를 `COMPANION_TEST_DISPLAY=hidden`, echo 응답기, 가짜 음성, 엔진 시험 팩(`engine/tests/fixtures/pack`)으로 실행. 실패해도 캡처(png)와 결과 json을 artifact `e2e-out`으로 올린다 |
 
 ### CI에서 뺀 것
 
+- **visit.e2e.mjs**: 깊이층 3장과 물건(주전자·고양이 등)이 든 렌더 장면 팩이 필요하다. 그 팩은 저장소 밖 개인 렌더이고, `desktop/tests/fixtures/scene-pack`은 배경만 있어 첫 검사에서 실패한다(CI에서 확인). 장면 검사용 작은 고정 팩(깊이층·물건 몇 개)을 저장소에 두면 켠다. 나머지 후속 작업이다.
 - **overlay.e2e.mjs**: Live2D 시험 모델(개인용)과 Cubism Core가 필요하다. 둘 다 저장소에 없고 라이선스상 CI에 넣을 수 없다. `fetch-cubism-core`는 CI에서 실행하지 않는다.
 - **설치본 빌드(`npm run dist`)**: 이번 범위 밖. 나중에 태그(`v*`) 릴리스 작업으로 추가할 수 있다(fetch-python → install-engine → check-licenses → electron-builder → check-bundle, 산출물은 release artifact). 코드 서명은 소유자 결정 사항이다.
 
