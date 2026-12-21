@@ -30,7 +30,7 @@ if (values.model) cpSync(resolve(values.model), join(tmpPack, 'avatar', 'model',
 const withModel = Boolean(values.model)
 
 const app = await _electron.launch({
-  executablePath: electron, args: [root], cwd: root,
+  executablePath: electron, args: [root, '--mute-audio'], cwd: root,
   env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_PACK_DIR: tmpPack,
     COMPANION_VISIT_FORCE: force({ light: 'day' }), COMPANION_TEST_DISPLAY: 'secondary' },
 })

@@ -26,7 +26,7 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
 const app = await _electron.launch({
   executablePath: electron,
-  args: [root, ...(values.scale ? [`--force-device-scale-factor=${values.scale}`] : [])],
+  args: [root, '--mute-audio', ...(values.scale ? [`--force-device-scale-factor=${values.scale}`] : [])],
   cwd: root,
   env: { ...process.env, COMPANION_TEST_DISPLAY: process.env.COMPANION_TEST_DISPLAY ?? 'secondary', COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
     COMPANION_PACK_DIR: resolve(values.pack ?? ''), COMPANION_OPEN_WINDOWS: 'overlay' },

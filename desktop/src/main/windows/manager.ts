@@ -32,6 +32,8 @@ export class WindowManager {
       },
     })
     this.windows.set(kind, window)
+    // 시험 화면 규칙에서는 소리를 내지 않는다(가짜 음성이 스피커로 나오면 사용자가 괴롭다). 립싱크 분석은 음소거 전 신호를 읽는다.
+    if (testDisplay()) window.webContents.setAudioMuted(true)
     guardTestWindow(window, kind)
     window.setMenuBarVisibility(false)
     window.webContents.on('will-navigate', (event) => event.preventDefault())

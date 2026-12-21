@@ -20,7 +20,7 @@ mkdirSync(join(out, 'data'), { recursive: true })
 writeFileSync(join(out, 'data', 'app-settings.json'), JSON.stringify({ onboarded: true }))
 const app = await _electron.launch({
   executablePath: electron,
-  args: [root],
+  args: [root, '--mute-audio'],
   cwd: root,
   env: {
     ...process.env,
