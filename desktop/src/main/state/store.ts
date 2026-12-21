@@ -14,7 +14,8 @@ export const initialState = (): MainState => ({
   feed: { unseen: false, unlockSeen: false },
   voice: { phase: 'off' },
   overlay: { open: false, suppressed: false, appWatching: false, leaving: '', greet: 0, inputRequest: 0,
-    activity: 'idle', activityEndsAt: null, mood: 'neutral', scale: 1, alwaysOnTop: true, outfit: 'auto', volume: 0.8, speed: 1 },
+    activity: 'idle', activityEndsAt: null, mood: 'neutral', scale: 1, alwaysOnTop: true, outfit: 'auto', volume: 0.8, speed: 1,
+    perch: 'none', dock: '', peek: false },
   call: IDLE_CALL,
   pack: { status: 'none', dir: '', rev: 0, photos: {} },
 })

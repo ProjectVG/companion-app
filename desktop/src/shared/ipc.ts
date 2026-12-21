@@ -32,6 +32,7 @@ export const CHANNEL = {
   overlayMenu: 'overlay:menu',
   overlayInput: 'overlay:input',
   overlayOpenApp: 'overlay:openApp',
+  overlayCursor: 'overlay:cursor',
   voiceSay: 'voice:say',
   voiceStop: 'voice:stop',
   audioChunk: 'audio:chunk',
@@ -115,6 +116,12 @@ export interface OverlayState {
   outfit: string
   volume: number
   speed: number
+  /** 앉은 자리: 창 가장자리(window), 작업 표시줄 위(taskbar), 앉은 창이 사라져 내려앉는 중(falling). */
+  perch: 'none' | 'window' | 'taskbar' | 'falling'
+  /** 구석에 숨어 있으면 어느 쪽 가장자리인가. */
+  dock: '' | 'left' | 'right'
+  /** 숨은 채 커서가 다가와 얼굴을 내밀고 있다. */
+  peek: boolean
 }
 
 export interface PackState {
@@ -327,6 +334,15 @@ export interface OverlayApi {
   /** 입력칸이 열리면 창이 포커스를 받고, 닫히면 원래 창에 돌려준다. */
   input(open: boolean): Promise<Result<null>>
   openApp(): Promise<Result<null>>
+  /** 메인이 낮은 빈도로 읽은 커서 위치(창 기준 DIP). 창 밖에서도 온다. */
+  onCursor(listener: (cursor: OverlayCursor) => void): Unsubscribe
+}
+
+/** 오버레이 창 왼쪽 위를 원점으로 한 커서. idleMs는 커서가 멈춘 지 얼마나 됐나. */
+export interface OverlayCursor {
+  x: number
+  y: number
+  idleMs: number
 }
 
 export interface AudioChunk {

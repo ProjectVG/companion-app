@@ -19,7 +19,7 @@ export class WindowManager {
       return existing
     }
     const window = new BrowserWindow({
-      ...inTestDisplay(windowOptions(kind)),
+      ...inTestDisplay(kind, windowOptions(kind)),
       show: false,
       paintWhenInitiallyHidden: true,
       webPreferences: {
@@ -32,7 +32,7 @@ export class WindowManager {
       },
     })
     this.windows.set(kind, window)
-    guardTestWindow(window)
+    guardTestWindow(window, kind)
     window.setMenuBarVisibility(false)
     window.webContents.on('will-navigate', (event) => event.preventDefault())
     window.webContents.on('will-frame-navigate', (event) => {
@@ -40,7 +40,7 @@ export class WindowManager {
     })
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     window.once('ready-to-show', () => {
-      if (kind === 'overlay' || kind === 'ringing') window.showInactive()
+      if (kind === 'overlay' || kind === 'ringing' || quiet()) window.showInactive()
       else window.show()
     })
     // 메인 창을 닫으면 트레이로 숨는다.
@@ -89,19 +89,23 @@ export class WindowManager {
   }
 }
 
+/** 시험용(COMPANION_TEST_DISPLAY=secondary): 사용자가 쓰는 주 화면과 포커스를 건드리지 않게 보조 모니터에 포커스 없이 띄운다. */
+const quiet = (): boolean => testDisplay() === 'secondary'
+
 function windowOptions(kind: WindowKind): BrowserWindowConstructorOptions {
-  const area = screen.getPrimaryDisplay().workArea
+  const primary = screen.getPrimaryDisplay()
+  const area = (quiet() ? screen.getAllDisplays().find((display) => display.id !== primary.id) ?? primary : primary).workArea
   const corner = (width: number, height: number) =>
     ({ width, height, x: area.x + area.width - width - 24, y: area.y + area.height - height })
   const floating = { frame: false, resizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true }
   switch (kind) {
     case 'app':
-      return { width: 1100, height: 760, minWidth: 760, minHeight: 560, title: '서하' }
+      return { width: 1100, height: 760, minWidth: 760, minHeight: 560, title: '서하', ...(quiet() ? { x: area.x + 20, y: area.y + 20 } : {}) }
     case 'overlay':
       return { ...corner(420, 640), ...floating, transparent: true, hasShadow: false, skipTaskbar: true,
         backgroundColor: '#00000000' }
     case 'call':
-      return { width: 480, height: 720, title: '서하와 통화', backgroundColor: '#1b1a22' }
+      return { width: 480, height: 720, title: '서하와 통화', backgroundColor: '#1b1a22', ...(quiet() ? { x: area.x + 20, y: area.y + 20 } : {}) }
     case 'ringing':
       return { ...corner(340, 150), ...floating, skipTaskbar: true }
   }
@@ -137,14 +141,28 @@ export function clampToArea(rect: Rectangle, area: Rectangle): Rectangle {
   }
 }
 
-function inTestDisplay(options: BrowserWindowConstructorOptions): BrowserWindowConstructorOptions {
+function inTestDisplay(kind: WindowKind, options: BrowserWindowConstructorOptions): BrowserWindowConstructorOptions {
+  // 오버레이는 windowOptions가 이미 보조 디스플레이의 구석에 둔다.
+  if (kind === 'overlay') return options
   const area = testDisplay() === 'secondary' ? secondaryArea() : null
   if (!area) return options
   const rect = clampToArea({ x: area.x, y: area.y, width: options.width ?? 1100, height: options.height ?? 760 }, area)
   return { ...options, ...rect }
 }
 
-function guardTestWindow(window: BrowserWindow): void {
+/**
+ * 오버레이는 구석에 숨거나 가장자리에 걸칠 수 있어야 하므로 작업 영역 안에 가두지 않고,
+ * 주 디스플레이와 겹칠 때만 작업 영역 안으로 넣는다(보조 디스플레이의 바깥쪽으로 나가는 것은 어느 화면에도 보이지 않는다).
+ */
+function fit(kind: WindowKind, rect: Rectangle, area: Rectangle): Rectangle {
+  if (kind !== 'overlay') return clampToArea(rect, area)
+  const primary = screen.getPrimaryDisplay().bounds
+  const overlaps = rect.x < primary.x + primary.width && rect.x + rect.width > primary.x
+    && rect.y < primary.y + primary.height && rect.y + rect.height > primary.y
+  return overlaps ? clampToArea(rect, area) : rect
+}
+
+function guardTestWindow(window: BrowserWindow, kind: WindowKind): void {
   const mode = testDisplay()
   if (!mode) return
   const place = () => {
@@ -155,12 +173,12 @@ function guardTestWindow(window: BrowserWindow): void {
   const showInactive = window.showInactive.bind(window)
   window.setBounds = (bounds, animate) => {
     const area = place()
-    if (area) setBounds(clampToArea({ ...window.getBounds(), ...bounds }, area), animate)
+    if (area) setBounds(fit(kind, { ...window.getBounds(), ...bounds }, area), animate)
   }
   const show = () => {
     const area = place()
     if (!area) return
-    setBounds(clampToArea(window.getBounds(), area))
+    setBounds(fit(kind, window.getBounds(), area))
     showInactive()
   }
   window.show = show

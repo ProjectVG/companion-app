@@ -1,18 +1,30 @@
 /** 같이 있기 창: 캐릭터(층 합성), 말풍선, 입력칸, 목소리(screens.md 6절, m2-overlay-design.md 2절). */
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { EngineDelta, EngineEvent } from '../../shared/engine-types'
-import type { MainState, OverlayConfig } from '../../shared/ipc'
+import type { MainState, OverlayConfig, OverlayCursor } from '../../shared/ipc'
 import { Player } from '../audio/player'
 import type { AvatarRenderer } from '../character/contract'
-import { Director } from '../character/director'
+import { Director, type DirectorInput, type EffectKind } from '../character/director'
 import { partsFor } from '../character/parts'
 import { useMainState } from '../shared/useCompanion'
+import { Effects, FX_MS, type Fx } from './Effects'
 import { loadCubismCore } from './core'
+import { bubbleTop, needsSide, scrollFor, sideRoom, textRoom, visibleHeight } from './bubble-layout'
 import { SentenceFeeder } from './sentences'
 import { TalkButton } from './TalkButton'
-import { Speaker, type Bubble } from './speaker'
+import { Speaker, visibleChars, type Bubble } from './speaker'
+import type { EmbeddedStage } from './stage'
 
 const DRAG_PX = 5
+/** 글이 나오는 속도의 기준(초당 글자). 소리 길이를 알게 되면 그에 맞춰 고친다. */
+const VOICE_CPS = 8
+const FPS_ACTIVE = 60
+const FPS_IDLE = 30
+/** 구석에 숨어 있는 동안(거의 안 보인다). */
+const FPS_HIDDEN = 12
+/** 움직임이 멎은 뒤 이만큼(ms) 지나야 프레임 수를 낮춘다. */
+const CALM_MS = 1500
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const HINT = '두 번 누르면 말을 걸 수 있어요 · Ctrl+Alt+Space'
 
 interface Failure {
@@ -21,15 +33,62 @@ interface Failure {
   needsSettings: boolean
 }
 
+/**
+ * 목소리에 맞춰 글이 나온다. 안 보이는 글도 자리를 차지해 폭은 처음부터 정해지고,
+ * 높이는 나온 글만큼만 부드럽게 자란다(--vh). 최대 높이(--maxh)를 넘으면 앞부분이 위로 밀려 올라간다.
+ * 글은 절대 줄임표로 자르지 않는다.
+ */
+function TypedText({ bubble }: { bubble: Bubble }) {
+  const [shown, setShown] = useState(() => visibleChars(bubble, performance.now()))
+  const flow = useRef<HTMLSpanElement>(null)
+  const rest = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const p = flow.current?.parentElement
+    if (!p || !flow.current) return
+    const pTop = p.getBoundingClientRect().top - p.scrollTop
+    const rects = rest.current?.getClientRects()
+    const first = rects && rects.length && rest.current?.textContent ? rects[0] : null
+    const lineHeight = parseFloat(getComputedStyle(p).lineHeight) || 22
+    const total = flow.current.offsetHeight
+    const visible = visibleHeight(total, first ? { bottom: first.bottom - pTop, height: first.height } : null, lineHeight)
+    p.style.setProperty('--vh', `${visible.toFixed(1)}px`)
+    const max = parseFloat(getComputedStyle(p).getPropertyValue('--maxh'))
+    const shift = Number.isFinite(max) ? scrollFor(visible, max) : 0
+    p.scrollTop = shift
+    const box = p.parentElement
+    if (box) { if (shift > 0) box.dataset.clipped = ''; else delete box.dataset.clipped }
+  })
+  useLayoutEffect(() => {
+    if (!bubble.reveal || reducedMotion()) return setShown(bubble.text.length)
+    let frame = 0
+    const tick = () => {
+      const count = visibleChars(bubble, performance.now())
+      setShown(count)
+      if (count < bubble.text.length) frame = requestAnimationFrame(tick)
+    }
+    tick()
+    return () => cancelAnimationFrame(frame)
+  }, [bubble])
+  return <span className="flow" ref={flow}>{bubble.text.slice(0, shown)}<span className="rest" ref={rest}>{bubble.text.slice(shown)}</span></span>
+}
+
 export function Overlay() {
   const state = useMainState()
   const canvas = useRef<HTMLCanvasElement>(null)
-  const stage = useRef<AvatarRenderer | null>(null)
+  const stage = useRef<(AvatarRenderer & Partial<EmbeddedStage>) | null>(null)
   const director = useRef<Director | null>(null)
   const player = useRef(new Player())
   const speaker = useRef<Speaker | null>(null)
   const latest = useRef<MainState | null>(null)
-  const pointer = useRef<{ x: number; y: number } | null>(null)
+  /** 창 기준 커서(CSS px). 메인이 창 밖 커서도 알려 준다. at은 받은 때(ms). */
+  const cursor = useRef<(OverlayCursor & { at: number }) | null>(null)
+  const override = useRef<Partial<DirectorInput>>({})
+  const lastParams = useRef<Record<string, number>>({})
+  const bubbleBox = useRef<HTMLDivElement>(null)
+  const shadow = useRef<HTMLDivElement>(null)
+  const fxLayer = useRef<HTMLDivElement>(null)
+  const view = useRef({ dock: '' as MainState['overlay']['dock'], peek: false, perch: 'none' as MainState['overlay']['perch'],
+    fps: FPS_ACTIVE, speed: 1, box: null as HTMLElement | null, shape: '', mode: 'above' as 'above' | 'l' | 'r', talkAt: -Infinity, talkShown: false, activeAt: 0 })
   const flap = useRef({ until: 0 })
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null)
   const flags = useRef({ typing: false, thinking: false })
@@ -37,6 +96,10 @@ export function Overlay() {
 
   const [config, setConfig] = useState<OverlayConfig | null>(null)
   const [bubble, setBubble] = useState<Bubble | null>(null)
+  const [effects, setEffects] = useState<Fx[]>([])
+  const [talkShown, setTalkShown] = useState(false)
+  /** 캐릭터가 그려질 준비가 됐다. 이때부터 등장 연출이 시작된다. */
+  const [ready, setReady] = useState(false)
   const [notice, setNotice] = useState('')
   const [failure, setFailure] = useState<Failure | null>(null)
   const [open, setOpen] = useState(false)
@@ -46,7 +109,7 @@ export function Overlay() {
 
   speaker.current ??= new Speaker({
     voiceReady: () => latest.current?.voice.phase === 'ready',
-    sound: (text, onStart) => sound(text, onStart),
+    sound: (text, onStart, onLength) => sound(text, onStart, onLength),
     stopSound: () => {
       void window.companion.voice!.stop()
       player.current.stop()
@@ -55,10 +118,12 @@ export function Overlay() {
     flap: (ms) => { flap.current.until = performance.now() + ms },
     show: setBubble,
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    pace: () => (reducedMotion() ? 0 : VOICE_CPS * view.current.speed),
+    now: () => performance.now(),
   })
 
   const cancelSound = useRef<(() => void) | null>(null)
-  function sound(text: string, onStart: () => void): Promise<boolean> {
+  function sound(text: string, onStart: () => void, onLength?: (seconds: number) => void): Promise<boolean> {
     const streamId = crypto.randomUUID()
     const audio = player.current
     audio.volume = latest.current?.overlay.volume ?? 0.8
@@ -84,11 +149,181 @@ export function Overlay() {
         if (end.streamId !== streamId) return
         offChunk()
         offEnd()
+        // 소리가 다 도착했다: 글이 소리가 끝날 때 함께 끝나게 속도를 고친다.
+        if (started) onLength?.(audio.position().duration)
         void audio.finished().then(() => finish(started && !end.error))
       })
       cancelSound.current = () => finish(false)
       void window.companion.voice!.say(streamId, text)
     })
+  }
+
+  /** 그림자가 발치에 놓이게 한다. 크기가 바뀔 때마다. */
+  function place(): void {
+    const layout = stage.current?.layout?.()
+    const box = shadow.current
+    if (!layout || !box) return
+    box.style.setProperty('--fx', `${layout.feet.x.toFixed(1)}px`)
+    box.style.setProperty('--fy', `${layout.feet.y.toFixed(1)}px`)
+    box.style.setProperty('--fw', `${(layout.width * 0.95).toFixed(1)}px`)
+    const fx = fxLayer.current
+    if (fx) {
+      // 머리가 오른쪽 끝에 가까우면 효과를 왼쪽에 둔다.
+      const side = layout.head.x + layout.width * 0.5 + 44 > window.innerWidth ? -1 : 1
+      fx.style.setProperty('--hx', `${layout.head.x.toFixed(1)}px`)
+      fx.style.setProperty('--hy', `${layout.head.y.toFixed(1)}px`)
+      fx.style.setProperty('--hw', `${layout.width.toFixed(1)}px`)
+      fx.style.setProperty('--sd', String(side))
+    }
+  }
+
+  const fxCount = useRef(0)
+  function showEffect(kind: EffectKind): void {
+    const id = ++fxCount.current
+    place()
+    setEffects((list) => [...list.filter((item) => item.kind !== kind), { id, kind }])
+    setTimeout(() => setEffects((list) => list.filter((item) => item.id !== id)), FX_MS[kind])
+  }
+
+  /** 머리 기준 커서 방향(-1..1)과 멈춘 시간(초). 커서를 모르면 null. */
+  function lookAt(): { pointer: { x: number; y: number }; idle: number } | null {
+    const point = cursor.current
+    const layout = stage.current?.layout?.()
+    if (!point || !layout) return null
+    // 머리에서 창 너비의 절반만큼 떨어지면 끝까지 돌아본다. 곡선을 둬 가까울 때는 부드럽게 따른다.
+    const soft = (value: number) => Math.sign(value) * Math.min(1, Math.abs(value)) ** 0.85
+    const x = soft((point.x - layout.head.x) / (window.innerWidth * 0.5))
+    const y = soft((layout.head.y - point.y) / (window.innerHeight * 0.45))
+    return { pointer: { x, y }, idle: (point.idleMs + (performance.now() - point.at)) / 1000 }
+  }
+
+  /** 이 창이 놓인 화면의 작업 영역(창 기준 좌표). 알 수 없으면 창 전체. */
+  function visibleArea(): { l: number; t: number; r: number; b: number } {
+    const screenInfo = window.screen as Screen & { availLeft?: number; availTop?: number }
+    const l = (screenInfo.availLeft ?? 0) - window.screenX
+    const t = (screenInfo.availTop ?? 0) - window.screenY
+    const r = l + screenInfo.availWidth
+    const b = t + screenInfo.availHeight
+    return [l, t, r, b].every(Number.isFinite) ? { l, t, r, b } : { l: 0, t: 0, r: window.innerWidth, b: window.innerHeight }
+  }
+
+  /**
+   * 말풍선은 언제나 작업 영역 안에 있다. 보통은 머리 위에서 따라다니고(꼬리가 머리를 가리킨다),
+   * 오른쪽·왼쪽 끝이면 안쪽으로 밀리며 꼬리만 머리를 가리킨다. 위가 모자라면 캐릭터 옆으로 간다.
+   */
+  function follow(headX: number): void {
+    const box = bubbleBox.current
+    const layout = stage.current?.layout?.()
+    if (!box || !layout) return
+    const state = view.current
+    if (state.box !== box) Object.assign(state, { box, shape: '', mode: 'above' })
+    const sway = (headX / 30) * layout.width * 0.1
+    const head = layout.head.x + sway
+    const area = visibleArea()
+    const margin = 10
+    const lo = Math.max(0, area.l) + margin
+    const hi = Math.min(window.innerWidth, area.r) - margin
+    const topLimit = Math.max(8, area.t + margin)
+    const bottomLimit = Math.min(window.innerHeight, area.b) - margin
+    const body = layout.width / 2
+    const headTop = layout.feet.y - (layout.feet.y - layout.head.y) / 0.86
+    // 글은 자르지 않는다. 최대 높이(머리 위 빈 자리)를 넘으면 앞부분이 위로 밀려 올라가고 위쪽이 옅어진다.
+    const text = box.querySelector('p')
+    const hasLink = !!box.querySelector('.link')
+    const lineHeight = (text && parseFloat(getComputedStyle(text).lineHeight)) || 27
+    const setMax = (max: number) => {
+      if (!text) return
+      text.style.setProperty('--maxh', `${max.toFixed(0)}px`)
+      const visible = parseFloat(text.style.getPropertyValue('--vh'))
+      const shift = Number.isFinite(visible) ? scrollFor(visible, max) : 0
+      text.scrollTop = shift
+      if (shift > 0) box.dataset.clipped = ''
+      else delete box.dataset.clipped
+    }
+    const measure = (maxWidth: number) => {
+      box.style.maxWidth = `${Math.max(120, Math.min(320, maxWidth)).toFixed(0)}px`
+      return { w: box.offsetWidth, h: box.offsetHeight }
+    }
+    const room = textRoom(headTop, topLimit, hasLink)
+    setMax(Math.max(room, lineHeight * 2))
+    let { w, h } = measure(hi - lo)
+    // 머리 위에 두 줄도 못 들어가면 캐릭터 옆으로. 옆에서 위로 돌아올 때는 여유를 더 둬서 경계에서 흔들리지 않게 한다.
+    let mode: 'above' | 'l' | 'r' = 'above'
+    if (needsSide(room - (state.mode === 'above' ? 0 : lineHeight * 0.7), lineHeight)) {
+      const right = hi - (head + body * 0.6) - 14
+      const left = head - body * 0.6 - 14 - lo
+      const best = Math.max(right, left)
+      if (best >= 140) {
+        mode = right >= left ? 'r' : 'l'
+        setMax(sideRoom(topLimit, bottomLimit, hasLink))
+        ;({ w, h } = measure(best))
+      }
+    }
+    state.mode = mode
+
+    let x: number
+    let y: number
+    let tail: number
+    if (mode === 'above') {
+      x = Math.min(Math.max(head - w / 2, lo), Math.max(lo, hi - w))
+      y = bubbleTop(headTop, h, topLimit)
+      tail = Math.min(Math.max(head - x, 22), Math.max(22, w - 22))
+    } else {
+      x = mode === 'r' ? head + body * 0.6 + 14 : head - body * 0.6 - 14 - w
+      y = Math.min(Math.max(layout.head.y - h / 2, topLimit), Math.max(topLimit, bottomLimit - h))
+      tail = Math.min(Math.max(layout.head.y - y, 18), Math.max(18, h - 18))
+    }
+    // 값이 바뀔 때만 쓴다(말풍선이 새로 생기면 요소가 바뀌어 다시 쓴다).
+    const shape = `${mode}|${Math.round(x * 2)}|${Math.round(y * 2)}|${Math.round(tail * 2)}|${w}`
+    if (shape === state.shape) return
+    state.shape = shape
+    box.style.setProperty('--bx', `${x.toFixed(1)}px`)
+    box.style.setProperty('--by', `${(y - 8).toFixed(1)}px`)
+    box.style.setProperty('--tail', `${tail.toFixed(1)}px`)
+    if (mode === 'above') {
+      delete box.dataset.side
+      // 꼬리가 가장자리에 붙으면 그쪽 모서리를 4px로(디자인 시스템 4절).
+      if (tail < 34) box.dataset.edge = 'l'
+      else if (tail > w - 34) box.dataset.edge = 'r'
+      else delete box.dataset.edge
+    } else {
+      box.dataset.side = mode
+      delete box.dataset.edge
+    }
+  }
+
+  /** 마우스를 캐릭터나 버튼 가까이 가져갔을 때만 "누르고 말하기"를 보인다. 벗어나도 잠깐 머문다. */
+  function hoverTalk(now: number): void {
+    const point = cursor.current
+    const layout = stage.current?.layout?.()
+    const state = view.current
+    if (point && layout && !press.current) {
+      const headTop = layout.feet.y - (layout.feet.y - layout.head.y) / 0.86
+      const half = layout.width / 2 + 28
+      let near = Math.abs(point.x - layout.feet.x) <= half && point.y >= headTop - 8 && point.y <= layout.feet.y + 28
+      const button = document.querySelector('.talk')?.getBoundingClientRect()
+      if (!near && state.talkShown && button) {
+        near = point.x >= button.left - 10 && point.x <= button.right + 10 && point.y >= button.top - 10 && point.y <= button.bottom + 10
+      }
+      if (near) state.talkAt = now
+    }
+    const shown = now - state.talkAt < 700
+    if (shown !== state.talkShown) {
+      state.talkShown = shown
+      setTalkShown(shown)
+    }
+  }
+
+  /** 움직이는 동안 60fps, 가만히 있으면 30, 구석에 숨어 있으면 12(O9). */
+  function tune(active: boolean, hidden: boolean): void {
+    const state = view.current
+    const now = performance.now()
+    if (active) state.activeAt = now
+    // 올릴 때는 바로, 내릴 때는 1.5초 가만히 있은 뒤(깜빡임 같은 짧은 움직임에 60과 30을 오가지 않게).
+    const fps = hidden ? FPS_HIDDEN : active || now - state.activeAt < CALM_MS ? FPS_ACTIVE : FPS_IDLE
+    if (fps === view.current.fps) return
+    view.current.fps = fps
+    stage.current?.setFps?.(fps)
   }
 
   // 설정은 한 번만 읽는다. 팩이 바뀌면 메인이 이 페이지를 새로 읽는다(같은 캔버스에는 무대를 다시 만들 수 없다).
@@ -101,10 +336,12 @@ export function Overlay() {
     if (!config) return
     if (!modelUrl) {
       setNotice('캐릭터 팩이 없어요. 서재 > 캐릭터에서 골라 주세요.')
+      setReady(true)
       return
     }
     let cancelled = false
-    director.current = new Director({ map: config.avatarMap ?? undefined })
+    let offResize = () => {}
+    director.current = new Director({ map: config.avatarMap ?? undefined, onEffect: showEffect })
     void (async () => {
       try {
         await loadCubismCore()
@@ -121,30 +358,76 @@ export function Overlay() {
             // 소리가 없으면 음절처럼 여닫는다.
             const mouth = level > 0 ? level
               : performance.now() < flap.current.until ? Math.abs(Math.sin(performance.now() / 90)) * 0.6 : 0
-            return director.current!.update(dt, {
+            const { dock, peek, perch } = view.current
+            const hidden = !!dock && !peek
+            const gaze = hidden ? null : lookAt()
+            const input: DirectorInput = {
               activity: now?.presence.current?.activity ?? 'day_off',
               mood: now?.overlay.mood ?? 'neutral',
               together: now?.overlay.activity ?? 'idle',
               listening: flags.current.typing || now?.call.phase === 'active',
               thinking: flags.current.thinking && !speaking,
-              speaking, mouth, pointer: pointer.current,
-            })
+              speaking, mouth, pointer: gaze?.pointer ?? null, pointerIdle: gaze?.idle,
+              perch, dock, peeking: peek,
+              ...override.current,
+            }
+            const params = director.current!.update(dt, input)
+            lastParams.current = params
+            follow(params.head_x ?? 0)
+            hoverTalk(performance.now())
+            tune(director.current!.busy || !!press.current || performance.now() < flap.current.until, hidden)
+            return params
           },
         })
         if (cancelled) return renderer.dispose()
         stage.current = renderer
         setNotice('')
+        setReady(true)
+        place()
+        window.addEventListener('resize', place)
+        offResize = () => window.removeEventListener('resize', place)
+        // 올라온 뒤 가볍게 고개를 끄덕여 인사한다.
+        director.current?.react('nod', 0.9)
       } catch (error) {
         console.error('overlay_stage_failed', error)
         setNotice('캐릭터를 불러오지 못했어요.')
+        setReady(true)
       }
     })()
     return () => {
       cancelled = true
+      offResize()
       stage.current?.dispose()
       stage.current = null
     }
   }, [config, modelUrl])
+
+  // 커서(O1): 메인이 낮은 빈도로 창 밖 커서까지 알려 준다.
+  useEffect(() => window.companion.overlay!.onCursor((point) => {
+    cursor.current = { ...point, at: performance.now() }
+  }), [])
+
+  // 렌더 루프가 읽는 값. 구석·앉은 자리·말 속도.
+  const dock = state?.overlay.dock ?? ''
+  const peek = !!state?.overlay.peek
+  const perch = state?.overlay.perch ?? 'none'
+  view.current.dock = dock
+  view.current.peek = peek
+  view.current.perch = perch
+  view.current.speed = state?.overlay.speed ?? 1
+
+  // 시험·실측용: 연출 입력을 덮고 반응을 일으킨다. 권한이 있는 기능은 담지 않는다.
+  useEffect(() => {
+    window.__overlayProbe = {
+      override: (value) => { override.current = value },
+      react: (kind) => director.current?.react(kind, 0) ?? null,
+      expression: () => ({ name: director.current?.lastExpression ?? '', sleepiness: director.current?.sleepiness ?? 0 }),
+      params: () => lastParams.current,
+      say: (text) => speaker.current?.say(`probe-${Date.now()}`, text),
+      layout: () => stage.current?.layout?.() ?? null,
+    }
+    return () => { delete window.__overlayProbe }
+  }, [])
 
   // 옷과 소품.
   const outfit = state?.overlay.outfit === 'auto' ? state.presence.current?.outfit : state?.overlay.outfit
@@ -182,6 +465,7 @@ export function Overlay() {
           setFollowUp(false)
         } else if (event.type === 'turn.failed') {
           flags.current.thinking = false
+          director.current?.emote('sorry', 6)
           setFailure({ turnId: event.turn_id!, attempt: event.attempt!,
             needsSettings: ['auth_failed', 'missing_api_key', 'model_not_found', 'quota_exceeded', 'daily_call_limit_reached']
               .includes(event.detail_code ?? '') })
@@ -220,6 +504,7 @@ export function Overlay() {
     if (!leaving) return
     speaker.current!.close()
     speaker.current!.setHeld(false)
+    director.current?.react('wave', 0.15)
     speaker.current!.say('bye', leaving === 'visit' ? '가게에 갔어.' : '갈게.')
   }, [leaving])
   const together = state?.overlay.activity
@@ -299,8 +584,8 @@ export function Overlay() {
     press.current = { x: event.screenX, y: event.screenY, dragging: false }
   }
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
-    pointer.current = { x: Math.max(-1, Math.min(1, (event.clientX - window.innerWidth / 2) / (window.innerWidth / 2))),
-      y: Math.max(-1, Math.min(1, (window.innerHeight * 0.4 - event.clientY) / (window.innerHeight / 2))) }
+    // 창 위의 커서는 메인이 알려 주는 것보다 빠르다. 같은 좌표계라 그대로 덮는다.
+    cursor.current = { x: event.clientX, y: event.clientY, idleMs: 0, at: performance.now() }
     const held = press.current
     if (!held) return
     if (!held.dragging && Math.hypot(event.screenX - held.x, event.screenY - held.y) < DRAG_PX) return
@@ -333,9 +618,11 @@ export function Overlay() {
   const status = !state ? '' : !connected ? '다시 연결하는 중이에요' : warming ? '첫 답이 조금 늦을 수 있어요' : ''
 
   return (
-    <div className="stage" data-leaving={leaving || undefined}>
+    <div className="stage" data-ready={ready || undefined} data-leaving={leaving || undefined} data-perch={perch} data-dock={dock || undefined}
+      data-peek={peek || undefined}>
+      <div className="shadow" ref={shadow} aria-hidden="true" />
+      <Effects items={effects} layer={fxLayer} />
       <canvas ref={canvas} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-        onPointerLeave={() => { pointer.current = null }}
         onDoubleClick={(event) => stage.current?.hitTest(event.clientX, event.clientY) && setOpen(true)}
         onContextMenu={(event) => {
           event.preventDefault()
@@ -346,9 +633,9 @@ export function Overlay() {
         }} />
       <div className="top">
         {bubble && (
-          <div className="bubble" data-hit data-pinned={bubble.pinned || undefined} role="status"
+          <div className="bubble" ref={bubbleBox} data-hit data-pinned={bubble.pinned || undefined} role="status"
             onMouseEnter={() => speaker.current!.hover(true)} onMouseLeave={() => speaker.current!.hover(false)}>
-            <p onClick={() => speaker.current!.togglePin()}>{bubble.text}</p>
+            <p onClick={() => speaker.current!.togglePin()}><TypedText bubble={bubble} /></p>
             <button type="button" aria-label="말풍선 닫기" onClick={() => speaker.current!.close()}>×</button>
             {bubble.text.length > 90 && (
               <button type="button" className="link" onClick={() => void window.companion.overlay!.openApp()}>앱에서 보기</button>
@@ -356,7 +643,7 @@ export function Overlay() {
           </div>
         )}
         {!bubble && state?.conversation.typing && !state.overlay.appWatching && (
-          <div className="bubble thinking" aria-label="생각하는 중">···</div>
+          <div className="bubble thinking" ref={bubbleBox} aria-label="생각하는 중">···</div>
         )}
       </div>
       <div className="bottom">
@@ -374,7 +661,7 @@ export function Overlay() {
         {followUp && <div className="band">이어서 들을게</div>}
         {inCall && <div className="band" data-testid="overlay-in-call">📱 통화 중</div>}
         {canTalk && (
-          <TalkButton micId={state.call.prefs.micId} onStart={() => speaker.current!.hush()}
+          <TalkButton show={talkShown} micId={state.call.prefs.micId} onStart={() => speaker.current!.hush()}
             onText={(text) => void submit(text)} onError={setNotice} />
         )}
         {open && (

@@ -14,18 +14,36 @@ export interface Bubble {
   key: string
   text: string
   pinned: boolean
+  /**
+   * 글이 목소리에 맞춰 나오는 중이면 어디까지 보이는지(O7). base 글자는 이미 보이고, at(ms, deps.now 기준)부터
+   * 초당 cps 글자씩 늘어난다. null이면 다 보인다. 글은 처음부터 자리를 차지해 말풍선 크기가 흔들리지 않는다.
+   */
+  reveal: { base: number; at: number; cps: number } | null
+}
+
+/** now(ms)에 보이는 글자 수. */
+export function visibleChars(bubble: Bubble, now: number): number {
+  const { reveal, text } = bubble
+  if (!reveal) return text.length
+  return Math.min(text.length, reveal.base + Math.max(0, Math.floor(((now - reveal.at) * reveal.cps) / 1000)))
 }
 
 export interface SpeakerDeps {
   /** 목소리를 낼 수 있는가. */
   voiceReady(): boolean
-  /** 문장을 소리로 낸다. 첫 소리에 onStart를 부르고 소리가 끝나면 true, 실패하면 false. */
-  sound(text: string, onStart: () => void): Promise<boolean>
+  /**
+   * 문장을 소리로 낸다. 첫 소리에 onStart를 부르고 소리가 끝나면 true, 실패하면 false.
+   * 소리가 다 도착해 길이(초)를 알게 되면 onLength를 부른다. 글이 거기에 맞춰 속도를 고친다.
+   */
+  sound(text: string, onStart: () => void, onLength?: (seconds: number) => void): Promise<boolean>
   stopSound(): void
   /** 목소리가 없을 때 입을 움직일 시간을 알린다. */
   flap?(ms: number): void
   show(bubble: Bubble | null): void
   wait(ms: number): Promise<void>
+  /** 목소리가 있을 때 글이 나오는 초당 글자 수. 없거나 0이면 글을 한 번에 보인다. */
+  pace?(): number
+  now?(): number
 }
 
 /** 한 쪽에 담는 글자 수(최대 5줄). */
@@ -106,22 +124,27 @@ export class Speaker {
       this.turn = turnOf(line.key)
       const muted = () => this.mutedTurn === turnOf(line.key)
       let shown = false
-      const reveal = () => {
+      // cps: 글이 나오는 속도. 0이면 한 번에.
+      const reveal = (cps = 0) => {
         if (shown || generation !== this.generation) return
         shown = true
-        this.append(line)
+        this.append(line, cps)
       }
       // 앞 말풍선을 읽을 틈.
       if (this.bubble && this.bubble.key !== line.key) await this.deps.wait(600)
       if (this.deps.voiceReady() && !muted()) {
         this.speaking = true
-        const sounded = await this.deps.sound(line.text, reveal)
+        const sounded = await this.deps.sound(line.text, () => reveal(this.deps.pace?.() ?? 0),
+          (seconds) => generation === this.generation && this.retime(seconds))
         this.speaking = false
         reveal()
+        this.settle(generation)
         if (!sounded && !muted()) await this.readAloud(line.text)
       } else {
-        reveal()
+        // 소리가 없으면 읽는 시간에 맞춰 나온다.
+        reveal(line.text.length / (Math.min(6000, line.text.length * READ_MS) / 1000))
         await this.readAloud(line.text)
+        this.settle(generation)
       }
     }
     this.running = false
@@ -137,10 +160,31 @@ export class Speaker {
     this.speaking = false
   }
 
-  private append(line: Line): void {
+  private append(line: Line, cps: number): void {
     const same = this.bubble?.key === line.key && this.bubble.text.length + line.text.length <= PAGE
+    const base = same ? this.bubble!.text.length + 1 : 0
     this.bubble = { key: line.key, text: same ? `${this.bubble!.text} ${line.text}` : line.text,
-      pinned: this.bubble?.pinned ?? false }
+      pinned: this.bubble?.pinned ?? false,
+      reveal: cps > 0 ? { base, at: this.deps.now?.() ?? Date.now(), cps } : null }
+    this.render()
+  }
+
+  /** 문장의 소리가 끝났다: 남은 글을 다 보인다. */
+  private settle(generation: number): void {
+    if (generation !== this.generation || !this.bubble?.reveal) return
+    this.bubble = { ...this.bubble, reveal: null }
+    this.render()
+  }
+
+  /** 소리의 길이를 알게 됐다: 남은 글이 소리가 끝날 때 함께 끝나도록 속도를 고친다. */
+  private retime(seconds: number): void {
+    const bubble = this.bubble
+    if (!bubble?.reveal || !(seconds > 0)) return
+    const now = this.deps.now?.() ?? Date.now()
+    const shown = visibleChars(bubble, now)
+    const left = bubble.text.length - shown
+    const remaining = Math.max(0.25, seconds - (now - bubble.reveal.at) / 1000)
+    this.bubble = { ...bubble, reveal: { base: shown, at: now, cps: left / remaining } }
     this.render()
   }
 
