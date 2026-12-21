@@ -26,6 +26,8 @@ export class WindowManager {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        // 시험(E2E)에서 숨긴 창도 계속 그린다.
+        backgroundThrottling: !process.env.COMPANION_E2E_WINDOWS,
       },
     })
     this.windows.set(kind, window)
@@ -36,6 +38,7 @@ export class WindowManager {
     })
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     window.once('ready-to-show', () => {
+      if (process.env.COMPANION_E2E_WINDOWS) return showForE2e(window)
       if (kind === 'overlay' || kind === 'ringing') window.showInactive()
       else window.show()
     })
@@ -101,4 +104,16 @@ function windowOptions(kind: WindowKind): BrowserWindowConstructorOptions {
     case 'ringing':
       return { ...corner(340, 150), ...floating, skipTaskbar: true }
   }
+}
+
+/**
+ * 시험 전용(COMPANION_E2E_WINDOWS): 사용자의 주 화면을 가리지 않는다. 보조 디스플레이가 있으면 거기에
+ * 포커스 없이 띄우고, 없으면 숨긴 채 둔다(캡처는 webContents.capturePage).
+ */
+function showForE2e(window: BrowserWindow): void {
+  const primary = screen.getPrimaryDisplay().id
+  const other = screen.getAllDisplays().find((display) => display.id !== primary)
+  if (!other) return
+  window.setBounds({ ...other.workArea, width: Math.min(1400, other.workArea.width), height: Math.min(900, other.workArea.height) })
+  window.showInactive()
 }
