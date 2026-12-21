@@ -9,6 +9,7 @@ import { partsFor } from '../character/parts'
 import { useMainState } from '../shared/useCompanion'
 import { Effects, FX_MS, type Fx } from './Effects'
 import { loadCubismCore } from './core'
+import { bubbleTop, needsSide, scrollFor, sideRoom, textRoom, visibleHeight } from './bubble-layout'
 import { SentenceFeeder } from './sentences'
 import { TalkButton } from './TalkButton'
 import { Speaker, visibleChars, type Bubble } from './speaker'
@@ -32,9 +33,31 @@ interface Failure {
   needsSettings: boolean
 }
 
-/** 목소리에 맞춰 글이 나온다. 안 보이는 글도 자리를 차지해 말풍선 크기가 흔들리지 않는다. */
+/**
+ * 목소리에 맞춰 글이 나온다. 안 보이는 글도 자리를 차지해 폭은 처음부터 정해지고,
+ * 높이는 나온 글만큼만 부드럽게 자란다(--vh). 최대 높이(--maxh)를 넘으면 앞부분이 위로 밀려 올라간다.
+ * 글은 절대 줄임표로 자르지 않는다.
+ */
 function TypedText({ bubble }: { bubble: Bubble }) {
   const [shown, setShown] = useState(() => visibleChars(bubble, performance.now()))
+  const flow = useRef<HTMLSpanElement>(null)
+  const rest = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const p = flow.current?.parentElement
+    if (!p || !flow.current) return
+    const pTop = p.getBoundingClientRect().top - p.scrollTop
+    const rects = rest.current?.getClientRects()
+    const first = rects && rects.length && rest.current?.textContent ? rects[0] : null
+    const lineHeight = parseFloat(getComputedStyle(p).lineHeight) || 22
+    const total = flow.current.offsetHeight
+    const visible = visibleHeight(total, first ? { bottom: first.bottom - pTop, height: first.height } : null, lineHeight)
+    p.style.setProperty('--vh', `${visible.toFixed(1)}px`)
+    const max = parseFloat(getComputedStyle(p).getPropertyValue('--maxh'))
+    const shift = Number.isFinite(max) ? scrollFor(visible, max) : 0
+    p.scrollTop = shift
+    const box = p.parentElement
+    if (box) { if (shift > 0) box.dataset.clipped = ''; else delete box.dataset.clipped }
+  })
   useLayoutEffect(() => {
     if (!bubble.reveal || reducedMotion()) return setShown(bubble.text.length)
     let frame = 0
@@ -46,7 +69,7 @@ function TypedText({ bubble }: { bubble: Bubble }) {
     tick()
     return () => cancelAnimationFrame(frame)
   }, [bubble])
-  return <>{bubble.text.slice(0, shown)}<span className="rest">{bubble.text.slice(shown)}</span></>
+  return <span className="flow" ref={flow}>{bubble.text.slice(0, shown)}<span className="rest" ref={rest}>{bubble.text.slice(shown)}</span></span>
 }
 
 export function Overlay() {
@@ -204,31 +227,35 @@ export function Overlay() {
     const bottomLimit = Math.min(window.innerHeight, area.b) - margin
     const body = layout.width / 2
     const headTop = layout.feet.y - (layout.feet.y - layout.head.y) / 0.86
-    // 위에 놓을 때는 머리 위 빈 자리에 들어가는 줄 수까지만 보인다(길면 줄임표, 이어서는 앱에서 본다).
-    const room = headTop + 10 - topLimit - 9 - 20 - (box.querySelector('.link') ? 22 : 0)
-    const setLines = (lines: number) => {
-      if (box.dataset.lines !== String(lines)) {
-        box.dataset.lines = String(lines)
-        box.style.setProperty('--lines', String(lines))
-      }
+    // 글은 자르지 않는다. 최대 높이(머리 위 빈 자리)를 넘으면 앞부분이 위로 밀려 올라가고 위쪽이 옅어진다.
+    const text = box.querySelector('p')
+    const hasLink = !!box.querySelector('.link')
+    const lineHeight = (text && parseFloat(getComputedStyle(text).lineHeight)) || 27
+    const setMax = (max: number) => {
+      if (!text) return
+      text.style.setProperty('--maxh', `${max.toFixed(0)}px`)
+      const visible = parseFloat(text.style.getPropertyValue('--vh'))
+      const shift = Number.isFinite(visible) ? scrollFor(visible, max) : 0
+      text.scrollTop = shift
+      if (shift > 0) box.dataset.clipped = ''
+      else delete box.dataset.clipped
     }
-    setLines(Math.max(2, Math.min(5, Math.floor(room / 27))))
     const measure = (maxWidth: number) => {
       box.style.maxWidth = `${Math.max(120, Math.min(320, maxWidth)).toFixed(0)}px`
       return { w: box.offsetWidth, h: box.offsetHeight }
     }
-
+    const room = textRoom(headTop, topLimit, hasLink)
+    setMax(Math.max(room, lineHeight * 2))
     let { w, h } = measure(hi - lo)
-    // 위에 놓았을 때 머리와 겹치지 않으면 위. 옆에서 위로 돌아올 때는 여유를 더 둬서 경계에서 흔들리지 않게 한다.
-    const fits = topLimit + h + 9 <= headTop + (state.mode === 'above' ? 10 : -16)
+    // 머리 위에 두 줄도 못 들어가면 캐릭터 옆으로. 옆에서 위로 돌아올 때는 여유를 더 둬서 경계에서 흔들리지 않게 한다.
     let mode: 'above' | 'l' | 'r' = 'above'
-    if (!fits) {
+    if (needsSide(room - (state.mode === 'above' ? 0 : lineHeight * 0.7), lineHeight)) {
       const right = hi - (head + body * 0.6) - 14
       const left = head - body * 0.6 - 14 - lo
       const best = Math.max(right, left)
       if (best >= 140) {
         mode = right >= left ? 'r' : 'l'
-        setLines(6)
+        setMax(sideRoom(topLimit, bottomLimit, hasLink))
         ;({ w, h } = measure(best))
       }
     }
@@ -239,7 +266,7 @@ export function Overlay() {
     let tail: number
     if (mode === 'above') {
       x = Math.min(Math.max(head - w / 2, lo), Math.max(lo, hi - w))
-      y = topLimit
+      y = bubbleTop(headTop, h, topLimit)
       tail = Math.min(Math.max(head - x, 22), Math.max(22, w - 22))
     } else {
       x = mode === 'r' ? head + body * 0.6 + 14 : head - body * 0.6 - 14 - w

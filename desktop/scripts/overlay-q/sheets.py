@@ -75,5 +75,5 @@ def alpha_sheet(names, outname, cols, crop):
             sheet.paste(im.convert('RGB'), ((k % cols) * w, (k // cols) * h))
         sheet.save(os.path.join(out, outname))
 
-alpha_sheet(['bubble-inside', 'bubble-left-flush', 'bubble-right-edge', 'bubble-top-edge', 'bubble-top-left', 'bubble-peek-right'], 'bubble-sheet.png', 3, (0, 0, 420, 330))
+alpha_sheet(['bubble-short', 'bubble-inside', 'bubble-long', 'bubble-right-edge', 'bubble-peek-right', 'bubble-top-edge'], 'bubble-sheet.png', 3, (0, 0, 420, 330))
 alpha_sheet(['talk-away', 'talk-near'], 'talk-sheet.png', 2, (0, 0, 420, 640))

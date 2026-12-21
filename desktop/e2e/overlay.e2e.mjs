@@ -192,20 +192,52 @@ try {
       ['bottom-edge', { y: WORK.y + WORK.height - 470 }],
     ]
     const cut = []
-    for (const [name, at] of cases) {
+    const trouble = []
+    const SAY = '어, 왔네. 오늘 가게 쉬는 날이라 밖에 나와 있어. 너는 뭐 해? 점심은 먹었어? 나는 방금 먹었는데 아직 배가 불러.'
+    const LONG = SAY.repeat(4)
+    const bubbleInfo = () => probe(() => {
+      const el = document.querySelector('.bubble')
+      const p = el?.querySelector('p')
+      const flow = p?.querySelector('.flow')
+      if (!el || !p || !flow) return null
+      const box = el.getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(flow)
+      const rects = [...range.getClientRects()]
+      const last = rects[rects.length - 1]
+      const pr = p.getBoundingClientRect()
+      return { left: box.left + window.screenX, right: box.right + window.screenX, top: box.top + window.screenY, bottom: box.bottom + window.screenY,
+        l: window.screen.availLeft, t: window.screen.availTop, r: window.screen.availLeft + window.screen.availWidth, b: window.screen.availTop + window.screen.availHeight,
+        text: flow.textContent, rest: flow.querySelector('.rest')?.textContent ?? '', clipped: el.hasAttribute('data-clipped'),
+        pHeight: p.clientHeight, flowHeight: flow.offsetHeight, lineHeight: parseFloat(getComputedStyle(p).lineHeight) || 27,
+        lastVisible: !!last && last.bottom <= pr.bottom + 1.5 }
+    })
+    const settle = async () => { for (let i = 0; i < 40; i += 1) { const r = await bubbleInfo(); if (r && r.rest === '') return r; await sleep(250) } return bubbleInfo() }
+    for (const [name, at, text] of [['short', { x: AREA.x + 300, y: AREA.y + 100 }, '응, 왔어.'], ['inside', { x: AREA.x + 300, y: AREA.y + 100 }, SAY],
+      ...cases.slice(1).map(([n, a]) => [n, a, SAY]),
+      // 아주 긴 글은 말이 끝나기까지 오래 걸려 뒤 말풍선을 막으므로 맨 마지막에 둔다.
+      ['long', { x: AREA.x + 300, y: AREA.y + 100 }, LONG]]) {
       await place({ ...size, x: AREA.x + 300, y: AREA.y + 100, ...at })
-      await probe((text) => window.__overlayProbe.say(text), '어, 왔네. 오늘 가게 쉬는 날이라 밖에 나와 있어. 너는 뭐 해? 점심은 먹었어? 나는 방금 먹었는데 아직 배가 불러.')
-      await sleep(1200)
-      const r = await probe(() => {
-        const el = document.querySelector('.bubble')
-        const box = el?.getBoundingClientRect()
-        return box && { left: box.left + window.screenX, right: box.right + window.screenX, top: box.top + window.screenY, bottom: box.bottom + window.screenY,
-          l: window.screen.availLeft, t: window.screen.availTop, r: window.screen.availLeft + window.screen.availWidth, b: window.screen.availTop + window.screen.availHeight }
-      })
+      // 앞 말풍선을 닫아 둔다(말은 차례로 이어져서 닫지 않으면 앞 글이 남는다).
+      await probe(() => document.querySelector('.bubble button[aria-label]')?.click())
+      await sleep(500)
+      await probe((text) => window.__overlayProbe.say(text), text)
+      await sleep(400)
+      const r = await settle()
+      await sleep(500)
       if (!r || r.left < r.l || r.right > r.r || r.top < r.t || r.bottom > r.b) cut.push({ name, r })
+      // 말은 절대 자르지 않는다: 글 전체가 DOM에 있고 마지막 줄이 보이며, 높이는 글에 맞다(넘치면 위가 밀려 올라간다).
+      if (r) {
+        if (r.text !== text) trouble.push({ name, why: '글이 바뀜/잘림', text: r.text })
+        if (!r.lastVisible) trouble.push({ name, why: '마지막 줄이 안 보임' })
+        if (!r.clipped && Math.abs(r.pHeight - r.flowHeight) > 3) trouble.push({ name, why: '높이가 글보다 큼/작음', pHeight: r.pHeight, flowHeight: r.flowHeight })
+        if (name === 'short' && r.pHeight > r.lineHeight * 1.3) trouble.push({ name, why: '한 줄 글인데 말풍선이 큼', pHeight: r.pHeight })
+        if (name === 'long' && !r.clipped) trouble.push({ name, why: '아주 긴 글인데 밀려 올라가지 않음' })
+      }
       await shot(`bubble-${name}`)
     }
-    check('O7 말풍선: 7가지 자리에서 작업 영역 안에 머문다', cut.length === 0, cut)
+    check('O7 말풍선: 작업 영역 안에 머문다', cut.length === 0, cut)
+    check('O7 말풍선: 글을 자르지 않고 높이가 글에 맞다', trouble.length === 0, trouble)
     await place({ ...size, ...HOME })
     await sleep(600)
   }
