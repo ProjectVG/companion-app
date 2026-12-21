@@ -134,7 +134,134 @@ def tag(obj, obj_id):
 
 
 # ───────────────────────── Poly Haven 모델 ─────────────────────────
+# 큰 가구는 Poly Haven 실사 모델 대신 Kenney Furniture Kit(CC0)의 평면색 저폴리로 바꾼다.
+# 같은 자리에 들어가도록 Poly Haven 모델의 크기에 맞춰 늘린다.
+KENNEY = {
+    'wooden_bookshelf_worn': 'bookcaseOpen',
+    'vintage_day_bed': 'bedSingle',
+    'modern_arm_chair_01': 'loungeChair',
+    'painted_wooden_nightstand': 'sideTableDrawers',
+    'classic_laptop': 'laptop',
+    'potted_plant_01': 'pottedPlant',
+    'potted_plant_02': 'plantSmall1',
+    'planter_pot_clay': 'plantSmall2',
+    'round_wooden_table_01': 'tableRound',
+    'wooden_stool_01': 'stoolBar',
+    'bar_chair_round_01': 'stoolBar',
+    'small_wooden_table_01': 'sideTable',
+    'modern_ceiling_lamp_01': 'lampSquareCeiling',
+    'throw_pillows_01': 'pillow',
+}
+UNIFORM = {'classic_laptop', 'potted_plant_01', 'potted_plant_02', 'planter_pot_clay', 'throw_pillows_01',
+           'wooden_stool_01', 'bar_chair_round_01', 'modern_ceiling_lamp_01', 'modern_arm_chair_01', 'vintage_day_bed'}
+NO_SWAP = {'potted_plant_01', 'potted_plant_02', 'planter_pot_clay', 'modern_ceiling_lamp_01'}
+# Kenney 재질 이름 → 장면 팔레트(sRGB). 모델별로 덮어쓸 수 있다.
+KCOL = {
+    'carpet': (0.62, 0.70, 0.66), 'carpetWhite': (0.95, 0.92, 0.86), 'lamp': (1.0, 0.92, 0.66),
+    'metal': (0.72, 0.72, 0.70), 'metalMedium': (0.50, 0.50, 0.50), 'metalDark': (0.30, 0.28, 0.28),
+    'plant': (0.52, 0.66, 0.40), 'wood': (0.86, 0.66, 0.44), 'woodDark': (0.68, 0.48, 0.32),
+}
+KCOL_MODEL = {
+    'vintage_day_bed': {'carpet': (0.93, 0.86, 0.74)},
+    'modern_arm_chair_01': {'carpet': (0.86, 0.66, 0.36)},
+    'throw_pillows_01': {'carpet': (0.78, 0.48, 0.42)},
+}
+FLAT_SAT = 1.18     # 사진 질감을 평균색으로 눌렀을 때 탁해지는 것을 되돌리는 채도 배율
+FLAT_LIFT = 0.08    # 밝기를 조금 올린다
+
+
+def recolor_kenney(root, override):
+    for obj in [root] + list(root.children_recursive):
+        if obj.type != 'MESH':
+            continue
+        for slot in obj.material_slots:
+            m = slot.material
+            if not m or not m.use_nodes:
+                continue
+            base = m.name.split('.')[0]
+            col = override.get(base) or KCOL.get(base)
+            if col is None:
+                continue
+            bsdf = next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+            if bsdf is not None and not bsdf.inputs['Base Color'].is_linked:
+                bsdf.inputs['Base Color'].default_value = lin(col + (1,))
+
+
+def flatten_materials(objs):
+    """색 텍스처를 평균색 한 가지로 바꿔 손그림 같은 평면색으로 만든다."""
+    import colorsys
+    for obj in objs:
+        if obj.type != 'MESH':
+            continue
+        for slot in obj.material_slots:
+            mat = slot.material
+            if not mat or not mat.use_nodes or mat.get('flat'):
+                continue
+            nt = mat.node_tree
+            bsdf = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+            if bsdf is None:
+                continue
+            base = bsdf.inputs['Base Color']
+            if base.is_linked:
+                src = base.links[0].from_node
+                img = src.image if src.type == 'TEX_IMAGE' else next((n.image for n in nt.nodes if n.type == 'TEX_IMAGE' and n.image), None)
+                if img is None:
+                    continue
+                w, h = img.size
+                buf = [0.0] * (w * h * 4)
+                img.pixels.foreach_get(buf)
+                step = max(1, (w * h) // 4096)
+                px = [buf[i * 4:i * 4 + 3] for i in range(0, w * h, step)]
+                r, g, b = (sum(p[k] for p in px) / len(px) for k in range(3))
+                for l in list(base.links):
+                    nt.links.remove(l)
+                hh, ss, vv = colorsys.rgb_to_hsv(r, g, b)
+                r, g, b = colorsys.hsv_to_rgb(hh, min(1.0, ss * FLAT_SAT), min(1.0, vv + FLAT_LIFT))
+                base.default_value = (r, g, b, 1)
+            mat['flat'] = True
+            if not bsdf.inputs['Normal'].is_linked:
+                continue
+            for l in list(bsdf.inputs['Normal'].links):
+                nt.links.remove(l)
+
+
 def load_model(name, loc=(0, 0, 0), rot=(0, 0, 0), collection='mid', obj_id=None, skip=()):
+    ph = _load_ph(name, collection=collection)
+    kn = KENNEY.get(name)
+    if kn and os.environ.get('NO_KENNEY') != '1':
+        lo, hi = world_bounds(ph)
+        dims = hi - lo
+        for obj in [ph] + list(ph.children_recursive):
+            bpy.data.objects.remove(obj)
+        root = bpy.data.objects.new(name + '_root', None)
+        coll(collection).objects.link(root)
+        kroot = load_kenney(kn, collection=collection)
+        kroot.parent = root
+        klo, khi = world_bounds(kroot)
+        kd = khi - klo
+        swap = (dims.x > dims.y) != (kd.x > kd.y) and name not in NO_SWAP
+        tx, ty = (dims.y, dims.x) if swap else (dims.x, dims.y)
+        fx = [tx / kd[0] if kd[0] > 1e-4 else 1.0, ty / kd[1] if kd[1] > 1e-4 else 1.0, dims.z / kd[2] if kd[2] > 1e-4 else 1.0]
+        if name in UNIFORM:   # 식물·소품·의자·침대는 비율을 지킨다
+            u = fx[2] if name not in ('vintage_day_bed', 'classic_laptop', 'modern_ceiling_lamp_01', 'throw_pillows_01') else min(fx)
+            fx = [u, u, u]
+        kroot.scale = tuple(fx)
+        if swap:
+            kroot.rotation_euler = rad(0, 0, 90)
+        bpy.context.view_layer.update()
+        recolor_kenney(kroot, KCOL_MODEL.get(name, {}))
+    else:
+        root = ph
+        flatten_materials([root] + list(root.children_recursive))
+    root.location = loc
+    root.rotation_euler = rad(*rot)
+    bpy.context.view_layer.update()
+    if obj_id:
+        tag(root, obj_id)
+    return root
+
+
+def _load_ph(name, loc=(0, 0, 0), rot=(0, 0, 0), collection='mid', obj_id=None, skip=()):
     """Poly Haven .blend의 오브젝트를 모두 가져와 루트 빈에 묶는다. 크기는 바꾸지 않는다(미터 단위)."""
     path = os.path.join(CACHE, 'models', name, name + '.blend')
     with bpy.data.libraries.load(path) as (src, dst):
@@ -159,6 +286,111 @@ def load_model(name, loc=(0, 0, 0), rot=(0, 0, 0), collection='mid', obj_id=None
     if obj_id:
         tag(root, obj_id)
     return root
+
+
+def load_kenney(name, loc=(0, 0, 0), rot=(0, 0, 0), scale=1.0, collection='mid', obj_id=None):
+    """Kenney Furniture Kit(CC0) glb를 가져온다. scale은 균일 배율, 크기 단위는 미터."""
+    path = os.path.join(CACHE, 'kenney-furniture', 'x', 'Models', 'GLTF format', name + '.glb')
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=path)
+    new = [o for o in bpy.data.objects if o not in before]
+    root = bpy.data.objects.new(name + '_root', None)
+    coll(collection).objects.link(root)
+    for obj in new:
+        for c in list(obj.users_collection):
+            c.objects.unlink(obj)
+        if obj.type in ('CAMERA', 'LIGHT', 'ARMATURE'):
+            bpy.data.objects.remove(obj)
+            continue
+        coll(collection).objects.link(obj)
+    for obj in new:
+        if obj.name in bpy.data.objects and (obj.parent is None or obj.parent not in new):
+            obj.parent = root
+    root.scale = (scale, scale, scale)
+    root.location = loc
+    root.rotation_euler = rad(*rot)
+    bpy.context.view_layer.update()
+    if obj_id:
+        tag(root, obj_id)
+    return root
+
+
+
+# ───────────────────────── 직접 모델링한 소품 ─────────────────────────
+# 부모 변환을 쓰지 않고 월드 좌표로 바로 만든다(box/cyl/sphere가 월드 좌표를 받는다).
+def _tag_all(objs, obj_id):
+    if obj_id:
+        for o in objs:
+            o['obj_id'] = obj_id
+    return objs
+
+
+def _w(loc, rot_z, dx, dy, dz):
+    c, s_ = math.cos(math.radians(rot_z)), math.sin(math.radians(rot_z))
+    return (loc[0] + dx * c - dy * s_, loc[1] + dx * s_ + dy * c, loc[2] + dz)
+
+
+def monstera(loc, scale=1.0, collection='mid', seed=3, obj_id=None):
+    """잎이 넓은 화분 식물(몬스테라 느낌). 바닥 중앙이 loc."""
+    import random
+    rnd = random.Random(seed)
+    pot = new_material('mpot', (0.80, 0.52, 0.38, 1))
+    soil = new_material('msoil', (0.30, 0.21, 0.16, 1))
+    leaf = [new_material('mleaf0', (0.28, 0.50, 0.32, 1)), new_material('mleaf1', (0.38, 0.60, 0.36, 1))]
+    stem_mat = new_material('mstem', (0.34, 0.50, 0.28, 1))
+    objs = [cyl('mpot', 0.15 * scale, 0.30 * scale, (loc[0], loc[1], loc[2] + 0.15 * scale), pot, collection, verts=20),
+            cyl('msoil', 0.13 * scale, 0.02 * scale, (loc[0], loc[1], loc[2] + 0.30 * scale), soil, collection, verts=20)]
+    for i in range(9):
+        a = i * 2.4 + rnd.uniform(-0.2, 0.2)
+        r = (0.10 + 0.07 * (i % 3)) * scale
+        h = (0.45 + 0.05 * i) * scale
+        cx, cy = loc[0] + math.cos(a) * r, loc[1] + math.sin(a) * r
+        objs.append(cyl('mstem', 0.007 * scale, h, (loc[0] + math.cos(a) * r * 0.5, loc[1] + math.sin(a) * r * 0.5, loc[2] + 0.3 * scale + h / 2), stem_mat, collection, verts=6))
+        lf = sphere('mleaf', 1.0, (cx, cy, loc[2] + 0.3 * scale + h), leaf[i % 2], collection,
+                    scale=(0.17 * scale, 0.012 * scale, 0.12 * scale))
+        lf.rotation_euler = (math.radians(-18 - 6 * (i % 3)), 0, a + math.pi / 2)
+        objs.append(lf)
+    return _tag_all(objs, obj_id)
+
+
+def wall_art(loc, w, h, rot_z=0.0, scheme=0, collection='mid', obj_id=None):
+    """벽 액자. 안에 단순한 풍경을 그려 둔다. loc는 액자 중심(벽면), 앞면은 -Y를 rot_z만큼 돌린 방향."""
+    frame = new_material('aframe', (0.45, 0.30, 0.20, 1))
+    mount = new_material('amount', (0.96, 0.92, 0.84, 1))
+    sets = [
+        ((0.62, 0.78, 0.88, 1), (0.50, 0.66, 0.44, 1), (0.32, 0.50, 0.36, 1), (0.98, 0.84, 0.50, 1)),
+        ((0.95, 0.78, 0.62, 1), (0.78, 0.45, 0.38, 1), (0.45, 0.32, 0.40, 1), (0.99, 0.92, 0.72, 1)),
+        ((0.55, 0.62, 0.78, 1), (0.36, 0.46, 0.62, 1), (0.24, 0.30, 0.46, 1), (0.96, 0.88, 0.66, 1)),
+    ][scheme % 3]
+    sky, far, near, sun = [new_material(f'asky{scheme % 3}{k}', c) for k, c in enumerate(sets)]
+    iw, ih = (w - 0.07) * 0.72, (h - 0.07) * 0.72
+    objs = [
+        box('af', (w, 0.03, h), _w(loc, rot_z, 0, 0, 0), frame, collection, rot=(0, 0, rot_z)),
+        box('am', (w - 0.07, 0.03, h - 0.07), _w(loc, rot_z, 0, -0.004, 0), mount, collection, rot=(0, 0, rot_z)),
+        box('as', (iw, 0.03, ih), _w(loc, rot_z, 0, -0.010, 0), sky, collection, rot=(0, 0, rot_z)),
+        box('afar', (iw, 0.03, ih * 0.42), _w(loc, rot_z, 0, -0.016, -ih * 0.29), far, collection, rot=(0, 0, rot_z)),
+        box('anear', (iw * 0.55, 0.03, ih * 0.26), _w(loc, rot_z, iw * 0.18, -0.022, -ih * 0.37), near, collection, rot=(0, 0, rot_z)),
+        cyl('asun', ih * 0.14, 0.03, _w(loc, rot_z, -iw * 0.2, -0.018, ih * 0.2), sun, collection, rot=(90, 0, rot_z), verts=20),
+    ]
+    return _tag_all(objs, obj_id)
+
+
+def wall_clock(loc, r=0.2, rot_z=0.0, collection='mid', obj_id=None, hand_deg=(40, 200)):
+    rim = new_material('crim', (0.42, 0.28, 0.20, 1))
+    face = new_material('cface', (0.97, 0.94, 0.86, 1))
+    dark = new_material('chand', (0.18, 0.14, 0.12, 1))
+    objs = [
+        cyl('crim', r, 0.04, _w(loc, rot_z, 0, 0, 0), rim, collection, rot=(90, 0, rot_z), verts=32),
+        cyl('cface', r * 0.86, 0.04, _w(loc, rot_z, 0, -0.012, 0), face, collection, rot=(90, 0, rot_z), verts=32),
+    ]
+    for k in range(12):
+        a = math.radians(k * 30)
+        objs.append(box('ctick', (0.012, 0.01, r * (0.16 if k % 3 == 0 else 0.09)),
+                        _w(loc, rot_z, math.sin(a) * r * 0.70, -0.022, math.cos(a) * r * 0.70), dark, collection, rot=(0, -k * 30, rot_z)))
+    for length, deg, wd in ((r * 0.5, hand_deg[0], 0.014), (r * 0.7, hand_deg[1], 0.010)):
+        a = math.radians(deg)
+        objs.append(box('chand', (wd, 0.01, length), _w(loc, rot_z, math.sin(a) * length / 2, -0.026, math.cos(a) * length / 2), dark, collection, rot=(0, -deg, rot_z)))
+    return _tag_all(objs, obj_id)
 
 
 def world_bounds(root):
@@ -354,7 +586,7 @@ def outline_material():
     return mat
 
 
-def toonify_all(outline=None, thin=0.012):
+def toonify_all(outline=None, thin=0.0085):
     if outline is None:
         outline = os.environ.get('NO_OUTLINE') != '1'
     """장면 전체를 툰으로. 알파 재질(잎)이 있는 오브젝트에는 외곽선을 넣지 않는다."""
@@ -370,10 +602,13 @@ def toonify_all(outline=None, thin=0.012):
             continue
         if not obj.data.materials:
             continue
-        dims = max(obj.dimensions)
+        ws = obj.matrix_world.to_scale()
+        dims = max(obj.dimensions[i] * ws[i] / max(obj.scale[i], 1e-6) for i in range(3))
         if dims < 0.004:
             continue
-        thick = thin * (0.55 + min(dims, 2.5) * 0.55)
+        # 모디파이어 두께는 오브젝트 로컬 단위라서 부모까지 곱해진 월드 배율로 나눠 맞춘다
+        wscale = max(sum(ws) / 3, 1e-6)
+        thick = thin * (0.55 + min(dims, 2.5) * 0.55) / wscale
         n = len(obj.data.materials)
         for _ in range(n):
             obj.data.materials.append(om)

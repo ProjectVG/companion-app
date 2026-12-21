@@ -89,9 +89,16 @@ def build(seed=7):
     skyobj = L.box('sky', (80, 0.1, 40), (0, FAR + 30, 14), L.new_material('skyp', (0, 0, 0, 1)), 'back')
     skyobj.visible_shadow = False
     skyobj['no_outline'] = True
+    leaf2 = L.new_material('leaf2', (0.22, 0.42, 0.28, 1))
     L.box('tree_trunk', (0.2, 0.2, 2.4), (-0.2, FAR + 4.2, 1.2), L.new_material('trunk', (0.38, 0.27, 0.2, 1)), 'back')
-    for i, (dx, dz, r) in enumerate(((0, 3.0, 1.0), (-0.7, 2.6, 0.7), (0.7, 2.7, 0.75), (0.1, 3.7, 0.7))):
-        L.sphere(f'tree{i}', r, (-0.2 + dx, FAR + 4.2, dz), mat['leaf'], 'back')
+    for i, (dx, dz, r, m) in enumerate(((0, 3.0, 0.9, 'leaf'), (-0.8, 2.6, 0.6, 'leaf2'), (0.8, 2.7, 0.65, 'leaf'), (0.1, 3.7, 0.6, 'leaf2'),
+                                        (-0.5, 3.4, 0.5, 'leaf'), (0.6, 3.4, 0.5, 'leaf2'), (-1.1, 3.0, 0.4, 'leaf'))):
+        L.sphere(f'tree{i}', r, (-0.2 + dx, FAR + 4.2, dz), mat[m] if m in mat else leaf2, 'back', scale=(1.0, 0.5, 0.9))
+    sil = L.new_material('sil', (0.62, 0.66, 0.78, 1))
+    for i, (x, w, h) in enumerate(((-6, 3.0, 5.2), (-2.8, 2.4, 6.4), (1.0, 3.2, 4.6), (4.8, 2.6, 5.8), (8.0, 3.0, 5.0))):
+        o = L.box(f'opp_far{i}', (w, 0.3, h), (x, OPP + 4.0, h / 2), sil, 'back')
+        o['no_outline'] = True
+        o.visible_shadow = False
     lamp_pole = L.cyl('lamp_pole', 0.05, 3.4, (2.4, FAR + 3.3, 1.7), L.new_material('pole', (0.2, 0.2, 0.2, 1)), 'back')
     st_mat = L.new_material('street_bulb', (1, 0.9, 0.6, 1), (1, 0.8, 0.45, 1), 0.0)
     L.sphere('street_bulb', 0.18, (2.4, FAR + 3.3, 3.5), st_mat, 'back')
@@ -111,22 +118,40 @@ def build(seed=7):
     book_mats = [L.new_material(f'bk{i}', c) for i, c in enumerate((
         (0.55, 0.27, 0.22, 1), (0.28, 0.40, 0.45, 1), (0.85, 0.72, 0.45, 1), (0.36, 0.45, 0.33, 1),
         (0.72, 0.52, 0.40, 1), (0.88, 0.85, 0.75, 1), (0.30, 0.28, 0.40, 1), (0.78, 0.40, 0.35, 1)))]
-    for sx in (0.85, 2.28):
-        for z in (0.40, 0.82, 1.25, 1.68):
+    # 책은 색 3~4가지로 묶어 덩어리로 놓고, 칸마다 빈자리·눕힌 책으로 리듬을 만든다
+    fams = [(book_mats[0], book_mats[7]), (book_mats[1], book_mats[6]), (book_mats[2], book_mats[5]), (book_mats[3], book_mats[4])]
+    for si, sx in enumerate((0.85, 2.28)):
+        for zi, z in enumerate((0.40, 0.82, 1.25, 1.68)):
             x = sx - 0.60
-            end = sx + 0.60
+            end = sx + 0.60 - (0.45 if (si + zi) % 4 == 3 else 0.0)   # 몇 칸은 반만 채운다
             while x < end - 0.06:
-                w = rnd.uniform(0.03, 0.06)
-                h = rnd.uniform(0.20, 0.31)
-                if rnd.random() < 0.08:
-                    x += rnd.uniform(0.08, 0.2)
+                if rnd.random() < 0.22:
+                    gap = rnd.uniform(0.14, 0.28)
+                    if rnd.random() < 0.6:   # 빈자리에 눕힌 책 더미
+                        for k in range(rnd.randint(2, 3)):
+                            bb = L.box('book', (min(gap, 0.2), 0.2, 0.035), (x + gap / 2, FAR - 0.30, z + 0.012 + 0.018 + k * 0.037),
+                                       fams[rnd.randrange(4)][k % 2], 'mid', rot=(0, 0, rnd.uniform(-6, 6)))
+                            bb['obj_id'] = 'shelf_poetry'
+                    x += gap
                     continue
-                b = L.box('book', (w, 0.22, h), (x + w / 2, FAR - 0.30, z + h / 2 + 0.012), rnd.choice(book_mats), 'mid')
-                b['obj_id'] = 'shelf_poetry'
-                b.rotation_euler.y = rnd.choice((0, 0, 0, 0.08, -0.08))
-                x += w + 0.004
+                fam = fams[rnd.randrange(4)]
+                base_h = rnd.uniform(0.22, 0.30)
+                for k in range(rnd.randint(3, 7)):
+                    if x > end - 0.06:
+                        break
+                    w = rnd.uniform(0.035, 0.055)
+                    h = base_h + rnd.uniform(-0.025, 0.025)
+                    b = L.box('book', (w, 0.22, h), (x + w / 2, FAR - 0.30, z + h / 2 + 0.012), fam[k % 2], 'mid')
+                    b['obj_id'] = 'shelf_poetry'
+                    x += w + 0.003
+                if rnd.random() < 0.4:   # 덩어리 끝의 기운 책
+                    w, h = 0.04, base_h
+                    bb = L.box('book', (w, 0.22, h), (x + 0.05, FAR - 0.30, z + h / 2 + 0.012), fam[0], 'mid', rot=(0, 14, 0))
+                    bb['obj_id'] = 'shelf_poetry'
+                    x += 0.1
     # 창가 테이블 + 의자
     table = L.load_model('round_wooden_table_01', obj_id='window_table')
+    table.scale = (0.8, 0.8, 0.8)
     L.put(table, -2.25, 3.15, 0)
     st1 = L.load_model('wooden_stool_01', obj_id='window_table')
     L.put(st1, -2.95, 3.0, 0, rot=(0, 0, 20))
@@ -134,11 +159,6 @@ def build(seed=7):
     L.put(st2, -1.55, 3.3, 0, rot=(0, 0, -15))
     tea = L.load_model('tea_set_01', obj_id='window_table')
     L.put(tea, -2.22, 3.15, 0.74)
-    # 맞은편 작은 테이블
-    t2 = L.load_model('small_wooden_table_01')
-    L.put(t2, -2.5, 1.6, 0, rot=(0, 0, 90))
-    pl2 = L.load_model('potted_plant_02')
-    L.put(pl2, -2.5, 1.6, 0.53)
     # 칠판
         # 천장 등
     lamps = []
@@ -150,14 +170,11 @@ def build(seed=7):
         lamp.location.z += CEIL - hi.z - 0.12
         bpy.context.view_layer.update()
         lamps.append((lamp, world_center(lamp)))
-    # 벽 장식
-    clock = L.load_model('wall_clock')
-    L.put(clock, 0.05, FAR - 0.03, 2.28)
-    fr = L.load_model('fancy_picture_frame_01')
-    L.put(fr, 2.45, FAR - 0.03, 2.2)
-    for k, yy in enumerate((3.2, 3.95)):
-        f2 = L.load_model('fancy_picture_frame_01')
-        L.put(f2, W / 2 - 0.03, yy, 1.45 + 0.15 * k, rot=(0, 0, 90))
+    # 벽 장식: 시계와 액자(그림이 들어 있다)
+    L.wall_clock((0.05, FAR - 0.04, 2.28), r=0.2)
+    L.wall_art((2.45, FAR - 0.03, 2.1), 0.5, 0.65, 0, scheme=0)
+    L.wall_art((3.05, FAR - 0.03, 2.15), 0.4, 0.4, 0, scheme=2)
+    L.wall_art((W / 2 - 0.03, 3.3, 1.7), 0.5, 0.62, -90, scheme=1)
     # 바닥 깔개
     rug = L.box('rug', (2.6, 1.7, 0.012), (-1.55, 3.0, 0.006), mat['rug'], 'back')
     L.box('rug_in', (2.3, 1.4, 0.014), (-1.55, 3.0, 0.007), mat['rug2'], 'back')
@@ -188,10 +205,9 @@ def build(seed=7):
     for i, c in enumerate(((0.55, 0.27, 0.22, 1), (0.28, 0.40, 0.45, 1), (0.85, 0.72, 0.45, 1))):
         s = L.box(f'stack{i}', (0.26 - i * 0.02, 0.18, 0.04), (2.0, 3.25, top + 0.02 + i * 0.042),
                   L.new_material(f'st{i}', c), 'front', rot=(0, 0, rnd.uniform(-10, 10)))
-    pl1 = L.load_model('potted_plant_01', collection='front')
-    L.put(pl1, -2.75, 0.55, 0)
+    L.monstera((2.55, 1.45, 0), scale=0.85, collection='front')
     basket = L.load_model('wicker_basket_01', collection='front')
-    L.put(basket, 1.9, 1.3, 0)
+    L.put(basket, -1.9, 1.2, 0)
     # ── 줄전구(보 아래로 늘어뜨린 작은 전구) ──
     fairy_mat = L.new_material('fairy', (1.0, 0.9, 0.6, 1), (1.0, 0.75, 0.35, 1), 0.0)
     n_bulbs = 15
@@ -213,6 +229,7 @@ def build(seed=7):
     txt.data.size = 0.2
     txt.data.extrude = 0.012
     txt.data.align_x = 'CENTER'
+    txt.scale.x = -1   # 바깥에서 읽도록 유리 안쪽 면에 칠한 글씨: 안에서는 거울상으로 보인다
     txt.data.materials.append(sign_mat)
     bpy.ops.object.convert(target='MESH')
     txt = bpy.context.active_object
@@ -255,18 +272,18 @@ CFG = {
                 lamps=0.0, sign=0.0, street=0.0, exp=0.0, windows=0.0),
     'late': dict(el=25, az=18, skycolor=(0.98, 0.74, 0.50), sun=(4.6, (1.0, 0.72, 0.42)), sky=((0.95, 0.72, 0.55), 0.28), fill=(18, (1.0, 0.85, 0.7)),
                  lamps=0.45, sign=0.0, street=0.0, exp=0.0, windows=0.0),
-    'evening': dict(el=3, az=-30, skycolor=(0.42, 0.34, 0.62), sun=(0.7, (1.0, 0.55, 0.35)), sky=((0.40, 0.30, 0.55), 0.12), fill=(12, (0.7, 0.65, 1.0)),
+    'evening': dict(el=3, az=-30, skycolor=(0.42, 0.34, 0.62), sun=(0.7, (1.0, 0.55, 0.35)), sky=((0.55, 0.38, 0.45), 0.10), fill=(12, (0.95, 0.75, 0.75)),
                     lamps=1.0, sign=1.0, street=1.0, exp=-0.25, windows=1.0),
-    'night': dict(el=-5, az=0, skycolor=(0.05, 0.08, 0.20), sun=(0.0, (0.5, 0.6, 1.0)), sky=((0.05, 0.08, 0.20), 0.06), fill=(2, (0.5, 0.6, 1.0)),
-                  lamps=0.8, sign=0.0, street=1.0, exp=-0.7, windows=1.0, moon=(0.9, (0.45, 0.58, 1.0))),
+    'night': dict(el=-5, az=0, skycolor=(0.05, 0.08, 0.20), sun=(0.0, (0.5, 0.6, 1.0)), sky=((0.05, 0.08, 0.22), 0.025), fill=(0.6, (0.40, 0.50, 1.0)),
+                  lamps=1.9, sign=0.0, street=1.0, exp=-0.55, windows=1.0, moon=(1.1, (0.40, 0.55, 1.0))),
 }
 
 
 BANDS = {
     'day': ((0.62, 0.58, 0.72), (0.86, 0.82, 0.86), (1.0, 0.98, 0.94)),
     'late': ((0.56, 0.48, 0.64), (0.84, 0.74, 0.76), (1.0, 0.93, 0.84)),
-    'evening': ((0.30, 0.26, 0.46), (0.52, 0.46, 0.60), (0.97, 0.82, 0.70)),
-    'night': ((0.11, 0.14, 0.28), (0.22, 0.26, 0.44), (0.85, 0.68, 0.52)),
+    'evening': ((0.38, 0.28, 0.38), (0.62, 0.48, 0.52), (0.98, 0.83, 0.68)),
+    'night': ((0.07, 0.10, 0.26), (0.20, 0.24, 0.48), (1.0, 0.78, 0.55)),
 }
 
 
@@ -306,18 +323,18 @@ def apply_time(rig, t):
     grp.inputs['Emission'].default_value = (1.0 * c['street'], 0.85 * c['street'], 0.5 * c['street'], 1)
     for m in rig['opp']:
         g = next(n for n in m.node_tree.nodes if n.type == 'GROUP')
-        g.inputs['Emission'].default_value = (0.9 * c['windows'], 0.42 * c['windows'], 0.08 * c['windows'], 1)
+        g.inputs['Emission'].default_value = (0.75 * c['windows'], 0.36 * c['windows'], 0.07 * c['windows'], 1)
     bpy.context.scene.view_settings.exposure = c['exp']
     hc = (1.0, 0.62, 0.25)
-    L.set_halo(rig['halos']['lamp0'], 0.9 * c['lamps'], hc)
-    L.set_halo(rig['halos']['lamp1'], 0.9 * c['lamps'], hc)
+    L.set_halo(rig['halos']['lamp0'], 0.9 * min(c['lamps'], 1.0), hc)
+    L.set_halo(rig['halos']['lamp1'], 0.9 * min(c['lamps'], 1.0), hc)
     L.set_halo(rig['halos']['sign'], 0.55 * c['sign'], (1.0, 0.7, 0.3))
     L.set_halo(rig['halos']['street'], 0.8 * c['street'], (1.0, 0.8, 0.45))
 
 
 def stand_in():
     """미리보기용 서하 대역(키 1.6m)."""
-    m = L.new_material('_stand', (0.9, 0.3, 0.3, 1))
+    m = L.new_material('_stand', (0.30, 0.31, 0.38, 1))
     o = L.cyl('_seoha', 0.22, 1.6, (1.55, 3.85, 0.8), m, 'mid')
     o['no_outline'] = True
     return o

@@ -186,10 +186,7 @@ def build(seed=11):
     kettle = L.load_model('vintage_electric_kettle')
     L.put(kettle, -W / 2 + 0.4, 2.0, 0.94)
     # 벽 장식
-    clock = L.load_model('wall_clock', obj_id='clock')
-    L.put(clock, 0.9, FAR - 0.03, 1.95)
-    fr2 = L.load_model('fancy_picture_frame_01')
-    L.put(fr2, 1.9, FAR - 0.03, 1.55)
+    L.wall_clock((0.9, FAR - 0.04, 1.95), r=0.18, obj_id='clock')
     # 포스터와 줄전구(침대 위)
     for i, (px, pz, pw, ph, c) in enumerate(((0.95, 1.6, 0.36, 0.5, (0.85, 0.55, 0.40, 1)), (1.45, 1.75, 0.45, 0.32, (0.45, 0.60, 0.65, 1)),
                                            (1.95, 1.55, 0.3, 0.42, (0.90, 0.80, 0.50, 1)))):
@@ -204,8 +201,7 @@ def build(seed=11):
     pl3 = L.load_model('potted_plant_01')
     L.put(pl3, 2.0, 1.0, 0)
     # ── 앞(front): 화분과 방석 ──
-    pl1 = L.load_model('potted_plant_02', collection='front')
-    L.put(pl1, -1.75, 0.7, 0)
+    L.monstera((-1.85, 0.8, 0), scale=0.6, collection='front')
     # ── 천장등 ──
     ceil_lamp = L.load_model('modern_ceiling_lamp_01')
     L.put(ceil_lamp, 0.1, 3.2, 0)
@@ -238,15 +234,15 @@ CFG = {
                 fill=(75, (1.0, 0.96, 0.9)), lamp=0.0, exp=0.0, win=0.0),
     'late': dict(el=24, az=14, skycolor=(0.98, 0.74, 0.50), sun=(4.4, (1.0, 0.72, 0.42)), sky=((0.95, 0.72, 0.55), 0.28),
                  fill=(45, (1.0, 0.86, 0.72)), lamp=0.35, exp=0.0, win=0.0),
-    'evening': dict(el=3, az=-10, skycolor=(0.42, 0.34, 0.62), sun=(0.7, (1.0, 0.55, 0.35)), sky=((0.40, 0.30, 0.55), 0.12),
-                    fill=(16, (1.0, 0.80, 0.70)), lamp=1.0, exp=-0.15, win=1.0),
+    'evening': dict(el=3, az=-10, skycolor=(0.42, 0.34, 0.62), sun=(0.7, (1.0, 0.55, 0.35)), sky=((0.58, 0.40, 0.42), 0.10),
+                    fill=(18, (1.0, 0.82, 0.66)), lamp=1.0, exp=-0.15, win=1.0),
     'night': dict(el=-5, az=0, skycolor=(0.05, 0.08, 0.20), sun=(0.0, (0.5, 0.6, 1.0)), sky=((0.05, 0.08, 0.20), 0.06),
                   fill=(2, (0.5, 0.6, 1.0)), lamp=0.0, exp=-0.5, win=1.0, moon=(1.0, (0.45, 0.58, 1.0))),
 }
 BANDS = {
     'day': ((0.62, 0.58, 0.72), (0.86, 0.82, 0.86), (1.0, 0.98, 0.94)),
     'late': ((0.56, 0.48, 0.64), (0.84, 0.74, 0.76), (1.0, 0.93, 0.84)),
-    'evening': ((0.40, 0.31, 0.44), (0.68, 0.54, 0.56), (1.0, 0.84, 0.66)),
+    'evening': ((0.46, 0.32, 0.34), (0.76, 0.56, 0.50), (1.0, 0.85, 0.66)),
     'night': ((0.13, 0.16, 0.30), (0.25, 0.30, 0.48), (0.85, 0.68, 0.52)),
 }
 
