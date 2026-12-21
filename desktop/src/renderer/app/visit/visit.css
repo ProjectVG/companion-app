@@ -13,19 +13,7 @@
 .light { position: absolute; inset: 0; pointer-events: none; }
 .light.morning { background: linear-gradient(115deg, rgba(255, 226, 170, .28), transparent 65%); mix-blend-mode: screen; }
 .character { position: absolute; aspect-ratio: 3 / 5; transform: translateX(-50%); pointer-events: none; }
-.character .figure { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
-  justify-content: flex-end; animation: look-up 900ms var(--ease-out), breathe 5.2s var(--ease-in-out) 900ms infinite;
-  transform-origin: bottom center; }
-.character .head, .character img { width: 52%; aspect-ratio: 1; border-radius: 50%; object-fit: cover; }
-.character .head { background: radial-gradient(circle at 50% 62%, #e8cdb4 0 46%, #3a2a22 47%); }
-.character .torso { width: 100%; height: 58%; margin-top: -4%; border-radius: 45% 45% 4% 4%; background: #8f8f8b; }
-.character[data-outfit='shop'] .torso { background: linear-gradient(90deg, #efeadf 0 22%, #5f7a6b 22% 78%, #efeadf 78%); }
-.character[data-outfit='out'] .torso { background: #c3ad8b; }
-.character[data-speaking='true'] .figure { animation: nod 620ms var(--ease-in-out) infinite; }
-.character[data-asleep='true'] .figure { animation: breathe 7s var(--ease-in-out) infinite; transform: rotate(-8deg);
-  opacity: .75; }
 .character .avatar-frame { position: absolute; inset: 0; display: block; }
-.sleeping { position: absolute; top: 8%; right: 0; color: #e6e4de; font: var(--t-title); }
 @keyframes look-up { from { transform: translateY(2%) scale(.985); opacity: 0; } }
 @keyframes breathe { 50% { transform: scale(1.008, 1.014); } }
 @keyframes nod { 50% { transform: translateY(.8%); } }

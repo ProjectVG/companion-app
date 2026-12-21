@@ -20,9 +20,8 @@ const REFRESH_MS = 30_000
 const FAREWELL_MS = 2400
 const CAPTION_MS = 3500
 
-export function SceneView({ scene, faces, avatar, sessionId, base, state, leaving, onLeave }: {
+export function SceneView({ scene, avatar, sessionId, base, state, leaving, onLeave }: {
   scene: Scene
-  faces: Record<string, string>
   avatar: AvatarModel | null
   /** 들어올 때 연 방문 세션. */
   sessionId: string
@@ -218,11 +217,8 @@ export function SceneView({ scene, faces, avatar, sessionId, base, state, leavin
             <LightLayers scene={scene} light={light} raining={raining} reduced={reduced} />
             {place?.present && (
               <>
-                <div className="foot-shadow" aria-hidden="true"
-                  style={{ left: `${scene.character.anchor[0] * 100}%`, top: `${scene.character.anchor[1] * 100}%`,
-                    width: `${((0.46 * scene.character.scale * height) / width) * 100}%` }} />
                 <SceneCharacter scene={scene} outfit={outfit} asleep={place.asleep} speaking={revealing}
-                  label={place.label} faceUrl={faces[outfit] ?? null} avatar={avatar} presence={state.presence.current} />
+                  label={place.label} avatar={avatar} presence={state.presence.current} />
               </>
             )}
           </div>

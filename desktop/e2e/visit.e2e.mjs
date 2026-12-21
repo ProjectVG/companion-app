@@ -3,14 +3,14 @@
 // 실제 마우스를 쓰지 않는다: 입력은 Playwright(CDP)로만 보낸다. 창은 COMPANION_TEST_DISPLAY=secondary로
 // 보조 디스플레이에 포커스 없이 띄우고, 창이 주 화면(x<1920)에 있으면 바로 닫고 실패로 끝낸다.
 // 엔진 시계 대신 COMPANION_VISIT_FORCE로 시간대·날씨를 고정한다(main/visit/visit.ts).
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { _electron } from 'playwright-core'
 import electron from 'electron'
 
-const { values } = parseArgs({ options: { pack: { type: 'string' }, out: { type: 'string' }, primary: { type: 'boolean' } } })
+const { values } = parseArgs({ options: { pack: { type: 'string' }, out: { type: 'string' }, primary: { type: 'boolean' }, model: { type: 'string' } } })
 const out = resolve(values.out ?? 'visit-e2e-out')
 const data = join(out, 'data')
 rmSync(data, { recursive: true, force: true })
@@ -22,9 +22,16 @@ const report = { checks: [], console: [], shots: [] }
 const check = (name, ok, detail = '') => { report.checks.push({ name, ok, detail }); if (!ok) console.error('FAIL', name, detail) }
 const force = (state) => JSON.stringify({ open: true, present: true, ...state })
 
+// 개인 시험 모델(--model <model3.json이 든 폴더>)은 임시 팩 복사본에만 넣고 끝나면 지운다. 저장소에는 절대 넣지 않는다.
+const tmpPack = join(out, 'pack-tmp')
+rmSync(tmpPack, { recursive: true, force: true })
+cpSync(resolve(values.pack ?? ''), tmpPack, { recursive: true })
+if (values.model) cpSync(resolve(values.model), join(tmpPack, 'avatar', 'model', 'model'), { recursive: true })
+const withModel = Boolean(values.model)
+
 const app = await _electron.launch({
   executablePath: electron, args: [root], cwd: root,
-  env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_PACK_DIR: resolve(values.pack ?? ''),
+  env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_PACK_DIR: tmpPack,
     COMPANION_VISIT_FORCE: force({ light: 'day' }), COMPANION_TEST_DISPLAY: 'secondary' },
 })
 let page
@@ -69,7 +76,13 @@ try {
     await sleep(900)                                   // 문이 열리는 0.6초 뒤
     check(`${name}: 시간대`, (await page.locator('[data-testid="scene"]').getAttribute('data-light')) === state.light)
     check(`${name}: 깊이층 3장`, (await page.locator('.layer').count()) === 3)
-    check(`${name}: 서하 자리`, await page.locator('[data-testid="scene-character"]').isVisible())
+    if (withModel) {
+      const live = await page.locator('[data-testid="scene-character"][data-live="true"]').waitFor({ timeout: 15000 }).then(() => true, () => false)
+      check(`${name}: Live2D 서하가 선다`, live)
+      check(`${name}: 발밑 그림자`, live && (await page.locator('.foot-shadow').count()) === 1)
+      await sleep(900)
+    }
+    check(`${name}: 도형 대역이 없다`, (await page.locator('.character .head, .character .torso, .character .figure').count()) === 0)
     await shot(name)
     if (extra) await extra()
     await page.getByRole('button', { name: /나가기/ }).click()
@@ -148,6 +161,7 @@ try {
 } finally {
   writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 2))
   await app.close().catch(() => {})
+  rmSync(tmpPack, { recursive: true, force: true })   // 개인 모델 복사본을 남기지 않는다
 }
 const failed = report.checks.filter((c) => !c.ok)
 console.log(`${report.checks.length - failed.length}/${report.checks.length} 통과, 캡처 ${report.shots.length}장 → ${out}`)
