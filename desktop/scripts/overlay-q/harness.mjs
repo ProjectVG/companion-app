@@ -3,7 +3,7 @@
 //
 // 시험 규칙(소유자가 같은 PC를 쓴다): 실제 마우스·OS 드래그·포커스를 쓰지 않는다.
 //  - 커서는 COMPANION_FAKE_CURSOR=1로 메인에 좌표를 넣는다(h.cursor). 끌기는 IPC(overlay.drag)와 가짜 커서로 흉내 낸다.
-//  - 창은 COMPANION_TEST_QUIET=1로 주 화면이 아닌 모니터에 포커스 없이 띄운다(보조 모니터가 없으면 주 화면).
+//  - 창은 COMPANION_TEST_DISPLAY=secondary(COMPANION_TEST_QUIET=1과 같다)로 주 화면이 아닌 모니터에 포커스 없이 띄운다(보조 모니터가 없으면 주 화면).
 //  - 녹화·캡처도 그 모니터 영역만 잡는다(h.area).
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -16,16 +16,27 @@ export const root = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
 /** 모니터 목록(주 화면 여부, 배율, 영역). */
+let cachedDisplays
 export function displays() {
+  if (cachedDisplays) return cachedDisplays
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'ELECTRON_RUN_AS_NODE'))
   const text = execFileSync(electron, [join(root, 'scripts', 'overlay-q', 'displays.cjs')], { encoding: 'utf8', env })
-  return JSON.parse(text.split('\n').find((line) => line.startsWith('DISPLAYS '))?.slice(9) ?? '[]')
+  cachedDisplays = JSON.parse(text.split('\n').find((line) => line.startsWith('DISPLAYS '))?.slice(9) ?? '[]')
+  return cachedDisplays
 }
 
-/** 시험 창을 둘 작업 영역: 주 화면이 아닌 모니터, 없으면 주 화면. */
+/** 시험 창을 둘 작업 영역: 주 화면이 아닌 모니터. 없으면 주 화면을 건드리지 않도록 실패한다. */
 export function quietArea() {
-  const all = displays()
-  return (all.find((display) => !display.primary) ?? all[0]).workArea
+  const second = displays().find((display) => !display.primary)
+  if (!second) throw new Error('보조 모니터가 없다: 주 화면에는 시험 창을 띄우지 않는다')
+  return second.workArea
+}
+
+/** 실행 직후 검사: 모든 창이 보조 모니터 작업 영역 안(x가 그 왼쪽 끝 이상)에 있는지. 어긋난 창 목록을 돌려준다. */
+export async function stray(app) {
+  const area = quietArea()
+  return app.evaluate(({ BrowserWindow }, area) => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed())
+    .map((w) => ({ title: w.getTitle(), ...w.getBounds() })).filter((b) => b.x < area.x || b.x >= area.x + area.width), area)
 }
 
 export async function launch({ pack, out, scale, extraEnv = {}, settings = {} }) {
@@ -40,7 +51,7 @@ export async function launch({ pack, out, scale, extraEnv = {}, settings = {} })
     args: [root, ...(scale ? [`--force-device-scale-factor=${scale}`] : [])],
     cwd: root,
     env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
-      COMPANION_PACK_DIR: resolve(pack), COMPANION_OPEN_WINDOWS: 'overlay', COMPANION_FAKE_CURSOR: '1', COMPANION_TEST_QUIET: '1', ...extraEnv },
+      COMPANION_PACK_DIR: resolve(pack), COMPANION_OPEN_WINDOWS: 'overlay', COMPANION_FAKE_CURSOR: '1', COMPANION_TEST_QUIET: '1', COMPANION_TEST_DISPLAY: 'secondary', ...extraEnv },
   })
   /** 메인 프로세스의 커서 공급원에 좌표를 넣는다(화면 좌표). 실제 커서는 움직이지 않는다. */
   const cursor = (x, y) => app.evaluate((_, point) => { globalThis.__fakeCursor = point }, { x: Math.round(x), y: Math.round(y) })

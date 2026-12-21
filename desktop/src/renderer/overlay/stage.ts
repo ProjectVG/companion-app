@@ -54,6 +54,8 @@ declare global {
       react(kind: string): string | null
       expression(): { name: string; sleepiness: number }
       params(): Record<string, number>
+      /** 말풍선에 문장을 띄운다(시험용). */
+      say(text: string): void
       layout(): { feet: { x: number; y: number }; head: { x: number; y: number }; width: number } | null
     }
   }

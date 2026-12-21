@@ -85,8 +85,8 @@ export class WindowManager {
   }
 }
 
-/** 시험용(COMPANION_TEST_QUIET=1): 사용자가 쓰는 주 화면과 포커스를 건드리지 않게 보조 모니터에 포커스 없이 띄운다. */
-const quiet = (): boolean => process.env.COMPANION_TEST_QUIET === '1'
+/** 시험용(COMPANION_TEST_DISPLAY=secondary 또는 COMPANION_TEST_QUIET=1): 사용자가 쓰는 주 화면과 포커스를 건드리지 않게 보조 모니터에 포커스 없이 띄운다. */
+const quiet = (): boolean => process.env.COMPANION_TEST_QUIET === '1' || process.env.COMPANION_TEST_DISPLAY === 'secondary'
 
 function windowOptions(kind: WindowKind): BrowserWindowConstructorOptions {
   const primary = screen.getPrimaryDisplay()
@@ -101,7 +101,7 @@ function windowOptions(kind: WindowKind): BrowserWindowConstructorOptions {
       return { ...corner(420, 640), ...floating, transparent: true, hasShadow: false, skipTaskbar: true,
         backgroundColor: '#00000000' }
     case 'call':
-      return { width: 480, height: 720, title: '서하와 통화', backgroundColor: '#1b1a22' }
+      return { width: 480, height: 720, title: '서하와 통화', backgroundColor: '#1b1a22', ...(quiet() ? { x: area.x + 20, y: area.y + 20 } : {}) }
     case 'ringing':
       return { ...corner(340, 150), ...floating, skipTaskbar: true }
   }

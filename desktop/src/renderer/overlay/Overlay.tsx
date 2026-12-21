@@ -396,6 +396,7 @@ export function Overlay() {
       react: (kind) => director.current?.react(kind, 0) ?? null,
       expression: () => ({ name: director.current?.lastExpression ?? '', sleepiness: director.current?.sleepiness ?? 0 }),
       params: () => lastParams.current,
+      say: (text) => speaker.current?.say(`probe-${Date.now()}`, text),
       layout: () => stage.current?.layout?.() ?? null,
     }
     return () => { delete window.__overlayProbe }
