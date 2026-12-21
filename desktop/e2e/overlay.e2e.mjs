@@ -41,6 +41,11 @@ const suppressed = await h.overlay.evaluate(async () => (await window.companion.
 check('오버레이가 내려져 있지 않다(suppressed=false)', suppressed === false, { suppressed })
 if (suppressed !== false) await finish(1)
 
+// ── 0-2. 소리가 꺼져 있는가(가짜 음성이 스피커로 나오면 사용자가 괴롭다) ──
+const muted = await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed()).map((w) => w.webContents.isAudioMuted()))
+check('소리: 모든 창이 음소거', muted.length > 0 && muted.every(Boolean), muted)
+if (!muted.every(Boolean)) await finish(1)
+
 // ── 0. 화면 검사: 보조 모니터 밖에 창이 하나라도 있으면 바로 끝낸다 ──
 const strays = await stray(h.app)
 check('화면: 모든 창이 보조 모니터 안', strays.length === 0, strays)

@@ -33,6 +33,24 @@ interface Failure {
   needsSettings: boolean
 }
 
+/** 말풍선 글(p)의 보이는 높이(--vh)를 지금 레이아웃으로 다시 재고 밀어 올림·옅어짐을 맞춘다. 글이 나올 때와 폭이 바뀔 때마다 부른다. */
+function fitText(p: HTMLElement): void {
+  const flow = p.querySelector('.flow') as HTMLElement | null
+  const rest = p.querySelector('.rest') as HTMLElement | null
+  if (!flow) return
+  const pTop = p.getBoundingClientRect().top - p.scrollTop
+  const rects = rest?.getClientRects()
+  const first = rects && rects.length && rest?.textContent ? rects[0] : null
+  const lineHeight = parseFloat(getComputedStyle(p).lineHeight) || 22
+  const visible = visibleHeight(flow.offsetHeight, first ? { bottom: first.bottom - pTop, height: first.height } : null, lineHeight)
+  p.style.setProperty('--vh', `${visible.toFixed(1)}px`)
+  const max = parseFloat(p.style.getPropertyValue('--maxh'))
+  const shift = Number.isFinite(max) ? scrollFor(visible, max) : 0
+  p.scrollTop = shift
+  const box = p.parentElement
+  if (box) { if (shift > 0) box.dataset.clipped = ''; else delete box.dataset.clipped }
+}
+
 /**
  * 목소리에 맞춰 글이 나온다. 안 보이는 글도 자리를 차지해 폭은 처음부터 정해지고,
  * 높이는 나온 글만큼만 부드럽게 자란다(--vh). 최대 높이(--maxh)를 넘으면 앞부분이 위로 밀려 올라간다.
@@ -42,22 +60,7 @@ function TypedText({ bubble }: { bubble: Bubble }) {
   const [shown, setShown] = useState(() => visibleChars(bubble, performance.now()))
   const flow = useRef<HTMLSpanElement>(null)
   const rest = useRef<HTMLSpanElement>(null)
-  const fit = () => {
-    const p = flow.current?.parentElement
-    if (!p || !flow.current) return
-    const pTop = p.getBoundingClientRect().top - p.scrollTop
-    const rects = rest.current?.getClientRects()
-    const first = rects && rects.length && rest.current?.textContent ? rects[0] : null
-    const lineHeight = parseFloat(getComputedStyle(p).lineHeight) || 22
-    const total = flow.current.offsetHeight
-    const visible = visibleHeight(total, first ? { bottom: first.bottom - pTop, height: first.height } : null, lineHeight)
-    p.style.setProperty('--vh', `${visible.toFixed(1)}px`)
-    const max = parseFloat(getComputedStyle(p).getPropertyValue('--maxh'))
-    const shift = Number.isFinite(max) ? scrollFor(visible, max) : 0
-    p.scrollTop = shift
-    const box = p.parentElement
-    if (box) { if (shift > 0) box.dataset.clipped = ''; else delete box.dataset.clipped }
-  }
+  const fit = () => { if (flow.current?.parentElement) fitText(flow.current.parentElement) }
   useLayoutEffect(fit)
   // 말풍선 폭이 바뀌어(옆으로 옮겨 가는 등) 글 높이가 달라지면 다시 맞춘다.
   useEffect(() => {
@@ -277,6 +280,7 @@ export function Overlay() {
       mode = placeBubble({ needAbove, room, wasSide: state.mode !== 'above', side: { dir, width, need, room: sideMax } })
       ;({ w } = measure(mode === 'above' ? hi - lo : width))
     }
+    if (text) fitText(text) // 폭이 바뀐 뒤의 글 높이로 보이는 높이를 다시 잰다
     setMax(maxHeightFor(mode, room, sideRoom(topLimit, bottomLimit, hasLink), lineHeight))
     const h = box.offsetHeight
     state.mode = mode
