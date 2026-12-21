@@ -222,9 +222,10 @@ try {
         pHeight: p.clientHeight, flowHeight: flow.offsetHeight, lineHeight: parseFloat(getComputedStyle(p).lineHeight) || 27,
         lastVisible: !!last && last.bottom <= pr.bottom + 1.5,
         // 원인 추적용: 보이는 높이(--vh)·최대 높이(--maxh)·자리·폭·스크롤
-        debug: { vh: p.style.getPropertyValue('--vh'), maxh: p.style.getPropertyValue('--maxh'), side: el.dataset.side ?? 'above', boxWidth: Math.round(box.width), scrollTop: p.scrollTop, flowWidth: flow.offsetWidth } }
+        debug: { restLength: flow.querySelector('.rest')?.textContent.length ?? 0, vh: p.style.getPropertyValue('--vh'), maxh: p.style.getPropertyValue('--maxh'), side: el.dataset.side ?? 'above', boxWidth: Math.round(box.width), scrollTop: p.scrollTop, flowWidth: flow.offsetWidth } }
     })
-    const settle = async () => { for (let i = 0; i < 40; i += 1) { const r = await bubbleInfo(); if (r && r.rest === '') return r; await sleep(250) } return bubbleInfo() }
+    const settle = async () => { for (let i = 0; i < 160; i += 1) { const r = await bubbleInfo(); if (r && r.rest === '') return r; await sleep(250) } return bubbleInfo() }
+    // 긴 글은 글이 다 나오기까지(가짜 음성 길이) 오래 걸린다. 다 나온 뒤에 잰다.
     for (const [name, at, text] of [['short', { x: AREA.x + 300, y: AREA.y + 100 }, '응, 왔어.'], ['inside', { x: AREA.x + 300, y: AREA.y + 100 }, SAY],
       ...cases.slice(1).map(([n, a]) => [n, a, SAY]),
       // 아주 긴 글은 말이 끝나기까지 오래 걸려 뒤 말풍선을 막으므로 맨 마지막에 둔다.

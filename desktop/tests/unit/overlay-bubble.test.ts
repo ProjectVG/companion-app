@@ -40,15 +40,15 @@ describe('말풍선 배치', () => {
   })
 
   it('위가 모자라면 캐릭터 옆(넓은 쪽)에 둔다', () => {
-    expect(placeBubble({ needAbove: 150, room: 80, wasSide: false, side: { dir: 'l', width: 200, need: 90, room: 500 } })).toBe('l')
-    expect(placeBubble({ needAbove: 150, room: 80, wasSide: false, side: { dir: 'r', width: 130, need: 200, room: 500 } })).toBe('r')
+    expect(placeBubble({ needAbove: 150, room: 80, wasSide: false, side: { dir: 'l', width: 260, need: 90, room: 500 } })).toBe('l')
+    expect(placeBubble({ needAbove: 150, room: 80, wasSide: false, side: { dir: 'r', width: 230, need: 200, room: 500 } })).toBe('r')
   })
 
   it('옆에도 자리가 없을 때만 위에서 밀려 올라간다', () => {
-    // 폭이 모자람
-    expect(placeBubble({ needAbove: 150, room: 80, wasSide: false, side: { dir: 'r', width: 100, need: 60, room: 500 } })).toBe('above')
+    // 폭이 모자람(220px 미만은 세로 띠)
+    expect(placeBubble({ needAbove: 150, room: 80, wasSide: false, side: { dir: 'r', width: 200, need: 60, room: 500 } })).toBe('above')
     // 높이가 모자람
-    expect(placeBubble({ needAbove: 150, room: 80, wasSide: false, side: { dir: 'r', width: 200, need: 600, room: 500 } })).toBe('above')
+    expect(placeBubble({ needAbove: 150, room: 80, wasSide: false, side: { dir: 'r', width: 260, need: 600, room: 500 } })).toBe('above')
     expect(placeBubble({ needAbove: 150, room: 80, wasSide: false, side: null })).toBe('above')
   })
 
@@ -60,7 +60,7 @@ describe('말풍선 배치', () => {
   })
 
   it('옆에서 위로 돌아올 때는 여유를 더 둔다(경계에서 흔들리지 않는다)', () => {
-    const side = { dir: 'r' as const, width: 200, need: 60, room: 500 }
+    const side = { dir: 'r' as const, width: 260, need: 60, room: 500 }
     expect(placeBubble({ needAbove: 95, room: 100, wasSide: false, side })).toBe('above')
     expect(placeBubble({ needAbove: 95, room: 100, wasSide: true, side })).toBe('r')
     expect(placeBubble({ needAbove: 80, room: 100, wasSide: true, side })).toBe('above')

@@ -37,7 +37,8 @@ export function maxHeightFor(mode: 'above' | 'l' | 'r', room: number, side: numb
 }
 
 /** 옆에 놓을 수 있는 가장 좁은 폭. */
-export const MIN_SIDE_WIDTH = 120
+/** 이보다 좁으면 글이 세로 띠가 되어 읽기 어렵다(설계 결정). */
+export const MIN_SIDE_WIDTH = 220
 
 export interface SideOption {
   dir: 'l' | 'r'
