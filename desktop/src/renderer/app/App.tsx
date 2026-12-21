@@ -151,7 +151,7 @@ export function App() {
         )}
       </main>
       {visiting && scenes && (
-        <SceneView scene={visiting.scene} faces={scenes.faces} avatar={scenes.avatar ?? null} sessionId={visiting.sessionId} base={visiting.base}
+        <SceneView scene={visiting.scene} avatar={scenes.avatar ?? null} sessionId={visiting.sessionId} base={visiting.base}
           state={state}
           leaving={leaving} onLeave={left} />
       )}

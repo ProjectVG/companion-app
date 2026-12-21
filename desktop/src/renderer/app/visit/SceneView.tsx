@@ -7,8 +7,12 @@ import type { PlaceState, Scene, SceneObject } from '../../../shared/visit'
 import { mergeEvents, toMessages, turnStatus } from '../chat/timeline'
 import { useReveal } from '../chat/useReveal'
 import { Cat } from './Cat'
+import { CatSprite } from './CatSprite'
 import { SceneCharacter } from './SceneCharacter'
-import { awayText, backgroundFor, timeLabel } from './scene'
+import { startAmbience, type Ambience } from './ambience'
+import { LightLayers } from './LightLayers'
+import { useParallax, usePrefersReducedMotion } from './motion'
+import { awayText, backgroundFor, layersFor, timeLabel } from './scene'
 
 const BUBBLES = 3
 const REFRESH_MS = 30_000
@@ -16,9 +20,8 @@ const REFRESH_MS = 30_000
 const FAREWELL_MS = 2400
 const CAPTION_MS = 3500
 
-export function SceneView({ scene, faces, avatar, sessionId, base, state, leaving, onLeave }: {
+export function SceneView({ scene, avatar, sessionId, base, state, leaving, onLeave }: {
   scene: Scene
-  faces: Record<string, string>
   avatar: AvatarModel | null
   /** 들어올 때 연 방문 세션. */
   sessionId: string
@@ -45,6 +48,10 @@ export function SceneView({ scene, faces, avatar, sessionId, base, state, leavin
   const [out, setOut] = useState(false)
   /** 방문 중에 같이 있기를 불렀다. 서하가 따라 나온다. */
   const [invited, setInvited] = useState(false)
+  const reduced = usePrefersReducedMotion()
+  const stageRef = useRef<HTMLDivElement>(null)
+  useParallax(stageRef, !reduced)
+  const ambience = useRef<Ambience | null>(null)
 
   useEffect(() => {
     const add = (fresh: EngineEvent[]) =>
@@ -174,37 +181,69 @@ export function SceneView({ scene, faces, avatar, sessionId, base, state, leavin
   const { visible, revealing } = useReveal(messages, true, base)
   const shown = visible.slice(-BUBBLES)
   const speaking = revealing || status.running
-  const background = backgroundFor(scene, place?.light ?? 'day')
+  const light = place?.light ?? 'day'
+  const background = backgroundFor(scene, light)
+  const layers = layersFor(scene, light)
+  const raining = sky === 'rain' && scene.rain
+  const volume = state.overlay.volume
+  // 장소 소리: 들어와 있는 동안만. 음량은 설정을 따르고 비는 날씨를 따른다.
+  useEffect(() => {
+    const started = startAmbience(scene.place, { volume, raining })
+    ambience.current = started
+    return () => { started?.stop(); ambience.current = null }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 음량·비는 아래에서 부드럽게 바꾼다.
+  }, [scene.place])
+  useEffect(() => ambience.current?.setVolume(volume), [volume])
+  useEffect(() => ambience.current?.setRain(raining), [raining])
   const outfit = state.presence.current?.outfit ?? (scene.place === 'shop' ? 'shop' : 'home')
   const away = place !== null && !place.present
   const [width, height] = scene.size
 
   return (
     <div className={`scene${out ? ' out' : ''}`} role="dialog" aria-label={`${scene.name} 장면`} data-testid="scene"
-      data-light={place?.light ?? ''}>
+      data-light={place?.light ?? ''} data-place={scene.place}>
       {/* 배경 비율을 지키며 창을 덮는다. 물건 자리는 이 상자에 대한 비율이다. */}
-      <div className="stage" style={{ aspectRatio: `${width} / ${height}`,
-        width: `max(100vw, ${(100 * width) / height}vh)` }}>
-        {background && <img key={background} className="backdrop" src={background} alt="" />}
-        {place?.morning && place.light === 'day' && <div className="light morning" />}
-        {sky === 'rain' && scene.rain && <div className="light rain" data-testid="rain" />}
-        {place?.present && (
-          <SceneCharacter scene={scene} outfit={outfit} asleep={place.asleep} speaking={revealing}
-            label={place.label} faceUrl={faces[outfit] ?? null} avatar={avatar} presence={state.presence.current} />
-        )}
-        {scene.objects.map((object) => {
-          const [x, y, w, h] = object.rect
-          return (
-            <button key={object.id} type="button" className="hotspot" data-object={object.id}
-              style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}
-              aria-label={object.name} onClick={() => void press(object)}>
-              {object.actor === 'cat' ? <Cat image={object.image} petted={petted} />
-                : object.image && <img src={object.image} alt="" />}
-              <span className="tag" aria-hidden="true">{object.name}</span>
-            </button>
-          )
-        })}
+      <div ref={stageRef} className="stage" data-layered={layers ? 'true' : 'false'}
+        style={{ aspectRatio: `${width} / ${height}`, width: `max(100vw, ${(100 * width) / height}vh)` }}>
+        <div className="world">
+          {layers ? (
+            <>
+              <img key={`b-${layers.back}`} className="layer back" src={layers.back} alt="" />
+              <img key={`m-${layers.mid}`} className="layer mid" src={layers.mid} alt="" />
+            </>
+          ) : background && <img key={background} className="backdrop" src={background} alt="" />}
+          {place?.morning && light === 'day' && <div className="light morning" />}
+          <div className="mid-group">
+            <LightLayers scene={scene} light={light} raining={raining} reduced={reduced} />
+            {place?.present && (
+              <>
+                <SceneCharacter scene={scene} outfit={outfit} asleep={place.asleep} speaking={revealing}
+                  label={place.label} avatar={avatar} presence={state.presence.current} />
+              </>
+            )}
+          </div>
+          {layers && <img key={`f-${layers.front}`} className="layer front" src={layers.front} alt="" />}
+        </div>
+        <div className="mid-group hotspots">
+          {scene.objects.map((object) => {
+            const [x, y, w, h] = object.rect
+            if (object.actor === 'cat' && object.sprite) {
+              return <CatSprite key={object.id} object={object} sprite={object.sprite} petted={petted} onPress={() => void press(object)} />
+            }
+            return (
+              <button key={object.id} type="button" className="hotspot" data-object={object.id}
+                style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}
+                aria-label={object.name} onClick={() => void press(object)}>
+                {object.actor === 'cat' ? <Cat image={object.image} petted={petted} />
+                  : object.image && <img src={object.image} alt="" />}
+                <span className="tag" aria-hidden="true">{object.name}</span>
+              </button>
+            )
+          })}
+        </div>
       </div>
+      <div className="door" aria-hidden="true"><i /><i /></div>
+      <div className="outside" aria-hidden="true" data-light={light} data-place={scene.place} />
 
       <div className="scene-bar">
         <button type="button" onClick={() => void leave()}>← 나가기</button>

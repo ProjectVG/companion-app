@@ -13,7 +13,31 @@ const REFUSALS: Record<string, string> = {
 export class Visit {
   constructor(private readonly hub: EventHub, private readonly scenes: () => Scenes) {}
 
+  /**
+   * 화면 확인용 고정(개발·E2E 전용). COMPANION_VISIT_FORCE에 JSON을 주면 엔진의 시계와 영업시간 대신
+   * 그 상태를 쓴다. 예: {"light":"evening","sky":"rain","open":true,"present":true}.
+   * 입장·행동·나가기는 엔진 없이 성공으로 답한다. 말하기는 엔진으로 간다.
+   */
+  private forced(): (Partial<PlaceState> & { sky?: string | null }) | null {
+    const raw = process.env.COMPANION_VISIT_FORCE
+    if (!raw) return null
+    try { return JSON.parse(raw) as Partial<PlaceState> & { sky?: string | null } } catch { return null }
+  }
+
   async handle(request: VisitRequest): Promise<Result<unknown>> {
+    const force = this.forced()
+    if (force) {
+      const state = (place: 'shop' | 'home'): PlaceState => ({ place, open: true, locked: false, present: true, asleep: false,
+        light: 'day', morning: false, label: '책을 보는 중', where: null, ...force })
+      switch (request.op) {
+        case 'places':
+          return { ok: true, data: { places: [state('shop'), state('home')], sky: force.sky ?? null } satisfies PlacesState }
+        case 'enter': return { ok: true, data: { sessionId: 'forced', greeting: false } }
+        case 'act': return { ok: true, data: { reacts: true } }
+        case 'leave': return { ok: true, data: { farewell: null } }
+        default: break
+      }
+    }
     switch (request.op) {
       case 'scenes':
         return { ok: true, data: this.scenes() }

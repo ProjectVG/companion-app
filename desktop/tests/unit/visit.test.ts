@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,7 +7,7 @@ import { allowed, requests } from '../../src/main/ipc/contract'
 import { loadScenes } from '../../src/main/pack/scenes'
 import { engineLaunch } from '../../src/main/supervisor/engine'
 import { buildRows, toMessages } from '../../src/renderer/app/chat/timeline'
-import { backgroundFor, placeStatus, timeLabel } from '../../src/renderer/app/visit/scene'
+import { backgroundFor, layersFor, placeStatus, timeLabel } from '../../src/renderer/app/visit/scene'
 import { CHANNEL } from '../../src/shared/ipc'
 import type { EngineEvent } from '../../src/shared/engine-types'
 import type { PlaceState, Scene } from '../../src/shared/visit'
@@ -38,6 +38,25 @@ describe('장면 팩', () => {
     expect(shop.backgrounds.night).toBe('pack://pack/scenes/shop/bg-night.png')
     expect(shop.objects).toHaveLength(5)
     expect(shop.objects.find((o) => o.id === 'dust')).toMatchObject({ actor: 'cat', verbs: ['pet', 'look'] })
+  })
+
+  it('깊이층은 세 장이 다 있는 시간대만 쓴다', () => {
+    const dir = copyPack()
+    for (const name of ['back-day', 'mid-day', 'front-day', 'back-night', 'mid-night']) {
+      mkdirSync(join(dir, 'scenes/shop/layers'), { recursive: true })
+      writeFileSync(join(dir, `scenes/shop/layers/${name}.png`), '')
+    }
+    edit(dir, 'scenes/shop/scene.json', (scene) => {
+      scene.layers = {
+        day: { back: 'layers/back-day.png', mid: 'layers/mid-day.png', front: 'layers/front-day.png' },
+        night: { back: 'layers/back-night.png', mid: 'layers/mid-night.png', front: 'layers/front-night.png' },
+      }
+    })
+    const shop = loadScenes(dir).scenes[0]!
+    expect(Object.keys(shop.layers)).toEqual(['day'])
+    expect(shop.layers.day).toEqual({ back: 'pack://pack/scenes/shop/layers/back-day.png',
+      mid: 'pack://pack/scenes/shop/layers/mid-day.png', front: 'pack://pack/scenes/shop/layers/front-day.png' })
+    expect(loadScenes(PACK).scenes[0]!.layers).toEqual({})
   })
 
   it('팩이 없거나 다른 캐릭터면 놀러 갈 곳이 없다', () => {
@@ -72,6 +91,17 @@ describe('장면 팩', () => {
     const paths = { python: 'python', source: 'src', dataDir: 'data' }
     expect(engineLaunch(paths, { kind: 'echo' }, '1', PACK).args).toContain('--pack')
     expect(engineLaunch(paths, { kind: 'echo' }, '1').args).not.toContain('--pack')
+  })
+})
+
+describe('장면 연출', () => {
+  const set = (name: string) => ({ back: `${name}-b`, mid: `${name}-m`, front: `${name}-f` })
+  it('깊이층도 없는 시간대는 가까운 앞 시간대를 쓴다', () => {
+    const scene = { layers: { day: set('day'), night: set('night') } } as unknown as Scene
+    expect(layersFor(scene, 'late')?.back).toBe('day-b')
+    expect(layersFor(scene, 'evening')?.back).toBe('day-b')
+    expect(layersFor(scene, 'night')?.back).toBe('night-b')
+    expect(layersFor({ layers: {} } as unknown as Scene, 'day')).toBeUndefined()
   })
 })
 
