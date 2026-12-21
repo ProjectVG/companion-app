@@ -386,7 +386,8 @@ export class Director {
     out.eye_l! *= open
     out.eye_r! *= open
 
-    this.busy = this.reactions.length > 0 || settling || this.blinkStart >= 0 || talking
+    // 깜빡임(0.25초)은 30fps로도 충분해 움직임으로 세지 않는다.
+    this.busy = this.reactions.length > 0 || settling || talking
       || (input.pointerIdle !== undefined && input.pointerIdle < 1.5 && !!input.pointer)
     return out
   }

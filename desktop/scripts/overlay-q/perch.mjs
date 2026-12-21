@@ -1,5 +1,5 @@
 // 창 위에 앉기(O3) 확인: 시험 창(다른 프로세스)을 띄우고 캐릭터를 끌어다 놓으면 앉고, 창을 끌면 따라 움직이고,
-// 창을 닫으면 작업 표시줄 쪽으로 내려앉는다. --record면 합성용 프레임(frames/)을 남긴다. python compose.py <out>로 영상을 만든다.
+// 창을 닫으면 작업 표시줄 쪽으로 내려앉는다. --record면 합성용 프레임(perch/)을 남긴다. python compose.py <out>/perch로 영상(<out>/perch.mp4)을 만든다.
 //   npm run build && node scripts/overlay-q/perch.mjs --pack <팩 폴더> --out <폴더> [--record]
 import { spawn } from 'node:child_process'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -69,13 +69,13 @@ try {
     let sampler = Promise.resolve()
     const record = () => {
       if (!values.record) return
-      mkdirSync(join(out, 'frames'), { recursive: true })
+      mkdirSync(join(out, 'perch'), { recursive: true })
       sampling = true
       sampler = (async () => {
         for (let i = 0; sampling; i += 1) {
           const [bounds, png] = await Promise.all([info(), h.overlay.screenshot({ omitBackground: true })])
           const at = Date.now()
-          writeFileSync(join(out, 'frames', `o${i}.png`), png)
+          writeFileSync(join(out, 'perch', `o${i}.png`), png)
           samples.push({ i, at, overlay: bounds, victim: victimAt(at) })
           await sleep(30)
         }
@@ -128,7 +128,7 @@ try {
       state: await h.overlay.evaluate(async () => (await window.companion.state.snapshot()).data.state.overlay.perch) })
     sampling = false
     await sampler
-    if (samples.length) writeFileSync(join(out, 'frames', 'frames.json'), JSON.stringify({ area: AREA, work: WORK, samples }))
+    if (samples.length) writeFileSync(join(out, 'perch', 'frames.json'), JSON.stringify({ area: AREA, work: WORK, samples }))
   } finally {
     result.logs = h.logs.filter((line) => !/ log |\[CSM\]/.test(line))
     await h.close()

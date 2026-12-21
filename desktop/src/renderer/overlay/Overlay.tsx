@@ -21,6 +21,8 @@ const FPS_ACTIVE = 60
 const FPS_IDLE = 30
 /** 구석에 숨어 있는 동안(거의 안 보인다). */
 const FPS_HIDDEN = 12
+/** 움직임이 멎은 뒤 이만큼(ms) 지나야 프레임 수를 낮춘다. */
+const CALM_MS = 1500
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const HINT = '두 번 누르면 말을 걸 수 있어요 · Ctrl+Alt+Space'
 
@@ -63,7 +65,7 @@ export function Overlay() {
   const shadow = useRef<HTMLDivElement>(null)
   const fxLayer = useRef<HTMLDivElement>(null)
   const view = useRef({ dock: '' as MainState['overlay']['dock'], peek: false, perch: 'none' as MainState['overlay']['perch'],
-    fps: FPS_ACTIVE, speed: 1, box: null as HTMLElement | null, shape: '', mode: 'above' as 'above' | 'l' | 'r', talkAt: -Infinity, talkShown: false })
+    fps: FPS_ACTIVE, speed: 1, box: null as HTMLElement | null, shape: '', mode: 'above' as 'above' | 'l' | 'r', talkAt: -Infinity, talkShown: false, activeAt: 0 })
   const flap = useRef({ until: 0 })
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null)
   const flags = useRef({ typing: false, thinking: false })
@@ -73,6 +75,8 @@ export function Overlay() {
   const [bubble, setBubble] = useState<Bubble | null>(null)
   const [effects, setEffects] = useState<Fx[]>([])
   const [talkShown, setTalkShown] = useState(false)
+  /** 캐릭터가 그려질 준비가 됐다. 이때부터 등장 연출이 시작된다. */
+  const [ready, setReady] = useState(false)
   const [notice, setNotice] = useState('')
   const [failure, setFailure] = useState<Failure | null>(null)
   const [open, setOpen] = useState(false)
@@ -285,7 +289,11 @@ export function Overlay() {
 
   /** 움직이는 동안 60fps, 가만히 있으면 30, 구석에 숨어 있으면 12(O9). */
   function tune(active: boolean, hidden: boolean): void {
-    const fps = hidden ? FPS_HIDDEN : active ? FPS_ACTIVE : FPS_IDLE
+    const state = view.current
+    const now = performance.now()
+    if (active) state.activeAt = now
+    // 올릴 때는 바로, 내릴 때는 1.5초 가만히 있은 뒤(깜빡임 같은 짧은 움직임에 60과 30을 오가지 않게).
+    const fps = hidden ? FPS_HIDDEN : active || now - state.activeAt < CALM_MS ? FPS_ACTIVE : FPS_IDLE
     if (fps === view.current.fps) return
     view.current.fps = fps
     stage.current?.setFps?.(fps)
@@ -301,6 +309,7 @@ export function Overlay() {
     if (!config) return
     if (!modelUrl) {
       setNotice('캐릭터 팩이 없어요. 서재 > 캐릭터에서 골라 주세요.')
+      setReady(true)
       return
     }
     let cancelled = false
@@ -346,6 +355,7 @@ export function Overlay() {
         if (cancelled) return renderer.dispose()
         stage.current = renderer
         setNotice('')
+        setReady(true)
         place()
         window.addEventListener('resize', place)
         offResize = () => window.removeEventListener('resize', place)
@@ -354,6 +364,7 @@ export function Overlay() {
       } catch (error) {
         console.error('overlay_stage_failed', error)
         setNotice('캐릭터를 불러오지 못했어요.')
+        setReady(true)
       }
     })()
     return () => {
@@ -579,7 +590,7 @@ export function Overlay() {
   const status = !state ? '' : !connected ? '다시 연결하는 중이에요' : warming ? '첫 답이 조금 늦을 수 있어요' : ''
 
   return (
-    <div className="stage" data-leaving={leaving || undefined} data-perch={perch} data-dock={dock || undefined}
+    <div className="stage" data-ready={ready || undefined} data-leaving={leaving || undefined} data-perch={perch} data-dock={dock || undefined}
       data-peek={peek || undefined}>
       <div className="shadow" ref={shadow} aria-hidden="true" />
       <Effects items={effects} layer={fxLayer} />
