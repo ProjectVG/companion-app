@@ -1,6 +1,7 @@
 /* 공통 부품(design-system.md 6절). 색·크기는 tokens.css의 값만 쓴다. */
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 28%, transparent) transparent; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: var(--t-body); }
 h1, h2 { font: var(--t-title); margin: 0; }
 
@@ -29,6 +30,12 @@ dialog { border: 1px solid var(--line); border-radius: var(--r-bubble); backgrou
 dialog::backdrop { background: rgba(0, 0, 0, .35); }
 dialog .actions { display: flex; justify-content: flex-end; gap: var(--s-2); margin-top: var(--s-4); }
 
+/* 움직임 줄이기(M8): 크기·이동은 끄고 나타남은 투명도만 120ms. */
+@keyframes fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition-duration: var(--d-fast) !important; }
+  *, *::before, *::after { animation: none !important; transition-duration: var(--d-fast) !important; scroll-behavior: auto !important; }
+  .bubble:not(.still), .photo, .frame .burst { animation: fade var(--d-fast) both !important; }
+  .frame .burst { animation-name: fade-out !important; }
+  .skeleton i { background: var(--sage-tint) !important; }
 }
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
