@@ -15,13 +15,54 @@ body { font: var(--t-body-s); color: var(--ink); user-select: none; }
 @keyframes shadow-in { from { opacity: 0; transform: translate(-50%, -52%) scale(.4); } }
 .stage[data-perch='falling'] .shadow { opacity: .35; transform: translate(-50%, -52%) scale(.7); }
 .stage[data-dock]:not([data-peek]) .shadow { opacity: 0; }
+/* 창 윗변에 앉았을 때: 윗변 위에 납작하게 깔린다(O3). */
+.stage[data-perch='window'] .shadow, .stage[data-perch='taskbar'] .shadow { height: calc(var(--fw, 200px) * .09); transform: translate(-50%, -62%);
+  background: radial-gradient(closest-side, rgba(20, 30, 25, .62) 0%, rgba(20, 30, 25, .4) 55%, rgba(20, 30, 25, 0) 100%); }
+
+/* 감정 효과 층(Effects.tsx): 머리(--hx, --hy) 옆에 짧게 나타났다 사라진다. --hw는 몸 너비, --sd는 놓을 쪽(1 오른쪽, -1 왼쪽). */
+.fx { position: absolute; left: var(--hx, 50%); top: var(--hy, 20%); width: 0; height: 0; pointer-events: none; z-index: 2; }
+.fx-item { position: absolute; left: 0; top: 0; }
+.fx-glyph { position: absolute; display: block; overflow: visible; opacity: 0; }
+/* 기쁨: 호박색 반짝임 셋. 배경이 밝든 어둡든 보이게 종이색 테두리를 두른다. */
+.star { fill: var(--amber); stroke: var(--paper-raised); stroke-width: 1.6; stroke-linejoin: round; paint-order: stroke; animation: spark 1500ms ease-out both; }
+.star.s1 { width: 36px; height: 36px; left: calc(var(--sd, 1) * var(--hw, 170px) * .36 - 18px); top: calc(var(--hw, 170px) * -.30 - 18px); }
+.star.s2 { width: 23px; height: 23px; left: calc(var(--sd, 1) * var(--hw, 170px) * .5 - 11px); top: calc(var(--hw, 170px) * -.1 - 11px); animation-delay: 170ms; }
+.star.s3 { width: 19px; height: 19px; left: calc(var(--sd, 1) * var(--hw, 170px) * .2 - 9px); top: calc(var(--hw, 170px) * -.46 - 9px); animation-delay: 340ms; }
+@keyframes spark { 0% { opacity: 0; transform: scale(0) rotate(-40deg); } 22% { opacity: 1; transform: scale(1.2) rotate(0); }
+  55% { opacity: 1; transform: scale(.9) rotate(12deg); } 100% { opacity: 0; transform: translateY(-9px) scale(.2) rotate(30deg); } }
+/* 미안함: 관자놀이에서 땀방울이 흘러내린다. */
+.drop { width: 24px; height: 31px; left: calc(var(--sd, 1) * var(--hw, 170px) * .27 - 10px); top: calc(var(--hw, 170px) * -.2); fill: var(--sage-tint);
+  stroke: var(--you); stroke-width: 1.8; stroke-linejoin: round; animation: sweat 1700ms var(--ease-in-out) both; }
+.drop .shine { fill: none; stroke: var(--paper-raised); stroke-width: 1.8; stroke-linecap: round; }
+@keyframes sweat { 0% { opacity: 0; transform: translateY(-5px) scale(.2); } 20% { opacity: 1; transform: translateY(0) scale(1); }
+  70% { opacity: 1; transform: translateY(12px) scale(1); } 100% { opacity: 0; transform: translateY(26px) scale(.9); } }
+/* 졸림: zzz가 크기를 키우며 떠오른다. */
+.zed { fill: none; stroke: var(--ink-soft); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; paint-order: stroke;
+  filter: drop-shadow(0 0 1.5px var(--paper-raised)) drop-shadow(0 0 1.5px var(--paper-raised)); animation: zed 2600ms ease-out both; }
+.zed.z1 { width: 15px; height: 15px; left: calc(var(--sd, 1) * var(--hw, 170px) * .24 - 7px); top: calc(var(--hw, 170px) * -.14); }
+.zed.z2 { width: 20px; height: 20px; left: calc(var(--sd, 1) * var(--hw, 170px) * .31 - 10px); top: calc(var(--hw, 170px) * -.25); animation-delay: 480ms; }
+.zed.z3 { width: 26px; height: 26px; left: calc(var(--sd, 1) * var(--hw, 170px) * .4 - 13px); top: calc(var(--hw, 170px) * -.38); animation-delay: 960ms; }
+@keyframes zed { 0% { opacity: 0; transform: translate(0, 6px) scale(.6) rotate(-8deg); } 25% { opacity: 1; }
+  70% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(var(--sd, 1) * 12px), -26px) scale(1.12) rotate(8deg); } }
+/* 놀람: 느낌표가 튀어나왔다가 사라진다. */
+.bang { width: 30px; height: 30px; left: calc(var(--sd, 1) * var(--hw, 170px) * .42 - 15px); top: calc(var(--hw, 170px) * -.2 - 20px); overflow: visible;
+  animation: pop 1000ms var(--ease-out) both; }
+.bang .mark { fill: none; stroke: var(--danger); stroke-width: 6; stroke-linecap: round; paint-order: stroke; }
+.bang .dot { fill: var(--danger); }
+.bang .burst { fill: none; stroke: var(--danger); stroke-width: 2.4; stroke-linecap: round; }
+@keyframes pop { 0% { opacity: 0; transform: scale(0) rotate(-14deg); } 16% { opacity: 1; transform: scale(1.3) rotate(6deg); }
+  30% { transform: scale(1) rotate(-3deg); } 40% { transform: scale(1) rotate(3deg); } 78% { opacity: 1; } 100% { opacity: 0; transform: translateY(-6px) scale(.9); } }
+@media (prefers-reduced-motion: reduce) {
+  .star, .drop, .zed, .bang { animation: fx-fade 1400ms linear both; }
+  @keyframes fx-fade { 0%, 100% { opacity: 0; } 25%, 70% { opacity: 1; } }
+}
 
 canvas { display: block; width: 100%; height: 100%; touch-action: none; position: relative; }
 
 /* 말풍선(디자인 시스템 4·5절): 서하의 말은 부리 글꼴, sage-tint 바탕, 둥글림 14px(꼬리 쪽 모서리 4px).
    --bx(왼쪽)와 --tail(꼬리 중심)은 렌더러가 머리를 따라 쓴다. */
 .top { position: absolute; top: 8px; left: 0; right: 0; height: 0; }
-.bubble { position: absolute; left: 0; top: 0; transform: translateX(var(--bx, 12px)); width: max-content;
+.bubble { position: absolute; left: 0; top: 0; transform: translate(var(--bx, 12px), var(--by, 0px)); width: max-content;
   max-width: min(320px, calc(100vw - 24px)); box-sizing: border-box; padding: 10px 30px 10px 14px; border-radius: var(--r-bubble);
   background: var(--sage-tint); color: var(--ink); font: var(--t-voice); box-shadow: var(--shadow-float);
   transform-origin: var(--tail, 50%) 100%; animation: bubble-in var(--d-bubble) var(--ease-out) backwards; }
@@ -30,9 +71,13 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; position
 /* 꼬리: 머리 쪽으로 처진다. */
 .bubble::after { content: ''; position: absolute; top: 100%; left: calc(var(--tail, 50%) - 8px); width: 16px; height: 9px; background: var(--sage-tint);
   clip-path: polygon(0 0, 100% 0, 58% 82%, 50% 100%, 42% 82%); }
-@keyframes bubble-in { from { opacity: 0; transform: translateX(var(--bx, 12px)) scale(.96); } }
+@keyframes bubble-in { from { opacity: 0; transform: translate(var(--bx, 12px), var(--by, 0px)) scale(.96); } }
+/* 위가 모자라 캐릭터 옆에 놓였을 때: 꼬리가 옆면에서 머리(--tail은 위에서부터의 높이)를 가리킨다. */
+.bubble[data-side='r']::after, .bubble[data-side='l']::after { top: calc(var(--tail, 50%) - 8px); width: 9px; height: 16px; }
+.bubble[data-side='r']::after { left: -8px; clip-path: polygon(100% 0, 100% 100%, 18% 58%, 0 50%, 18% 42%); }
+.bubble[data-side='l']::after { left: auto; right: -8px; clip-path: polygon(0 0, 0 100%, 82% 58%, 100% 50%, 82% 42%); }
 .bubble[data-pinned] { outline: 2px solid var(--amber); }
-.bubble p { margin: 0; max-height: 134px; overflow: hidden; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; cursor: pointer; }
+.bubble p { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 5); overflow: hidden; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; cursor: pointer; }
 .bubble .rest { color: transparent; }
 .bubble button { position: absolute; top: 4px; right: 6px; border: 0; background: none; color: var(--ink-soft); cursor: pointer; font: var(--t-body-s); }
 .bubble button.link { position: static; padding: 0; font: var(--t-caption); text-decoration: underline; }
@@ -49,8 +94,9 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; position
   background: rgba(30, 30, 36, .85); color: #fff; font: var(--t-body-s); }
 .band button { border: 1px solid #fff; border-radius: 6px; background: none; color: #fff; cursor: pointer; font: inherit; }
 .input { padding: 6px; border-radius: var(--r-bubble); background: var(--paper-raised); box-shadow: var(--shadow-float); }
-.talk { align-self: flex-end; padding: 6px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper-raised);
+.talk { align-self: flex-end; opacity: 0; pointer-events: none; transform: translateY(4px); transition: opacity var(--d-base) var(--ease-out), transform var(--d-base) var(--ease-out); padding: 6px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper-raised);
   box-shadow: var(--shadow-float); font: var(--t-body-s); color: var(--ink); cursor: pointer; touch-action: none; }
+.talk[data-show], .talk:focus-visible, .talk[aria-pressed='true'] { opacity: 1; pointer-events: auto; transform: none; }
 .talk[aria-pressed='true'] { background: var(--sage); color: #fff; }
 textarea { box-sizing: border-box; width: 100%; resize: none; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--paper-raised);
   color: var(--ink); padding: 6px 10px; font: var(--t-body-s); user-select: text; }

@@ -4,7 +4,9 @@ import type { Heard } from '../../shared/call'
 import { openMic } from '../call/sound'
 import { Uplink } from '../call/uplink'
 
-export function TalkButton({ micId, onStart, onText, onError }: {
+export function TalkButton({ show, micId, onStart, onText, onError }: {
+  /** 마우스가 가까이 있다. 아니면 숨는다(키보드 초점이 오면 그대로 보인다). */
+  show: boolean
   micId: string
   /** 누르기 시작했다. 서하가 말하는 중이면 멈춘다. */
   onStart: () => void
@@ -53,7 +55,7 @@ export function TalkButton({ micId, onStart, onText, onError }: {
   useEffect(() => () => { close.current?.() }, [])
 
   return (
-    <button type="button" className="talk" data-hit data-testid="overlay-talk" aria-pressed={holding}
+    <button type="button" className="talk" data-hit data-testid="overlay-talk" aria-pressed={holding} data-show={show || undefined}
       onPointerDown={(event) => {
         if (event.button !== 0) return
         event.currentTarget.setPointerCapture(event.pointerId)

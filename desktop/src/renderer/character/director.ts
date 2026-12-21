@@ -8,6 +8,12 @@ import { idleDelay, pickIdle, type IdleKind } from './idle'
 import { between, gamma4, pickOther, type Rng } from './rng'
 import { Spring } from './spring'
 
+/** 모델과 상관없이 앱이 그리는 감정 효과(만푸 기호). 표정 파라미터가 약한 모델의 보조이자 서하 모델에서도 남는 보조 층. */
+export type EffectKind = 'joy' | 'sorry' | 'sleepy' | 'surprise'
+/** 같은 효과를 다시 보여 주기까지(초). 표정이 이어지는 동안 가끔만 반짝인다. */
+const EFFECT_REPEAT_S: Record<EffectKind, number> = { joy: 9, sorry: 8, sleepy: 6, surprise: 1.5 }
+const EFFECT_OF: Record<string, EffectKind> = { joy: 'joy', sorry: 'sorry', sad: 'sorry', troubled: 'sorry', sleepy: 'sleepy' }
+
 export interface DirectorInput {
   /** 일과의 활동(presence.activity) */
   activity: string
@@ -56,13 +62,13 @@ const EXPRESSIONS: Record<string, Params> = {
   neutral: {},
   // 기쁨: 눈이 살짝 가늘어지며 웃고, 입꼬리와 눈썹이 올라가고, 고개가 가볍게 기운다.
   joy: { eye_smile_l: 0.9, eye_smile_r: 0.9, eye_l: 0.68, eye_r: 0.68, mouth_form: 1, brow_l_y: 0.35, brow_r_y: 0.35,
-    cheek: 0.7, head_z: 5, head_y: 3, body_x: 1 },
+    cheek: 0.7, head_z: 10, head_y: 5, body_x: 3 },
   // 미안함: 눈썹 안쪽이 올라가 처지고, 입꼬리가 내려가고, 눈을 내리깔고 고개를 숙인다.
   sorry: { eye_l: 0.78, eye_r: 0.78, brow_l_y: 0.5, brow_r_y: 0.5, brow_l_angle: -0.8, brow_r_angle: 0.8,
-    mouth_form: -0.9, gaze_y: -0.55, head_y: -12, head_z: -5, cheek: 0.15 },
+    mouth_form: -0.9, gaze_y: -0.55, head_y: -16, head_z: -10, body_x: -3, cheek: 0.15 },
   // 졸림: 눈이 반쯤 감기고, 눈썹이 처지고, 고개가 떨어진다.
   sleepy: { eye_l: 0.3, eye_r: 0.3, brow_l_y: -0.3, brow_r_y: -0.3, mouth_form: -0.15, mouth_open: 0.14, gaze_y: -0.3,
-    head_y: -12, head_z: 7, body_x: -2 },
+    head_y: -14, head_z: 14, body_x: -4 },
   sad: { eye_l: 0.9, eye_r: 0.9, brow_l_y: -0.1, brow_r_y: -0.1, brow_l_angle: -0.45, brow_r_angle: 0.45,
     mouth_form: -0.4, gaze_y: -0.35, head_y: -5 },
   troubled: { brow_l_y: 0.3, brow_r_y: 0.3, brow_l_angle: -0.35, brow_r_angle: 0.35, mouth_form: -0.2, gaze_x: 0.3 },
@@ -175,7 +181,10 @@ export class Director {
   lastExpression = 'neutral'
   sleepiness = 0
 
-  constructor(private readonly options: { rng?: Rng; map?: AvatarMap } = {}) {
+  private fxWanted = ''
+  private readonly fxNext: Partial<Record<EffectKind, number>> = {}
+
+  constructor(private readonly options: { rng?: Rng; map?: AvatarMap; onEffect?: (kind: EffectKind) => void } = {}) {
     this.nextBlink = 1 + this.rng() * 2
     this.nextIdle = 12 + this.rng() * 20
   }
@@ -188,6 +197,12 @@ export class Director {
   touch(): void {
     this.lastInteraction = this.t
     this.lastTalk = this.t
+  }
+
+  private effect(kind: EffectKind, force = false): void {
+    if (!force && this.t < (this.fxNext[kind] ?? 0)) return
+    this.fxNext[kind] = this.t + EFFECT_REPEAT_S[kind]
+    this.options.onEffect?.(kind)
   }
 
   /** 잠시 표정을 덮는다(답을 만들지 못했을 때의 "미안"). */
@@ -207,6 +222,7 @@ export class Director {
     const reaction = pickOther(this.rng.bind(this), options, this.lastReaction[kind])
     this.lastReaction[kind] = reaction
     this.reactions.push({ reaction, start: this.t + delay })
+    if (reaction.name === 'startle' || reaction.name === 'head_surprise') this.effect('surprise')
     return reaction.name
   }
 
@@ -256,6 +272,11 @@ export class Director {
     const wanted = this.options.map?.expressions[named] ? named : ALIASES[named] ?? named
     this.lastExpression = wanted
     this.sleepiness = this.sleepy(input, hour, talking, quiet)
+    // 감정 효과: 표정이 바뀌는 순간에 한 번, 이어지는 동안은 가끔.
+    const shown = EFFECT_OF[wanted]
+    if (shown) this.effect(shown, wanted !== this.fxWanted)
+    this.fxWanted = wanted
+    if (this.sleepiness > 0.5 && !input.dock) this.effect('sleepy')
     const goals = new Map<string, number>([[wanted, input.peeking ? 0.6 : 1]])
     if (this.sleepiness > 0.05) goals.set('sleepy', this.sleepiness * (wanted === 'neutral' || wanted === 'sleepy' ? 1 : 0.45))
     for (const name of goals.keys()) if (!this.emotions.has(name)) this.emotions.set(name, new Spring(0, 1.0))
@@ -323,8 +344,8 @@ export class Director {
     const wave = (seconds: number, shift: number) => Math.sin((2 * Math.PI * t) / seconds + shift)
     out.head_x! += 1.5 * (wave(7, 0) + wave(11, 1.7) + wave(17, 4.1)) / 3
     out.head_y! += 1.0 * (wave(11, 0.6) + wave(17, 2.2)) / 2
-    out.head_z! += 1.2 * (wave(17, 3.3) + wave(7, 5.0)) / 2
-    out.body_x! += 1.0 * wave(13, 1.1)
+    out.head_z! += 2.4 * (wave(17, 3.3) + wave(7, 5.0)) / 2
+    out.body_x! += 2.0 * wave(13, 1.1)
     if (input.perch === 'window') out.body_x! += 1.6 * wave(5.5, 0.4)
     // 구석에서 얼굴을 내밀면 화면 안쪽으로 고개를 기울인다.
     if (input.peeking) out.head_z! += input.dock === 'right' ? 6 : -6

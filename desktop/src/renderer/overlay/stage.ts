@@ -15,6 +15,8 @@ import type { AvatarRenderer, Params } from '../character/contract'
 const OPAQUE_ALPHA = 16
 /** 창 높이에서 발 아래 여백의 비율. 그림자가 잘리지 않게 한다. */
 const FOOT_PAD = 0.03
+/** 그려진 범위 아래 끝과 발끝 사이(px). 실측: 640px 창에서 발끝이 1~2px 위에 떠 있었다. */
+const FOOT_TRIM = 1
 
 export interface StageProbe {
   app: Application
@@ -52,6 +54,7 @@ declare global {
       react(kind: string): string | null
       expression(): { name: string; sleepiness: number }
       params(): Record<string, number>
+      layout(): { feet: { x: number; y: number }; head: { x: number; y: number }; width: number } | null
     }
   }
 }
@@ -135,20 +138,22 @@ export async function startStage(canvas: HTMLCanvasElement, modelUrl: string, op
     const { width, height } = size()
     // 오버레이는 발 아래에 그림자 자리를 비워 둔다(main/overlay/geometry.ts의 footPad와 같은 비율).
     const pad = box ? 0 : Math.round(height * FOOT_PAD)
+    // 그려진 범위의 아래 끝은 발끝보다 조금 아래(투명 가장자리)라, 발끝이 창 윗변에 정확히 닿도록 그만큼 내린다.
+    const trim = box ? 0 : FOOT_TRIM
     model.scale.set(1)
     model.anchor.set(0.5, 1)
     model.position.set(0, 0)
     const natural = model.getBounds()
     const base = box ? { w: model.width, h: model.height } : { w: natural.width, h: natural.height }
     model.scale.set(Math.min(width / base.w, (height * headroom - pad) / base.h))
-    model.position.set(width / 2, height - pad)
+    model.position.set(width / 2, height - pad + trim)
     if (box) {
       // 모델의 기준점이 그려지는 상자와 어긋나 발치가 잘린다. 상자의 아래 가운데를 맞춘다.
       const drawn = model.getBounds()
       model.position.set(width - (drawn.x + drawn.width / 2), 2 * height - (drawn.y + drawn.height))
     }
     const drawn = model.getBounds()
-    place = { feet: { x: drawn.x + drawn.width / 2, y: drawn.y + drawn.height },
+    place = { feet: { x: drawn.x + drawn.width / 2, y: drawn.y + drawn.height - trim },
       head: { x: drawn.x + drawn.width / 2, y: drawn.y + drawn.height * 0.14 }, width: drawn.width }
   }
   let place: StageLayout = { feet: { x: 0, y: 0 }, head: { x: 0, y: 0 }, width: 0 }

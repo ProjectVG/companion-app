@@ -4,9 +4,10 @@ import type { EngineDelta, EngineEvent } from '../../shared/engine-types'
 import type { MainState, OverlayConfig, OverlayCursor } from '../../shared/ipc'
 import { Player } from '../audio/player'
 import type { AvatarRenderer } from '../character/contract'
-import { Director, type DirectorInput } from '../character/director'
+import { Director, type DirectorInput, type EffectKind } from '../character/director'
 import { partsFor } from '../character/parts'
 import { useMainState } from '../shared/useCompanion'
+import { Effects, FX_MS, type Fx } from './Effects'
 import { loadCubismCore } from './core'
 import { SentenceFeeder } from './sentences'
 import { TalkButton } from './TalkButton'
@@ -60,8 +61,9 @@ export function Overlay() {
   const lastParams = useRef<Record<string, number>>({})
   const bubbleBox = useRef<HTMLDivElement>(null)
   const shadow = useRef<HTMLDivElement>(null)
+  const fxLayer = useRef<HTMLDivElement>(null)
   const view = useRef({ dock: '' as MainState['overlay']['dock'], peek: false, perch: 'none' as MainState['overlay']['perch'],
-    fps: FPS_ACTIVE, bx: Number.NaN, tail: Number.NaN, speed: 1, box: null as HTMLElement | null })
+    fps: FPS_ACTIVE, speed: 1, box: null as HTMLElement | null, shape: '', mode: 'above' as 'above' | 'l' | 'r', talkAt: -Infinity, talkShown: false })
   const flap = useRef({ until: 0 })
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null)
   const flags = useRef({ typing: false, thinking: false })
@@ -69,6 +71,8 @@ export function Overlay() {
 
   const [config, setConfig] = useState<OverlayConfig | null>(null)
   const [bubble, setBubble] = useState<Bubble | null>(null)
+  const [effects, setEffects] = useState<Fx[]>([])
+  const [talkShown, setTalkShown] = useState(false)
   const [notice, setNotice] = useState('')
   const [failure, setFailure] = useState<Failure | null>(null)
   const [open, setOpen] = useState(false)
@@ -135,6 +139,23 @@ export function Overlay() {
     box.style.setProperty('--fx', `${layout.feet.x.toFixed(1)}px`)
     box.style.setProperty('--fy', `${layout.feet.y.toFixed(1)}px`)
     box.style.setProperty('--fw', `${(layout.width * 0.95).toFixed(1)}px`)
+    const fx = fxLayer.current
+    if (fx) {
+      // 머리가 오른쪽 끝에 가까우면 효과를 왼쪽에 둔다.
+      const side = layout.head.x + layout.width * 0.5 + 44 > window.innerWidth ? -1 : 1
+      fx.style.setProperty('--hx', `${layout.head.x.toFixed(1)}px`)
+      fx.style.setProperty('--hy', `${layout.head.y.toFixed(1)}px`)
+      fx.style.setProperty('--hw', `${layout.width.toFixed(1)}px`)
+      fx.style.setProperty('--sd', String(side))
+    }
+  }
+
+  const fxCount = useRef(0)
+  function showEffect(kind: EffectKind): void {
+    const id = ++fxCount.current
+    place()
+    setEffects((list) => [...list.filter((item) => item.kind !== kind), { id, kind }])
+    setTimeout(() => setEffects((list) => list.filter((item) => item.id !== id)), FX_MS[kind])
   }
 
   /** 머리 기준 커서 방향(-1..1)과 멈춘 시간(초). 커서를 모르면 null. */
@@ -149,31 +170,116 @@ export function Overlay() {
     return { pointer: { x, y }, idle: (point.idleMs + (performance.now() - point.at)) / 1000 }
   }
 
-  /** 말풍선이 머리 위에서 따라다니고 꼬리가 머리를 가리킨다. 값이 바뀔 때만 쓴다. */
+  /** 이 창이 놓인 화면의 작업 영역(창 기준 좌표). 알 수 없으면 창 전체. */
+  function visibleArea(): { l: number; t: number; r: number; b: number } {
+    const screenInfo = window.screen as Screen & { availLeft?: number; availTop?: number }
+    const l = (screenInfo.availLeft ?? 0) - window.screenX
+    const t = (screenInfo.availTop ?? 0) - window.screenY
+    const r = l + screenInfo.availWidth
+    const b = t + screenInfo.availHeight
+    return [l, t, r, b].every(Number.isFinite) ? { l, t, r, b } : { l: 0, t: 0, r: window.innerWidth, b: window.innerHeight }
+  }
+
+  /**
+   * 말풍선은 언제나 작업 영역 안에 있다. 보통은 머리 위에서 따라다니고(꼬리가 머리를 가리킨다),
+   * 오른쪽·왼쪽 끝이면 안쪽으로 밀리며 꼬리만 머리를 가리킨다. 위가 모자라면 캐릭터 옆으로 간다.
+   */
   function follow(headX: number): void {
     const box = bubbleBox.current
     const layout = stage.current?.layout?.()
     if (!box || !layout) return
+    const state = view.current
+    if (state.box !== box) Object.assign(state, { box, shape: '', mode: 'above' })
     const sway = (headX / 30) * layout.width * 0.1
     const head = layout.head.x + sway
-    const width = box.offsetWidth
-    const margin = 12
-    const left = Math.min(Math.max(head - width / 2, margin), Math.max(margin, window.innerWidth - width - margin))
-    const tail = Math.min(Math.max(head - left, 22), Math.max(22, width - 22))
-    const state = view.current
-    // 말풍선이 새로 생기면(요소가 바뀌면) 값을 다시 쓴다.
-    if (state.box !== box) Object.assign(state, { box, bx: Number.NaN, tail: Number.NaN })
-    if (Math.abs(left - state.bx) > 0.4 || Number.isNaN(state.bx)) {
-      state.bx = left
-      box.style.setProperty('--bx', `${left.toFixed(1)}px`)
+    const area = visibleArea()
+    const margin = 10
+    const lo = Math.max(0, area.l) + margin
+    const hi = Math.min(window.innerWidth, area.r) - margin
+    const topLimit = Math.max(8, area.t + margin)
+    const bottomLimit = Math.min(window.innerHeight, area.b) - margin
+    const body = layout.width / 2
+    const headTop = layout.feet.y - (layout.feet.y - layout.head.y) / 0.86
+    // 위에 놓을 때는 머리 위 빈 자리에 들어가는 줄 수까지만 보인다(길면 줄임표, 이어서는 앱에서 본다).
+    const room = headTop + 10 - topLimit - 9 - 20 - (box.querySelector('.link') ? 22 : 0)
+    const setLines = (lines: number) => {
+      if (box.dataset.lines !== String(lines)) {
+        box.dataset.lines = String(lines)
+        box.style.setProperty('--lines', String(lines))
+      }
     }
-    if (Math.abs(tail - state.tail) > 0.4 || Number.isNaN(state.tail)) {
-      state.tail = tail
-      box.style.setProperty('--tail', `${tail.toFixed(1)}px`)
+    setLines(Math.max(2, Math.min(5, Math.floor(room / 27))))
+    const measure = (maxWidth: number) => {
+      box.style.maxWidth = `${Math.max(120, Math.min(320, maxWidth)).toFixed(0)}px`
+      return { w: box.offsetWidth, h: box.offsetHeight }
+    }
+
+    let { w, h } = measure(hi - lo)
+    // 위에 놓았을 때 머리와 겹치지 않으면 위. 옆에서 위로 돌아올 때는 여유를 더 둬서 경계에서 흔들리지 않게 한다.
+    const fits = topLimit + h + 9 <= headTop + (state.mode === 'above' ? 10 : -16)
+    let mode: 'above' | 'l' | 'r' = 'above'
+    if (!fits) {
+      const right = hi - (head + body * 0.6) - 14
+      const left = head - body * 0.6 - 14 - lo
+      const best = Math.max(right, left)
+      if (best >= 140) {
+        mode = right >= left ? 'r' : 'l'
+        setLines(6)
+        ;({ w, h } = measure(best))
+      }
+    }
+    state.mode = mode
+
+    let x: number
+    let y: number
+    let tail: number
+    if (mode === 'above') {
+      x = Math.min(Math.max(head - w / 2, lo), Math.max(lo, hi - w))
+      y = topLimit
+      tail = Math.min(Math.max(head - x, 22), Math.max(22, w - 22))
+    } else {
+      x = mode === 'r' ? head + body * 0.6 + 14 : head - body * 0.6 - 14 - w
+      y = Math.min(Math.max(layout.head.y - h / 2, topLimit), Math.max(topLimit, bottomLimit - h))
+      tail = Math.min(Math.max(layout.head.y - y, 18), Math.max(18, h - 18))
+    }
+    // 값이 바뀔 때만 쓴다(말풍선이 새로 생기면 요소가 바뀌어 다시 쓴다).
+    const shape = `${mode}|${Math.round(x * 2)}|${Math.round(y * 2)}|${Math.round(tail * 2)}|${w}`
+    if (shape === state.shape) return
+    state.shape = shape
+    box.style.setProperty('--bx', `${x.toFixed(1)}px`)
+    box.style.setProperty('--by', `${(y - 8).toFixed(1)}px`)
+    box.style.setProperty('--tail', `${tail.toFixed(1)}px`)
+    if (mode === 'above') {
+      delete box.dataset.side
       // 꼬리가 가장자리에 붙으면 그쪽 모서리를 4px로(디자인 시스템 4절).
       if (tail < 34) box.dataset.edge = 'l'
-      else if (tail > width - 34) box.dataset.edge = 'r'
+      else if (tail > w - 34) box.dataset.edge = 'r'
       else delete box.dataset.edge
+    } else {
+      box.dataset.side = mode
+      delete box.dataset.edge
+    }
+  }
+
+  /** 마우스를 캐릭터나 버튼 가까이 가져갔을 때만 "누르고 말하기"를 보인다. 벗어나도 잠깐 머문다. */
+  function hoverTalk(now: number): void {
+    const point = cursor.current
+    const layout = stage.current?.layout?.()
+    const state = view.current
+    if (point && layout && !press.current) {
+      const headTop = layout.feet.y - (layout.feet.y - layout.head.y) / 0.86
+      const half = layout.width / 2 + 28
+      let near = Math.abs(point.x - layout.feet.x) <= half && point.y >= headTop - 8 && point.y <= layout.feet.y + 28
+      const button = document.querySelector('.talk')?.getBoundingClientRect()
+      if (!near && state.talkShown && button) {
+        near = point.x >= button.left - 10 && point.x <= button.right + 10 && point.y >= button.top - 10 && point.y <= button.bottom + 10
+      }
+      if (near) state.talkAt = now
+    }
+    const shown = now - state.talkAt < 700
+    if (shown !== state.talkShown) {
+      state.talkShown = shown
+      setTalkShown(shown)
     }
   }
 
@@ -199,7 +305,7 @@ export function Overlay() {
     }
     let cancelled = false
     let offResize = () => {}
-    director.current = new Director({ map: config.avatarMap ?? undefined })
+    director.current = new Director({ map: config.avatarMap ?? undefined, onEffect: showEffect })
     void (async () => {
       try {
         await loadCubismCore()
@@ -232,6 +338,7 @@ export function Overlay() {
             const params = director.current!.update(dt, input)
             lastParams.current = params
             follow(params.head_x ?? 0)
+            hoverTalk(performance.now())
             tune(director.current!.busy || !!press.current || performance.now() < flap.current.until, hidden)
             return params
           },
@@ -278,6 +385,7 @@ export function Overlay() {
       react: (kind) => director.current?.react(kind, 0) ?? null,
       expression: () => ({ name: director.current?.lastExpression ?? '', sleepiness: director.current?.sleepiness ?? 0 }),
       params: () => lastParams.current,
+      layout: () => stage.current?.layout?.() ?? null,
     }
     return () => { delete window.__overlayProbe }
   }, [])
@@ -474,6 +582,7 @@ export function Overlay() {
     <div className="stage" data-leaving={leaving || undefined} data-perch={perch} data-dock={dock || undefined}
       data-peek={peek || undefined}>
       <div className="shadow" ref={shadow} aria-hidden="true" />
+      <Effects items={effects} layer={fxLayer} />
       <canvas ref={canvas} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
         onDoubleClick={(event) => stage.current?.hitTest(event.clientX, event.clientY) && setOpen(true)}
         onContextMenu={(event) => {
@@ -513,7 +622,7 @@ export function Overlay() {
         {followUp && <div className="band">이어서 들을게</div>}
         {inCall && <div className="band" data-testid="overlay-in-call">📱 통화 중</div>}
         {canTalk && (
-          <TalkButton micId={state.call.prefs.micId} onStart={() => speaker.current!.hush()}
+          <TalkButton show={talkShown} micId={state.call.prefs.micId} onStart={() => speaker.current!.hush()}
             onText={(text) => void submit(text)} onError={setNotice} />
         )}
         {open && (
