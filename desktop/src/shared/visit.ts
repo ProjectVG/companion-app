@@ -65,6 +65,8 @@ export interface Scene {
   window: [number, number, number, number] | null
   /** 깊이 3층(뒤·가운데·앞). 있으면 시차로 움직인다. 없으면 backgrounds 한 장을 쓴다. */
   layers: Partial<Record<Light, SceneLayers>>
+  /** 나갈 때 잠깐 보이는 바깥(골목에서 본 정면). 시간대별 한 장. 없으면 CSS 그라디언트가 대신한다. */
+  outside: Partial<Record<Light, string>>
 }
 
 export interface SceneLayers {

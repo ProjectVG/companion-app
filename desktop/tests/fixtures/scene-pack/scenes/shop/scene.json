@@ -170,5 +170,9 @@
       "mid": "layers/mid-night.webp",
       "front": "layers/front-night.webp"
     }
+  },
+  "outside": {
+    "day": "outside-day.webp",
+    "night": "outside-night.webp"
   }
 }

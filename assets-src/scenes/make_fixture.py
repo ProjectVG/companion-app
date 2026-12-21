@@ -41,6 +41,19 @@ for place in ('shop', 'home'):
         for n in ('back', 'mid', 'front'):
             shrink(os.path.join(rbase, 'layers', f'{n}-{t}.webp'), os.path.join(base, 'layers', f'{n}-{t}.webp'), (W, H), 'WEBP', quality=60, method=6)
             layers[t][n] = f'layers/{n}-{t}.webp'
+    for old in os.listdir(base):
+        if old.startswith('outside-'):
+            os.remove(os.path.join(base, old))
+    outside = {}
+    for t in LAYER_TIMES:   # 바깥 그림(있는 장소만): 낮·밤 두 장을 작게
+        f = os.path.join(rbase, f'outside-{t}.webp')
+        if os.path.exists(f):
+            shrink(f, os.path.join(base, f'outside-{t}.webp'), (W, H), 'WEBP', quality=55, method=6)
+            outside[t] = f'outside-{t}.webp'
+    if outside:
+        scene['outside'] = outside
+    else:
+        scene.pop('outside', None)
     scene['size'] = [W, H]
     scene['layers'] = layers
     scene['ambient'] = {'rain_overlay': True, 'window': real['ambient']['window']}

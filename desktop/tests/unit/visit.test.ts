@@ -60,6 +60,16 @@ describe('장면 팩', () => {
     expect(Object.keys(loadScenes(PACK).scenes[0]!.layers)).toEqual(['day', 'night'])
   })
 
+  it('바깥 그림은 파일이 있는 시간대만 읽고, 없으면 비어 있다', () => {
+    const scenes = loadScenes(PACK).scenes
+    expect(Object.keys(scenes[0]!.outside)).toEqual(['day', 'night'])
+    expect(scenes[0]!.outside.day).toBe('pack://pack/scenes/shop/outside-day.webp')
+    expect(scenes[1]!.outside).toEqual({})
+    const dir = copyPack()
+    edit(dir, 'scenes/shop/scene.json', (scene) => { scene.outside = { day: 'outside-none.webp' } })
+    expect(loadScenes(dir).scenes[0]!.outside).toEqual({})
+  })
+
   it('팩이 없거나 다른 캐릭터면 놀러 갈 곳이 없다', () => {
     expect(loadScenes(null).scenes).toEqual([])
     expect(loadScenes(PACK, 'other').scenes).toEqual([])

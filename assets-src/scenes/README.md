@@ -22,6 +22,8 @@ python make_licenses.py > LICENSES.md                                     # 쓴 
 | 파일 | 하는 일 |
 |---|---|
 | `scenelib.py` | Kenney 가구 가져오기(`KENNEY`: Poly Haven 모델 이름 → Kenney 모델, 같은 크기로 맞추고 `KCOL` 팔레트로 다시 칠함), Poly Haven 소품의 질감을 평균색으로 눌러 평면색으로(`flatten_materials`), 직접 만든 소품(몬스테라 화분, 그림이 든 액자, 벽시계), 툰 셰이딩(디퓨즈 밝기를 계단으로 끊어 색에 곱함), 외곽선(뒤집은 껍질, 그림자는 만들지 않음), 번지는 빛, 시간대 톤 단계, 깊이층·물건 패스 렌더 |
+| `build_outside.py`, `finish_outside.py` | 가게 바깥(골목에서 본 정면, 간판 '느린 서가')을 시간대 4장으로 렌더하고 팩 `scenes/shop/outside-<t>.webp`와 scene.json `outside`로 넣는다 |
+| `make_fixture.py` | 실제 팩을 512px로 줄여 `desktop/tests/fixtures/scene-pack`을 만든다(CI visit E2E용) |
 | `build_shop.py`, `build_home.py` | 장면을 짓는다. `CFG`가 시간대 4개(day, late, evening, night)의 빛(해, 채움, 실내등, 간판, 가로등, 하늘)이다 |
 | `defs_*.py` | 물건 목록(id, 이름, 설명, 행동). Blender 없이 `finish.py`가 읽는다 |
 | `finish.py` | PNG → webp, 물건 레이어를 불투명 영역으로 잘라 `rect`를 정하고 `scene.json`을 쓴다 |

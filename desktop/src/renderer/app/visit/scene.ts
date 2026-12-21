@@ -17,6 +17,13 @@ export function layersFor(scene: Scene, light: Light): SceneLayers | undefined {
   return nearest.map((key) => scene.layers[key]).find(Boolean)
 }
 
+/** 나갈 때 보이는 바깥 그림. 가까운 시간대를 쓰고, 하나도 없으면 undefined(CSS 그라디언트). */
+export function outsideFor(scene: Scene, light: Light): string | undefined {
+  const at = ORDER.indexOf(light)
+  const nearest = [...ORDER.slice(0, at + 1).reverse(), ...ORDER.slice(at + 1)]
+  return nearest.map((key) => scene.outside[key]).find(Boolean)
+}
+
 /** 장면 제목의 시각. 예: "저녁 7:12" */
 export function timeLabel(moment: Date): string {
   const hour = moment.getHours()

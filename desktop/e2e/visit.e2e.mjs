@@ -161,6 +161,10 @@ try {
   await sleep(900)
   await page.getByRole('button', { name: /나가기/ }).click()
   await sleep(160)
+  // V9: 가게를 나가면 그라디언트가 아니라 골목에서 본 가게 정면 그림이 보인다.
+  const outsideImage = await page.locator('.outside').getAttribute('data-image')
+  const outsideShown = await page.locator('.outside').evaluate((el) => getComputedStyle(el).backgroundImage.includes('outside-'))
+  check('V9: 나갈 때 바깥 그림(가게 정면)이 보인다', outsideImage === 'yes' && outsideShown, { outsideImage, outsideShown })
   await shot('exit-outside')
   await page.locator('[data-testid="scene"]').waitFor({ state: 'detached', timeout: 8000 })
   check('콘솔 오류 없음', report.console.length === 0, report.console.join(' | '))
