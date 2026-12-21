@@ -82,7 +82,7 @@ electron-builder `extraResources`: `build/python → python/`, `engine/src → e
 |---|---|
 | engine | uv + Python 3.12, `engine/ci-requirements.txt`(torch 없는 최소 의존성), `pytest engine/tests`. 큰 모델이 필요한 시험은 `unittest.skipUnless`로 이미 건너뛴다(별도 마커 불필요). uv 캐시 사용 |
 | desktop | `npm ci`, typecheck, vitest, build, check-licenses. npm 캐시 사용 |
-| e2e (desktop 뒤) | `messenger.e2e.mjs`, `visit.e2e.mjs`를 `COMPANION_TEST_DISPLAY=hidden`, echo 응답기, 가짜 음성, 엔진 시험 팩으로 실행. 실패해도 캡처(png)와 결과 json을 artifact `e2e-out`으로 올린다 |
+| e2e (desktop 뒤) | `messenger.e2e.mjs`, `visit.e2e.mjs`를 `COMPANION_TEST_DISPLAY=hidden`, echo 응답기, 가짜 음성, 시험 팩(messenger는 `engine/tests/fixtures/pack`, visit는 장면이 든 `desktop/tests/fixtures/scene-pack`)으로 실행. 실패해도 캡처(png)와 결과 json을 artifact `e2e-out`으로 올린다 |
 
 ### CI에서 뺀 것
 

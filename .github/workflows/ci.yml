@@ -102,7 +102,7 @@ jobs:
         run: node e2e/messenger.e2e.mjs --display hidden --out ../e2e-out/messenger
       - name: visit E2E
         working-directory: desktop
-        run: node e2e/visit.e2e.mjs --pack ../engine/tests/fixtures/pack --out ../e2e-out/visit
+        run: node e2e/visit.e2e.mjs --pack tests/fixtures/scene-pack --out ../e2e-out/visit
       - name: 캡처와 결과 JSON 올리기
         if: always()
         uses: actions/upload-artifact@v4
