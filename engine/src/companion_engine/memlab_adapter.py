@@ -404,6 +404,28 @@ class MemlabMemory:
                        for row in rows if row[0].startswith("event-")})
         return result
 
+    def add_self(self, *, key, text, at, events):
+        """서하 자신에게 있었던 일(L2)을 캐릭터 자기 기억(char_self)으로 넣는다. key로 한 번만.
+
+        추출기를 거치지 않는다. 대화 이벤트가 아니라서 출처 메시지를 따로 만들고 처리 완료로 둔다.
+        """
+        if self.store.message(key) is not None:
+            return
+        moment = datetime.fromisoformat(at)
+        ts = moment.timestamp()
+        self.store.insert_message({
+            "id": key, "user_id": self.user_id, "character_id": self.character_id, "ts": ts,
+            "ts_iso": at, "speaker": "character", "text": text, "device": None, "room_id": None,
+            "scene_id": None, "in_scene": False, "frame_source": "none"})
+        self.store.mark_processed([key], True)
+        claim_id = self.store.insert_claim({
+            "user_id": self.user_id, "character_id": self.character_id, "scope": "relationship",
+            "subject": "character", "kind": "event", "evidence": "char_self", "text": text,
+            "quote": text, "source_msg": key, "q_start": 0, "q_end": len(text),
+            "event_date": moment.astimezone().date().isoformat(), "importance": 1.0,
+            "status": "active", "created_ts": ts, "created_by": "world"}, [(key, 0, len(text))])
+        self.engine._index_claim(self.store.claim(claim_id))
+
     def add(self, **options):
         raise MemoryRuleError("use_memlab_extraction")
 
@@ -412,6 +434,19 @@ class MemlabMemory:
 
     def wipe(self):
         self.engine.delete_user(self.user_id)
+        self.store.conn.commit()
+        self.store.conn.execute("VACUUM")
+        self._wipe_vector_cache()
+
+    def _wipe_vector_cache(self):
+        """검색 벡터 캐시(memlab-cache)는 원문에서 만든 값이라 전체 삭제 때 함께 지운다."""
+        embedder = getattr(self.engine, "embedder", None)
+        disk, path = getattr(embedder, "_disk", None), getattr(embedder, "path", None)
+        if disk is None or path is None:
+            return
+        disk.clear()
+        embedder._dirty = False
+        Path(path).unlink(missing_ok=True)
 
     def close(self):
         self.store.conn.close()

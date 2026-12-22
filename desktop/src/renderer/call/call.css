@@ -1,0 +1,30 @@
+body { background: #1b1a22; color: #f4f1ea; }
+.call { box-sizing: border-box; height: 100vh; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; overflow: hidden; }
+.call h1 { margin: 0; font-size: 22px; }
+.call header p { margin: 0; opacity: 0.7; }
+.call .face { position: relative; width: 260px; height: 260px; margin: 40px 0 24px; border-radius: 50%; overflow: hidden; background: #34313f;
+  box-shadow: 0 0 calc(12px + var(--level, 0) * 60px) calc(2px + var(--level, 0) * 14px) rgb(255 196 120 / 55%); }
+.call .scene { position: relative; width: 100%; flex: 1; min-height: 0; border-radius: 16px; overflow: hidden; }
+/* 장소 배경: 방과 가게 계산대. 위에 시간대의 빛을 덮는다. */
+.call[data-place='home'] .scene { background: linear-gradient(#d9c6b0 0 70%, #8d6f57 70%); }
+.call[data-place='shop'] .scene { background: linear-gradient(#b9c9b4 0 68%, #7a5b3f 68% 74%, #5d4430 74%); }
+.call .scene::after { content: ''; position: absolute; inset: 0; pointer-events: none; }
+.call[data-light='dusk'] .scene::after { background: rgb(255 140 60 / 18%); }
+.call[data-light='night'] .scene::after { background: rgb(20 24 70 / 38%); }
+/* 아바타 틀은 모델 전체를 담으므로, 틀을 크게 두고 위쪽만 보이게 한다. */
+.call .avatar { position: absolute; left: 0; width: 100%; pointer-events: none; }
+.call .face .avatar { top: 4%; height: 270%; }
+.call .scene .avatar { top: 6%; height: 190%; }
+.call .face span, .call .scene span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 96px; opacity: 0.8; }
+.call .subtitle { min-height: 3em; margin: 0; font-family: 'Buri Wave', '부리 웨이브', 'Malgun Gothic', serif; font-size: 18px; }
+.call .notice { margin: 0; color: #ffc478; }
+.call .mode { margin: 0; opacity: 0.6; }
+.call footer { margin-top: auto; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.call .buttons { display: flex; gap: 12px; }
+.call button { padding: 10px 18px; border: 0; border-radius: 24px; background: #3b3848; color: inherit; cursor: pointer; }
+.call button[aria-pressed='true'] { background: #f4f1ea; color: #1b1a22; }
+.call .hangup { background: #c8453c; }
+.call .talk { width: 100%; }
+.call details { font-size: 13px; }
+.call details label { display: flex; align-items: center; gap: 6px; justify-content: center; margin-top: 4px; }
+.call select { max-width: 260px; }

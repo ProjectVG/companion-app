@@ -27,6 +27,28 @@ python -B -m unittest discover -s engine/tests -v
 
 기억 부품은 vendor/memlab에 고정 버전으로 포함돼 있다. 실행 시 bge-m3와 bge-reranker-v2-m3의 로컬 모델 캐시가 필요하며, 새 PC의 최초 모델 준비 절차는 아직 문서화 중이다.
 
+### 검색 모델 실행 방식
+
+`serve --search-backend`(또는 환경변수 `COMPANION_SEARCH_BACKEND`)로 고른다. 고르지 않으면 `onnx-mixed`이고, 변환한 모델이 없으면 로그를 한 줄 남기고 `torch`로 돈다. 직접 고른 `onnx-*`의 파일이 없으면 시작하지 않는다.
+
+| 값 | 내용 |
+|---|---|
+| `torch` | PyTorch. 로컬 모델 캐시를 그대로 쓴다 |
+| `onnx-fp32` | ONNX Runtime, 정밀도 그대로 |
+| `onnx-mixed`(기본) | 임베딩은 8비트, 재정렬은 정밀도 그대로 |
+| `onnx-int8` | ONNX Runtime, 8비트. 메모리가 가장 작지만 품질 관문을 넘지 못했다(관련 없는 기억을 더 자주 꺼냄) |
+
+`onnx-*`는 먼저 모델을 변환해야 한다. 앱이 쓰는 `onnx-mixed` 구성은 다음 명령으로 만든다(데스크톱 앱이 부르는 것과 같다). HuggingFace 캐시에 원본이 없으면 `--download`를 줘야 내려받고(약 4.6GB), 변환 뒤 지운다. 진행은 stdout JSON 줄로 낸다.
+
+    python -m companion_engine fetch-models --dest <data-dir>/models [--download]
+
+ 위치는 `--search-models-dir`(또는 `COMPANION_SEARCH_MODELS`), 기본은 `<data-dir>/models`다. 변환 파일은 커밋하지 않는다.
+
+    python engine/scripts/convert_search_models.py --out DIR --precision int8
+    python engine/scripts/convert_search_models.py --out DIR --precision fp32
+
+품질 관문은 `python engine/eval/search_backend_gate.py --help`, 결과는 [R0 실측 결과](../docs/desktop/design/r0-findings.md)에 있다.
+
 - [공급자 독립 LLM 인터페이스와 어댑터 경계](docs/model-boundary.md)
 
 - [ChatGPT 구독으로 실행하기](docs/chatgpt-subscription.md)
@@ -47,3 +69,14 @@ python -B -m unittest discover -s engine/tests -v
 `COMPANION_TOKEN`을 쓰면 브라우저 검증 화면(`/`)은 404다. 화면의 SSE 연결이 토큰 헤더를 보낼 수 없기 때문이다. 토큰이 없으면 같은 PC의 다른 프로그램이 API를 부를 수 있다.
 
 검증 화면은 SSE로 실제 텍스트 델타와 1~4개의 별도 메시지를 표시한다. GPT 구독 어댑터가 스트리밍을 지원하며, 미지원 모델은 완료 응답으로 동작한다. 로컬 서버의 /v1/metrics에서 단계별 지연·TTFT·후처리 상태를 확인할 수 있다. 감정 분석·기억 추출은 영속 큐의 별도 작업자가 처리한다.
+
+## 앱이 관리하는 실행
+
+데스크톱 앱은 엔진을 이렇게 띄운다.
+
+    python -m companion_engine serve --port 0 --managed --app-version 0.2.0 --data-dir DIR
+
+- stdout에는 JSON 줄만 낸다: `{"event":"listening","port":N}`, 검색 모델 예열이 끝나면(성공·실패 모두) `{"event":"ready"}`. 로그와 다른 출력은 stderr로 간다.
+- stdin이 닫히면 진행 중인 쓰기를 마치고 종료 코드 0으로 끝난다. 앱이 죽어도 파이프가 닫히므로 고아 프로세스가 남지 않는다.
+- `/v1/health`의 `session_epoch`는 저장소를 새로 열 때(시작, `data.wipe`)마다 바뀐다. 클라이언트는 SSE 재연결 뒤 저장해 둔 값과 비교해 다르면 `reset`처럼 처리한다.
+- `GET /v1/events?tail=N`은 마지막 N개 이벤트 앞에서 시작한다. 재연결 때는 `Last-Event-ID`가 우선한다.

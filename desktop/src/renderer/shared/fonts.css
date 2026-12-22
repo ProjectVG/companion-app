@@ -1,0 +1,14 @@
+/* 앱에 넣는 글꼴(design-system.md 3절). Pretendard는 배포본의 KS X 1001 하위 집합이고 OFL이다(licenses/).
+   하위 집합에 없는 드문 글자는 뒤의 글꼴(맑은 고딕)로 그린다. */
+@font-face {
+  font-family: 'Pretendard';
+  font-weight: 400;
+  font-display: swap;
+  src: url('pretendard/dist/web/static/woff2-subset/Pretendard-Regular.subset.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Pretendard';
+  font-weight: 600 700;
+  font-display: swap;
+  src: url('pretendard/dist/web/static/woff2-subset/Pretendard-SemiBold.subset.woff2') format('woff2');
+}

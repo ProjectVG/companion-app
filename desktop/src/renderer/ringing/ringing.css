@@ -1,0 +1,7 @@
+body { background: #1b1a22; color: #f4f1ea; }
+.ringing { box-sizing: border-box; height: 100vh; display: grid; grid-template-columns: 64px 1fr; align-content: center; gap: 8px 12px; -webkit-app-region: drag; }
+.ringing .face { grid-row: span 2; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-size: 28px; background: #34313f; }
+.ringing h1 { margin: 0; font-size: 16px; }
+.ringing div { display: flex; gap: 8px; -webkit-app-region: no-drag; }
+.ringing button { padding: 8px 20px; border: 0; border-radius: 20px; background: #c8453c; color: #fff; cursor: pointer; }
+.ringing .accept { background: #3f9a62; }

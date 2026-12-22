@@ -11,8 +11,10 @@ Companion은 잠금·epoch 재확인과 단계 호출 순서만 맡는다. 단�
 운영 로그 이름은 이동 전과 같은 companion_engine.runtime을 쓴다.
 """
 
+import errno
 import logging
 import math
+import sqlite3
 import time
 from concurrent.futures import wait
 from copy import deepcopy
@@ -32,6 +34,36 @@ from .scenes import SceneError
 log = logging.getLogger("companion_engine.runtime")
 
 MAX_ANALYSIS_RETRIES = 3
+
+# 공급자 실패 코드 → turn.failed.detail_code(engine-api E5·E14).
+_DETAIL_CODES = {
+    "auth_failed": "auth_failed", "chatgpt_login_required": "auth_failed",
+    "missing_api_key": "missing_api_key", "rate_limited": "rate_limited",
+    "quota_exceeded": "quota_exceeded", "subscription_limit_reached": "quota_exceeded",
+    "evaluation_budget_exhausted": "quota_exceeded",
+    "daily_call_limit_reached": "daily_call_limit_reached",
+    "storage_full": "storage_full", "output_truncated": "output_truncated",
+    "model_not_found": "model_not_found", "provider_unreachable": "network",
+}
+# 설정을 바꾸면 풀리는 실패는 다시 시도할 수 있다(E6).
+_RESOLVABLE = frozenset({"auth_failed", "missing_api_key", "rate_limited", "quota_exceeded",
+                         "daily_call_limit_reached", "model_not_found", "storage_full", "network"})
+# 메신저에서 엔진이 스스로 다시 시도하는 일시 실패(L5).
+TRANSIENT_DETAILS = frozenset({"network", "rate_limited"})
+
+
+def detail_of(provider_failure):
+    return _DETAIL_CODES.get(provider_failure)
+
+
+def is_transient(code, detail):
+    return code == "timeout" or detail in TRANSIENT_DETAILS
+
+
+def _storage_full(error):
+    if isinstance(error, sqlite3.OperationalError):
+        return "full" in str(error)
+    return isinstance(error, OSError) and error.errno == errno.ENOSPC
 
 
 def utc_iso(moment):
@@ -59,7 +91,7 @@ class TurnStart:
 def begin_turn(gate, engine, storage, now):
     """생성할 턴을 시작한다. 없으면 None. 후처리와 겹쳤는지도 남긴다(원문 없음)."""
     with gate.lock:
-        turn = engine.start_turn()
+        turn = engine.start_turn(now())
         if turn is None:
             return None
         epoch, revision = gate.snapshot()
@@ -70,6 +102,11 @@ def begin_turn(gate, engine, storage, now):
             queued_at = next(e["at"] for e in reversed(engine.events())
                              if e["type"] == "turn.retry_accepted"
                              and e["turn_id"] == turn["turn_id"])
+        else:
+            scheduled = engine.scheduled(turn["turn_id"])
+            if scheduled:   # 사람 속도로 일부러 기다린 시간은 지연 지표에 넣지 않는다.
+                queued_at = max(datetime.fromisoformat(queued_at),
+                                datetime.fromisoformat(scheduled["not_before"])).isoformat()
         queue_ms = max(0, (now() - datetime.fromisoformat(queued_at)).total_seconds() * 1000)
         return TurnStart(turn, epoch, t0, queue_ms, storage.jobs_any_running(), revision)
 
@@ -511,7 +548,7 @@ def apply_reply_stages(out, stages, context):
 # ---------------------------------------------------------------- 확정
 
 
-def commit_turn(storage, engine, turn, outcome, *, postprocess):
+def commit_turn(storage, engine, turn, outcome, *, postprocess, truncated=False, at=None):
     """답변(또는 실패)을 확정하고 후처리 작업을 같은 원자 구간에서 등록한다.
 
     확정 이벤트와 작업 등록 중 하나라도 실패하면 둘 다 취소된다. 이때 이 엔진의 인메모리
@@ -525,12 +562,15 @@ def commit_turn(storage, engine, turn, outcome, *, postprocess):
     try:
         with storage.atomic():
             if outcome.failure:
-                applied = engine.fail_turn(turn["turn_id"], turn["attempt"],
-                                           outcome.failure[0], retryable=outcome.failure[1])
+                detail = detail_of(outcome.provider_failure)
+                applied = engine.fail_turn(
+                    turn["turn_id"], turn["attempt"], outcome.failure[0],
+                    retryable=outcome.failure[1] or detail in _RESOLVABLE, detail_code=detail)
             else:
                 reply = outcome.reply
                 applied = engine.complete_turn(turn["turn_id"], turn["attempt"], reply.text,
-                                               messages=reply.messages or [reply.text])
+                                               messages=reply.messages or [reply.text],
+                                               truncated=truncated, at=at)
                 if applied and postprocess:
                     storage.jobs_enqueue(turn["turn_id"], turn["attempt"], engine.last_seq)
     except BaseException as error:
@@ -538,10 +578,11 @@ def commit_turn(storage, engine, turn, outcome, *, postprocess):
         if not isinstance(error, Exception):
             raise
         failure = outcome.failure or ("internal_error", True)
+        detail = "storage_full" if _storage_full(error) else detail_of(outcome.provider_failure)
         try:
             with storage.atomic():
                 applied = engine.fail_turn(turn["turn_id"], turn["attempt"], failure[0],
-                                           retryable=failure[1])
+                                           retryable=failure[1], detail_code=detail)
         except Exception:  # noqa: BLE001 - 원래 예외를 유지한다.
             _reload_quietly(engine)
             raise error from None

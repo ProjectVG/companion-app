@@ -1,0 +1,6 @@
+[
+  {"id": "intro", "account": "shop", "days_ago": 6, "photo_ids": ["shop-01"], "caption": "망원동 골목 안쪽, 헌책방 겸 카페 느린 서가입니다. 천천히 있다 가세요", "likes": 24},
+  {"id": "dust", "account": "shop", "days_ago": 3, "photo_ids": ["dust-01"], "caption": "계산대는 원래 먼지 자리입니다", "likes": 31},
+  {"id": "shelf", "account": "shop", "days_ago": 1, "photo_ids": ["book-01"], "caption": "시집 칸 정리했어요. 창가 쪽이에요", "likes": 12},
+  {"id": "radio", "account": "personal", "days_ago": 2, "photo_ids": ["home-01"], "caption": "밤 라디오에서 아는 노래가 나왔다", "likes": 2}
+]

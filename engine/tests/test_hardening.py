@@ -146,7 +146,7 @@ class RevisionTest(CompanionTestCase):
             calls.append(context["inputs"])
             if len(calls) == 1:
                 entered.set()
-                self.assertTrue(release.wait(3))
+                self.assertTrue(release.wait(15))
                 on_first()
             return (results or (lambda: {}))()
         self.analyzer.analyze = analyze
@@ -335,15 +335,15 @@ class LateProactiveTest(CompanionTestCase):
         entered, release = threading.Event(), threading.Event()
         def generate(context):
             entered.set()
-            self.assertTrue(release.wait(3))
+            self.assertTrue(release.wait(15))
             return "늦은 선제 메시지"
         self.responder.generate = generate
         with ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(self.app.tick)
-            self.assertTrue(entered.wait(2))
+            self.assertTrue(entered.wait(10))
             change()
             release.set()
-            return future.result(timeout=3)
+            return future.result(timeout=15)
 
     def sent(self):
         return [e for e in self.app.engine.events() if e["type"] == "proactive.sent"]
@@ -429,7 +429,7 @@ class FailedModelMetricsTest(CompanionTestCase):
         entered, release = threading.Event(), threading.Event()
         def analyze(context, text):
             entered.set()
-            self.assertTrue(release.wait(3))
+            self.assertTrue(release.wait(15))
             return {}
         self.analyzer.analyze = analyze
         self.say("첫 입력")

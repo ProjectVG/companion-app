@@ -1,0 +1,6 @@
+node_modules/
+out/
+dist/
+build/
+# Live2D Cubism Core는 라이선스 때문에 커밋하지 않는다. npm run fetch-cubism-core로 받는다.
+vendor/

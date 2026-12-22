@@ -15,6 +15,8 @@ from .proactive import Schedule
 from .scenes import Scenes
 from .store import Database, SqliteEventStore, dumps
 from .telemetry import Telemetry
+from .world.sns import SnsStore
+from .world.store import WorldStore
 
 
 class SqliteStorage:
@@ -130,6 +132,14 @@ class SqliteStorage:
     def telemetry(self, is_enabled, *, app_version, config_version):
         return Telemetry(self.db, is_enabled, app_version=app_version,
                          config_version=config_version)
+
+    def world(self):
+        return WorldStore(self.db)
+
+    def sns(self):
+        if getattr(self, "_sns", None) is None:
+            self._sns = SnsStore(self.db)
+        return self._sns
 
     def native_memory(self, clock):
         return NativeMemory(MemoryStore(self.db, clock), Scenes(self.db, clock))

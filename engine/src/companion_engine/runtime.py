@@ -19,15 +19,17 @@ Companion의 역할은 잠금·세션 epoch 재확인과 단계 호출 순서다
 
 import logging
 import queue
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 from . import affect as affect_model
-from . import defaults, pipeline
+from . import defaults, history, pipeline
 from .character import default_character
-from .conversation import ConversationEngine, _rejected, _response
+from .conversation import ConversationEngine, _rejected, _response, truncate_messages
 from .coordination import SessionGate
 from .memory import MemoryRuleError
 from .pipeline import (MAX_ANALYSIS_RETRIES, ContextDeps, PostprocessDeps,  # noqa: F401
@@ -36,14 +38,52 @@ from .ports import (Analyzer, ExtensionError, Reply, Responder,  # noqa: F401
                     ResponderError, UsageMeter)
 from .proactive import (DEFAULT_SETTINGS, TRANSCRIPT_WINDOW, WEEKDAYS_KO,  # noqa: F401
                         PlannedProactive, ProactiveNow, SettingsError,
-                        build_proactive_context, decide, still_valid,
+                        build_proactive_context, decide, guard, still_valid,
                         validate_settings)
 from .response import default_prompt, split_messages
 from .service import EventStream
 from .telemetry import RATING_LABELS
+from .world import Pacer, Routine, is_urgent, presence_at
+from .world import sessions
+from .world.life import DayLife
+from .world.photos import Photos
+from .world import calls
+from .world.channels import channel_instruction
+from .world.sns import Sns, SnsError
+from .world.visits import VisitControls
 
 APP_VERSION = "0.1.0-dev"
 log = logging.getLogger("companion_engine.runtime")
+
+# 먼저 말 걸기 외의 설정 키와 기본값(engine-api 2절).
+_SETTING_DEFAULTS = {
+    "telemetry": {"enabled": False},
+    "usage": {"daily_call_limit": 300, "price": None},
+    "world": {"reply_pace": "realistic"},
+    "calls": {"enabled": False, "from": "20:00", "to": "23:00", "video": False},
+}
+_AVAILABILITY_FIELDS = ("dnd", "locked", "fullscreen", "voice_ready")
+_OVERDUE = timedelta(minutes=10)    # 답할 시각을 이만큼 넘겼으면 꺼져 있던 것으로 본다.
+RETRY_DELAYS = (60, 300, 900)       # 일시 실패 자동 재예약(초). 그 뒤로는 마지막 값을 되풀이한다.
+MAX_SEARCH_HITS = 100
+_HHMM = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
+
+
+def _valid_setting(key, value):
+    if key in ("enabled", "video"):
+        return type(value) is bool
+    if key == "daily_call_limit":
+        return type(value) is int and 0 <= value <= 100_000
+    if key == "price":
+        return value is None or (
+            isinstance(value, dict)
+            and set(value) == {"input_usd_per_mtok", "output_usd_per_mtok"}
+            and all(type(v) in (int, float) and 0 <= v < float("inf") for v in value.values()))
+    if key == "reply_pace":
+        return value in ("realistic", "fast")
+    if key in ("from", "to"):
+        return isinstance(value, str) and bool(_HHMM.fullmatch(value))
+    return False
 
 
 class UnconfiguredResponder:
@@ -72,17 +112,26 @@ def _local_now():
     return datetime.now().astimezone()
 
 
-class Companion:
+def _iso(moment):
+    return moment.astimezone(timezone.utc).isoformat()
+
+
+class Companion(VisitControls):
     def __init__(self, db_path, *, responder: Responder | None = None, analyzer: Analyzer | None = None, character=None,
                  clock=_local_now, app_version=APP_VERSION, memory_factory=None, usage_meter: UsageMeter | None = None,
                  storage_factory=None, emotion_model=None, relationship_model=None,
-                 proactive_policy=None, context_assembler=None, turn_stages=(), reply_stages=()):
+                 proactive_policy=None, context_assembler=None, turn_stages=(), reply_stages=(),
+                 first_meeting=False, rng=None, planner=None, pack_dir=None):
         """memory_factory(clock) -> MemoryBackend, storage_factory(db_path) -> CompanionStorage.
 
         둘 다 주지 않으면 SQLite 파일 하나에 기본 기억(NativeMemory)을 둔다.
         emotion_model·relationship_model·proactive_policy·context_assembler는 알고리즘 교체 자리
         (기본 구현은 defaults.py)이고, turn_stages(context -> dict)와 reply_stages(Reply, context
         -> Reply)는 순서가 있는 사용자 단계다. 모두 기본값이면 지금과 같게 동작한다.
+        first_meeting=True면 대화가 없을 때(첫 실행·전체 삭제 직후) 캐릭터가 인사를 남긴다.
+        rng는 사람 속도 시간을 뽑는 난수(시험용)다.
+        pack_dir는 캐릭터 팩 폴더다(장면의 물건 설명, 사진 목록). 읽기만 하며, 없거나 잘못되면 사진 없이 돈다.
+        planner.plan(brief)은 하루 계획을 만드는 모델 호출이고, 없으면 캐릭터의 문장 목록을 쓴다.
         """
         self.usage_meter = usage_meter
         self.memory_factory = memory_factory
@@ -96,6 +145,16 @@ class Companion:
         self.responder = responder or UnconfiguredResponder()
         self.analyzer = analyzer
         self.character = character or default_character()
+        self.routine = Routine.from_character(self.character)
+        self.pacer = Pacer(self.routine, rng=rng)
+        self._init_visits(pack_dir)
+        self.photos = Photos.from_pack(pack_dir, self.character["id"])
+        self.day_life = DayLife(self, planner=planner, photos=self.photos)
+        self.sns = Sns(self, pack_dir)     # pack_dir는 캐릭터 팩 폴더(읽기 전용)
+        self.first_meeting = first_meeting
+        self.availability = dict.fromkeys(_AVAILABILITY_FIELDS, False)
+        self._presence_key = None
+        self._drafts = {}       # (turn_id, attempt) -> 생성 중 초안 본문(끼어들기 확정용)
         self._now = clock
         self.app_version = app_version
         self.gate = SessionGate()
@@ -129,6 +188,60 @@ class Companion:
         self.engine = ConversationEngine(
             store=self._storage.events, clock=self._utc,
             proactive_enabled=self._settings("proactive")["enabled"])
+        self._apply_usage_settings()
+        # 앱이 죽어 남은 세션은 마지막 활동 시각으로 닫는다(L9).
+        for session_id, session in self.engine.open_sessions().items():
+            self._end_session(session_id, session, at=session["last_at"])
+        self._miss_ringing()            # 울리다 앱이 꺼진 전화는 부재중이다.
+        if self.first_meeting and self.routine is not None:
+            self.engine.send_greeting(self._greeting())
+        self._visit_job = None
+        self.sns.seed()
+
+    # SNS(L8)
+
+    def advance_feed(self):
+        """게시 시각이 된 글·댓글을 올리고 답 댓글을 만든다. 작업자가 부른다."""
+        try:
+            self.sns.advance()
+        except Exception as error:  # noqa: BLE001 - 피드가 실패해도 대화는 계속한다.
+            log.warning("feed failed (%s)", type(error).__name__)
+
+    def refresh_feed(self):
+        try:
+            self.sns.refresh()
+        except Exception as error:  # noqa: BLE001
+            log.warning("feed refresh failed (%s)", type(error).__name__)
+
+    def _add_feed_note(self, context, turn):
+        """채널 입력에만 최근 좋아요·댓글을 덧붙인다. direct 맥락은 바꾸지 않는다."""
+        if not turn.get("channel") or "channel_instruction" not in context:
+            return
+        with self.gate.lock:
+            note = self.sns.context_note()
+        if note:
+            context["channel_instruction"] += " " + note
+
+    def _greeting(self):
+        """지금 하는 일에 맞는 첫 인사. 없으면 캐릭터의 greeting."""
+        persona = self.character.get("persona") or {}
+        activity = self.routine.slot(self._now())["activity"]
+        info = self.routine.activities.get(activity) or {}
+        return info.get("greeting") or persona.get("greeting") or "왔어?"
+
+    def _apply_usage_settings(self):
+        meter = self.usage_meter
+        stored = self._storage.settings_get("usage")
+        if stored is None or meter is None:
+            return
+        if "daily_call_limit" in stored and hasattr(meter, "daily_call_limit"):
+            meter.daily_call_limit = stored["daily_call_limit"]
+        model = getattr(self.responder, "model", None)
+        if "price" in stored and hasattr(model, "prices"):
+            price = stored["price"]
+            model.prices = None if price is None else (
+                Decimal(str(price["input_usd_per_mtok"])),
+                Decimal(str(price["output_usd_per_mtok"])))
 
     # 읽기 전용 호환 속성. 이 모듈 밖의 새 코드는 사용하지 않는다(기존 검사·도구용).
 
@@ -190,8 +303,12 @@ class Companion:
 
     def _settings(self, key):
         stored = self._storage.settings_get(key) or {}
-        defaults = DEFAULT_SETTINGS if key == "proactive" else {"enabled": False}
-        return {**defaults, **stored}
+        base = DEFAULT_SETTINGS if key == "proactive" else _SETTING_DEFAULTS[key]
+        merged = {**base, **stored}
+        if key == "usage" and "daily_call_limit" not in stored:
+            merged["daily_call_limit"] = getattr(self.usage_meter, "daily_call_limit",
+                                                 merged["daily_call_limit"])
+        return merged
 
     def _day(self):
         return self._now().date().isoformat()
@@ -199,23 +316,163 @@ class Companion:
     # 대화 계약 경계
 
     def handle(self, request):
+        if isinstance(request, dict) and request.get("v") == 1:
+            if request.get("type") == "turn.cancel":
+                return self._turn_cancel(request)
+            if request.get("type") == "history.page":
+                return self._history_page(request)
         with self.gate.lock:
             last_text = next((e for e in reversed(self.engine.events())
                               if e["type"] in ("input.accepted", "proactive.sent",
                                                "reply.completed")), None)
             response = self.engine.handle(request)
             if response.get("type") == "input.receipt" and response["status"] == "accepted":
+                if request.get("channel") == "messenger":
+                    self._pace(request["text"])
                 if last_text and last_text["type"] == "proactive.sent":
                     self.telemetry.record("proactive.replied", day=self._day())
             if response.get("type") == "retry.receipt" and response["status"] == "accepted":
                 self.telemetry.record("turn.retried", day=self._day())
             return response
 
+    # 사람 속도(L5)
+
+    def _pace(self, text):
+        """방금 접수한 메신저 말의 읽음·답 시작 시각을 정해 turn.scheduled로 남긴다."""
+        engine = self.engine
+        group = engine.pending_group()
+        if self.routine is None or not group or group[0].get("channel") != "messenger":
+            return
+        turn_id = engine.next_turn_id()
+        existing = engine.scheduled(turn_id)
+        urgent = is_urgent(text)
+        if existing is not None and not urgent:
+            return              # 읽기 전에 더 보낸 말은 같이 읽는다.
+        now = self._now()
+        woke_today = any(
+            e["type"] == "turn.scheduled" and e.get("woke")
+            and datetime.fromisoformat(e["at"]).astimezone(now.tzinfo).date() == now.date()
+            for e in engine.events())
+        # 같이 있는 동안에는 옆에 있으니 바로 답한다(screens.md 6절).
+        beside = sessions.current(engine.open_sessions()) == "invite"
+        planned = self.pacer.schedule(
+            now, urgent=urgent or any(is_urgent(e["text"]) for e in group),
+            pace="fast" if beside else self._settings("world")["reply_pace"],
+            can_wake=not woke_today, met_at=self._met_at())
+        if existing is not None and planned.not_before >= datetime.fromisoformat(
+                existing["not_before"]):
+            return
+        engine.schedule_turn(turn_id, read_at=_iso(planned.read_at),
+                             not_before=_iso(planned.not_before), channel="messenger",
+                             **({"woke": True} if planned.woke else {}))
+
+    def _met_at(self):
+        """첫 만남 인사를 남긴 시각(첫 실행·전체 삭제 직후). 없으면 None."""
+        return next((datetime.fromisoformat(e["at"]) for e in self.engine.events()
+                     if e["type"] == "proactive.sent"
+                     and e.get("trigger", {}).get("kind") == "first_meeting"), None)
+
+    def _add_channel(self, context, turn):
+        """채널 입력에만 말투 지시와 지금 상태를 더한다. direct 맥락은 바꾸지 않는다(L4)."""
+        channel = turn.get("channel")
+        if not channel:
+            return
+        today, photos = self.day_life.today(), self._recent_photos()
+        with self.gate.lock:
+            scheduled = self.engine.scheduled(turn["turn_id"])
+            inputs = self.engine.turn_inputs(turn["turn_id"])["reply_to"]
+        context["channel"] = channel
+        context["channel_instruction"] = channel_instruction(
+            channel, self.presence(), woke=bool(scheduled and scheduled.get("woke")),
+            context=inputs[-1].get("context") if inputs else None, today=today, photos=photos)
+        with self.gate.lock:
+            note = self.visit_note(turn)
+        if note:
+            context["channel_instruction"] += " " + note
+
+    def _reschedule(self, turn, outcome):
+        """메신저에서 일시 실패하면 잠시 뒤 스스로 다시 시도한다(읽음·쓰는 중 없이)."""
+        if turn.get("channel") != "messenger" or outcome.failure is None:
+            return
+        code, retryable = outcome.failure
+        detail = pipeline.detail_of(outcome.provider_failure)
+        if not (pipeline.is_transient(code, detail) and (retryable or detail == "network")):
+            return
+        delay = RETRY_DELAYS[min(turn["attempt"], len(RETRY_DELAYS)) - 1]
+        due = _iso(self._now() + timedelta(seconds=delay))
+        scheduled = self.engine.scheduled(turn["turn_id"])
+        self.engine.schedule_turn(
+            turn["turn_id"], read_at=scheduled["read_at"] if scheduled else due,
+            not_before=due, channel="messenger", auto_retry=True, attempt=turn["attempt"] + 1)
+
+    def _recent_photos(self):
+        """최근에 먼저 보낸 사진의 설명(L7). 사용자가 사진을 물으면 모델이 안다."""
+        with self.gate.lock:
+            events = self.engine.events()
+        found = []
+        for event in reversed(events):
+            for item in event.get("attachments") or []:
+                desc = self.photos.desc(item.get("photo_id"))
+                if desc and len(found) < 3:
+                    found.append(desc)
+        return found
+
+    # 서하의 하루(L2)
+
+    def advance_world(self, *, catch_up=True):
+        """하루 계획을 만들고 시각이 된 일을 남긴다. 작업자가 부른다."""
+        try:
+            self.day_life.advance(catch_up=catch_up)
+        except Exception as error:  # noqa: BLE001 - 하루가 실패해도 대화는 계속한다.
+            log.warning("day life failed (%s)", type(error).__name__)
+
+    # 지금 상태(L3)
+
+    def presence(self):
+        """세계 기능이 꺼져 있으면 None."""
+        if self.routine is None:
+            return None
+        with self.gate.lock:
+            try:
+                state = affect_model.compute_state(
+                    self._algorithms.emotion, self._algorithms.relationship,
+                    self.affect.list(), self._utc(), self.character)
+                mood = {name: round(value["intensity"], 3)
+                        for name, value in state["character_mood"].items()}
+            except (ExtensionError, KeyError, TypeError):
+                mood = {}
+            today = self.day_life.today()
+            return presence_at(self.routine, self._now(), mood=mood,
+                               weather=today["weather"] if today else None,
+                               in_session=sessions.current(self.engine.open_sessions()))
+
+    def publish_presence(self):
+        """일과가 바뀌었으면 구독자에게 presence를 보낸다. 작업자가 주기적으로 부른다."""
+        if self.routine is None:
+            return
+        with self.gate.lock:
+            row = self.routine.slot(self._now())
+            today = self.day_life.today()
+            key = (row["activity"], row.get("place"), row.get("outfit"),
+                   today["weather"]["sky"] if today else None)
+            if key == self._presence_key:
+                return
+            self._presence_key = key
+            self._publish({"type": "presence", "at": self._utc(), **self.presence()})
+
     # 전송 계약: 소켓 없이 쓰는 공개 스트림과 상태
 
     def health(self):
+        with self.gate.lock:
+            epoch = self.gate.epoch
+        warmup = ("ready" if self._memory_ready
+                  else "failed" if self._warmup_done.is_set() else "loading")
         return {"ok": True, "config_version": self.config_version,
-                "memory_ready": self._memory_ready}
+                "memory_ready": self._memory_ready, "warmup": warmup, "session_epoch": epoch}
+
+    def wait_ready(self, timeout=None):
+        """예열이 끝날 때까지(성공·실패 모두) 기다린다. 시한 안에 끝나면 True."""
+        return self._warmup_done.wait(timeout)
 
     def start_warmup(self, load):
         """검색 모델 같은 느린 준비를 백그라운드로 실행한다. 첫 턴은 끝날 때까지 기다린다.
@@ -236,8 +493,14 @@ class Companion:
 
         threading.Thread(target=run, daemon=True, name="warmup").start()
 
-    def open_stream(self, after_seq=0):
-        """확정 이벤트·휘발성 초안 스트림을 연다. 다 쓰면 close()를 부른다."""
+    def open_stream(self, after_seq=0, *, tail=None):
+        """확정 이벤트·휘발성 초안 스트림을 연다. 다 쓰면 close()를 부른다.
+
+        tail을 주면 after_seq 대신 마지막 tail개 앞에서 시작한다(seq는 1부터 1씩 늘어난다).
+        """
+        if tail is not None:
+            with self.gate.lock:
+                after_seq = max(0, self.engine.last_seq - tail)
         return EventStream(self, after_seq)
 
     def read_stream_page(self, cursor, seen_epoch):
@@ -318,6 +581,7 @@ class Companion:
                 if gate.epoch == started.epoch:
                     started.revision = gate.revision
         turn, epoch = started.turn, started.epoch
+        overdue = self._overdue(turn)
         postprocess = pipeline.needs_postprocess(self.analyzer, memory)
         details = {}
         context = None
@@ -328,6 +592,8 @@ class Companion:
             prepared = pipeline.prepare_context(context_deps, turn, details=details,
                                                 algorithms=self._algorithms)
             prepared["session_epoch"] = epoch
+            self._add_channel(prepared, turn)
+            self._add_feed_note(prepared, turn)
             # 후처리에 넘길 값과 안전 값은 사용자 단계 전에 고정한다.
             post_context = {"scene": prepared.get("scene"), "session_epoch": epoch,
                             "turn": dict(prepared["turn"])}
@@ -352,11 +618,14 @@ class Companion:
                 if gate.revision != started.revision:
                     stale_memory.append(True)   # 옛 맥락의 응답. 확정 단계에서 interrupted 처리
                     return False
-                if engine.is_running(turn["turn_id"], turn["attempt"]):
-                    self._publish({"type": "reply.delta", "turn_id": turn["turn_id"],
-                                   "attempt": turn["attempt"], "session_epoch": epoch,
-                                   "_memory_revision": gate.revision,
-                                   "messages": self._partial_messages(partial)})
+                if not engine.is_running(turn["turn_id"], turn["attempt"]):
+                    return False        # turn.cancel로 이미 확정했다. 생성을 멈춘다.
+                self._drafts[(turn["turn_id"], turn["attempt"])] = partial
+                self._publish({"type": "reply.delta", "turn_id": turn["turn_id"],
+                               "attempt": turn["attempt"], "session_epoch": epoch,
+                               "_memory_revision": gate.revision,
+                               **({"channel": turn["channel"]} if turn.get("channel") else {}),
+                               "messages": self._partial_messages(partial)})
                 return True
 
         if context is not None:
@@ -370,6 +639,7 @@ class Companion:
         if t1 is None:
             t1 = t2
         with gate.lock:
+            self._drafts.pop((turn["turn_id"], turn["attempt"]), None)
             if epoch != gate.epoch:
                 return {"turn_id": turn["turn_id"], "outcome": "discarded"}
             if (stale_memory or gate.revision != started.revision) and not outcome.failure:
@@ -378,11 +648,13 @@ class Companion:
                     failure=("interrupted", True), usage=outcome.usage,
                     first_delta=outcome.first_delta)
             applied = pipeline.commit_turn(storage, engine, turn, outcome,
-                                           postprocess=postprocess)
+                                           postprocess=postprocess, at=overdue)
             if applied and postprocess and not outcome.failure:
                 self._pp.contexts[(turn["turn_id"], turn["attempt"])] = post_context
             if not applied:
                 return {"turn_id": turn["turn_id"], "outcome": "discarded"}
+            if outcome.failure:
+                self._reschedule(turn, outcome)
             t3 = time.perf_counter()
             metrics = pipeline.build_metrics(
                 started, outcome, details, t1=t1, t2=t2, t3=t3,
@@ -397,6 +669,17 @@ class Companion:
                     "analysis": {"status": metrics["analysis_status"]},
                     "metrics": metrics}
 
+    def _overdue(self, turn):
+        """꺼져 있어 답할 시각을 놓친 메신저 턴이면 그 시각(따라잡기). 아니면 None."""
+        if turn.get("channel") != "messenger" or turn["attempt"] != 1:
+            return None
+        with self.gate.lock:
+            scheduled = self.engine.scheduled(turn["turn_id"])
+        if not scheduled:
+            return None
+        due = datetime.fromisoformat(scheduled["not_before"])
+        return _iso(due) if self._now() - due > _OVERDUE else None
+
     @staticmethod
     def _partial_messages(text):
         # 확정 분리와 같은 구현. 빈 조각·도착 중인 태그 접두사는 숨긴다.
@@ -405,6 +688,62 @@ class Companion:
     @staticmethod
     def _model_timings(usage):
         return pipeline.model_timings(usage)
+
+    # 턴 취소(E17)와 이력(E15)
+
+    def _turn_cancel(self, request):
+        if set(request) != {"v", "type", "turn_id", "attempt", "spoken"}:
+            return _rejected("invalid_request")
+        turn_id, attempt, spoken = request["turn_id"], request["attempt"], request["spoken"]
+        if not (isinstance(turn_id, str) and type(attempt) is int and isinstance(spoken, dict)
+                and set(spoken) == {"message_index", "chars"}
+                and all(type(v) is int and v >= 0 for v in spoken.values())):
+            return _rejected("invalid_request")
+
+        def receipt(status):
+            return _response("cancel.receipt", turn_id=turn_id, status=status)
+
+        with self.gate.lock:
+            engine, storage = self.engine, self._storage
+            events = engine.events()
+            started = next((e for e in events if e["type"] == "turn.started"
+                            and e["turn_id"] == turn_id), None)
+            if started is None:
+                return _rejected("unknown_turn")
+            if not engine.is_running(turn_id, attempt):
+                reply = next((e for e in events if e["type"] == "reply.completed"
+                              and e["turn_id"] == turn_id and e["attempt"] == attempt), None)
+                if reply and not reply.get("redacted"):
+                    engine.truncate_reply(reply["seq"], spoken["message_index"], spoken["chars"])
+                return receipt("already_done")
+            draft = self._drafts.pop((turn_id, attempt), "")
+            kept = truncate_messages(split_messages(draft, partial=True),
+                                     spoken["message_index"], spoken["chars"])
+            turn = {"turn_id": turn_id, "attempt": attempt, "channel": started.get("channel")}
+            if kept:
+                outcome = pipeline.Generation(reply=Reply("\n\n".join(kept), {}, kept))
+            else:       # 한 글자도 말하지 않았으면 남길 답이 없다.
+                outcome = pipeline.Generation(failure=("interrupted", False))
+            pipeline.commit_turn(
+                storage, engine, turn, outcome, truncated=True,
+                postprocess=pipeline.needs_postprocess(self.analyzer, self.memory))
+            return receipt("cancelled")
+
+    def _history_page(self, request):
+        if not {"v", "type", "limit"} <= set(request) <= {"v", "type", "limit", "before_at"}:
+            return _rejected("invalid_request")
+        limit, before_at = request["limit"], request.get("before_at")
+        if type(limit) is not int or not 1 <= limit <= history.MAX_PAGE:
+            return _rejected("invalid_request")
+        if before_at is not None:
+            try:
+                if datetime.fromisoformat(before_at).tzinfo is None:
+                    raise ValueError
+            except (TypeError, ValueError):
+                return _rejected("invalid_request")
+        with self.gate.lock:
+            events, has_more = history.page(self.engine.events(), before_at=before_at, limit=limit)
+        return _response("history.page", events=events, has_more=has_more)
 
     def pipeline_metrics(self):
         """최근 100회 메타데이터만 반환한다. 원문·프롬프트는 포함하지 않는다."""
@@ -453,6 +792,101 @@ class Companion:
 
     def tick(self):
         """정책이 허용하면 먼저 말을 건다. 결과와 이유 코드를 돌려준다."""
+        self.advance_world()
+        self.advance_calls()
+        with self.gate.lock:
+            if sessions.current(self.engine.open_sessions()) == "call":
+                return {"sent": False, "reason": "in_call"}     # 통화 중에는 따로 말을 걸지 않는다.
+        self.publish_presence()
+        self.close_idle_visits()
+        self.refresh_feed()
+        self.advance_feed()
+        result = self._tick_proactive()
+        # 놀러 와 있으면 하루의 가벼운 말도 보내지 않는다(지금 함께 있다).
+        if not result["sent"] and result["reason"] != "in_session":
+            # 약속·안부 같은 계기가 없을 때에만 하루 계획의 가벼운 말을 건넨다.
+            sent = self.day_life.send_due()
+            if sent is not None:
+                return {"sent": True, "reason": "daily_life", "event": sent}
+        return result
+
+    # 통화(L6·L9)
+
+    def advance_calls(self):
+        """울리는 전화의 시한, 말 없는 통화 끝내기, 서하가 거는 전화. 작업자가 자주 부른다."""
+        try:
+            with self.gate.lock:
+                self._advance_calls()
+        except Exception as error:  # noqa: BLE001 - 통화가 실패해도 대화는 계속한다.
+            log.warning("calls failed (%s)", type(error).__name__)
+
+    def _advance_calls(self):
+        events = self.engine.events()
+        now = self._now()
+        waiting = calls.ringing(events)
+        if waiting and now - datetime.fromisoformat(waiting["at"]) >= timedelta(seconds=calls.RING_SECONDS):
+            self._miss_ringing()
+        for session_id, session in self.engine.open_sessions().items():
+            idle = session["kind"] == "call" and now - calls.last_activity(
+                events, session["started_at"]) >= timedelta(minutes=calls.IDLE_MINUTES)
+            if idle:
+                self._end_session(session_id, session)
+                self._publish_session_presence()
+        self._follow_up_call(now)
+        video = calls.should_ring(now, self._settings("calls"), events=self.engine.events(),
+                                  availability=self.availability, routine=self.routine,
+                                  closeness=self.sns._closeness)
+        if video is not None:
+            self._publish(self.engine.record(
+                "call.ringing", session_id=f"s-{self.engine.last_seq + 1}", video=video, reason="daily"))
+
+    def _follow_up_call(self, now):
+        """거절·부재중 뒤의 말. 먼저 말 걸기의 조용한 시간·횟수·간격을 지킨다."""
+        events = self.engine.events()
+        due = calls.follow_up(now, events)
+        if due is None:
+            return
+        settings = self._settings("proactive")
+        if guard(now, settings, events) is not None:
+            return
+        self.engine.proactive_enabled = settings["enabled"]
+        session_id, text = due
+        sent = self.engine.send_proactive(f"call:{session_id}", "character_life", text,
+                                          channel="messenger", at=_iso(now))
+        if sent is not None:
+            self._publish(sent)
+            self.telemetry.record("proactive.sent", day=self._day())
+
+    def _c_call_list(self, request):
+        limit = request["limit"]
+        if type(limit) is not int or not 1 <= limit <= 200:
+            return _rejected("invalid_request")
+        return _response("call.list", calls=calls.records(self.engine.events(), limit))
+
+    def _miss_ringing(self):
+        waiting = calls.ringing(self.engine.events())
+        if waiting:
+            self._publish(self.engine.record("call.missed", session_id=waiting["session_id"]))
+
+    def _c_call_answer(self, request):
+        session_id, accept = request["session_id"], request["accept"]
+        if not isinstance(session_id, str) or type(accept) is not bool:
+            return _rejected("invalid_request")
+        self._advance_calls()           # 시한이 지난 전화는 먼저 부재중으로 만든다.
+        waiting = calls.ringing(self.engine.events())
+        if waiting is None or waiting["session_id"] != session_id:
+            return _rejected("call_expired")
+        if not accept:
+            self._publish(self.engine.record("call.declined", session_id=session_id))
+            return _response("call.ack")
+        opened = self.engine.open_sessions()
+        for ending in sessions.to_end(opened, "call"):
+            self._end_session(ending, opened[ending])
+        self._publish(self.engine.record("call.started", session_id=session_id, video=waiting["video"]))
+        self._publish_session_presence()
+        return _response("call.ack")
+
+    def _tick_proactive(self):
         gate = self.gate
         # 기억 후보는 전역 lock 밖에서 읽는다(memory_lock → lock 순서). 잠금이 바쁘면
         # 이번 tick은 기억 후보 없이 진행하고 다음 tick에 다시 본다.
@@ -472,6 +906,8 @@ class Companion:
                 return {"sent": False, "reason": "stale_session"}
             settings = self._settings("proactive")
             self.engine.proactive_enabled = settings["enabled"]
+            if sessions.current(self.engine.open_sessions()) == "visit":
+                return {"sent": False, "reason": "in_session"}      # 지금 함께 있다.
             candidates = self.schedule.list() + memory_candidates
             used_triggers = {event.get("trigger", {}).get("id") for event in self.engine.events()
                              if event["type"] == "proactive.sent"}
@@ -481,6 +917,8 @@ class Companion:
                                      schedule=candidates, policy=self._proactive_policy)
             if trigger is None:
                 return {"sent": False, "reason": reason}
+            if self.routine is not None and self.routine.busy(self._now()) >= 3:
+                return {"sent": False, "reason": "asleep"}
             if snapshot is None:
                 # 정정·삭제한 원문을 거를 수 없으면 생성하지 않고 다음 tick에 다시 본다.
                 return {"sent": False, "reason": "memory_busy"}
@@ -503,6 +941,11 @@ class Companion:
                     self.engine.transcript(),
                     pipeline.invalidated_events(invalidated, self.engine.events())),
                 affect_state=affect_state)
+        if self.routine is not None:
+            context["channel"] = "messenger"
+            context["channel_instruction"] = channel_instruction(
+                "messenger", self.presence(), today=self.day_life.today(),
+                photos=self._recent_photos())
         try:
             reply = self.responder.generate(context)
             text = reply if isinstance(reply, str) else reply.text
@@ -514,7 +957,9 @@ class Companion:
             rejected = still_valid(planned, self._proactive_now(planned, candidates))
             if rejected is not None:
                 return {"sent": False, "reason": rejected}
-            sent = self.engine.send_proactive(trigger["id"], trigger["kind"], text)
+            sent = self.engine.send_proactive(
+                trigger["id"], trigger["kind"], text,
+                channel="messenger" if self.routine is not None else None)
             if sent is None:
                 return {"sent": False, "reason": "blocked_by_contract"}
             if item and self.schedule.get(item["id"]) is not None:
@@ -538,7 +983,24 @@ class Companion:
         "telemetry.delete": set(),
         "data.export": set(),
         "data.wipe": {"confirm"},
+        "memory.delete_preview": {"memory_id"},
+        "history.redact": {"seqs"},
+        "history.search": {"q", "limit"},
+        "history.days": set(),
+        "presence.get": set(),
+        "availability.set": set(_AVAILABILITY_FIELDS),
+        "network.restored": set(),
+        "session.start": {"kind"},
+        "session.activity": {"session_id", "kind", "minutes"},
+        "session.end": {"session_id"},
+        "call.answer": {"session_id", "accept"},
+        "call.list": {"limit"},
+        **VisitControls._SESSION_FIELDS,
+        "sns.list": {"account", "limit"},
+        "sns.like": {"post_id", "liked"},
+        "sns.comment": {"post_id", "text"},
     }
+    _OPTIONAL_CONTROL_FIELDS = {"sns.list": {"before_id"}, "session.start": {"place", "video"}}
 
     def control(self, request):
         if not isinstance(request, dict):
@@ -548,11 +1010,13 @@ class Companion:
         request_type = request.get("type")
         expected = self._CONTROL_FIELDS.get(request_type) if isinstance(
             request_type, str) else None
-        if expected is None or set(request) != expected | {"v", "type"}:
+        if expected is None or not (expected | {"v", "type"} <= set(request)
+                                    <= expected | {"v", "type"}
+                                    | self._OPTIONAL_CONTROL_FIELDS.get(request_type, set())):
             return _rejected("invalid_request")
         # 잠금 순서는 항상 memory_lock → lock이다. 기억 잠금 대기 중에는 전역 lock을
         # 잡지 않아 이벤트 읽기·사용자 입력이 막히지 않는다. 백엔드와 무관하게 같다.
-        if request_type.startswith(("memory.", "data.")):
+        if request_type.startswith(("memory.", "data.")) or request_type == "history.redact":
             with self.gate.memory_lock:
                 with self.gate.lock:
                     return self._control_locked(request_type, request)
@@ -562,23 +1026,23 @@ class Companion:
     def _control_locked(self, request_type, request):
         try:
             response = getattr(self, "_c_" + request_type.replace(".", "_"))(request)
-        except (MemoryRuleError, SettingsError) as error:
+        except (MemoryRuleError, SettingsError, SnsError) as error:
             return _rejected(error.code)
         # 성공한 기억 변경만 revision을 올린다. 거부·실패한 요청은 진행 중 후처리를 건드리지 않는다.
         if (request_type in ("memory.correct", "memory.archive", "memory.restore",
-                             "memory.delete", "data.wipe")
+                             "memory.delete", "data.wipe", "history.redact")
                 and response.get("type") != "rejected"):
             self.gate.bump_revision()
         return response
 
     def _c_settings_get(self, _):
         return _response("settings.state", proactive=self._settings("proactive"),
-                         telemetry=self._settings("telemetry"))
+                         **{key: self._settings(key) for key in _SETTING_DEFAULTS})
 
     def _c_settings_update(self, request):
         changes = request["changes"]
         if not isinstance(changes, dict) or not changes or not set(changes) <= {
-                "proactive", "telemetry"}:
+                "proactive", *_SETTING_DEFAULTS}:
             return _rejected("invalid_request")
         new = {}
         if "proactive" in changes:
@@ -590,7 +1054,17 @@ class Companion:
                     t["enabled"]) is not bool:
                 return _rejected("invalid_value")
             new["telemetry"] = t
+        for key in ("usage", "world", "calls"):
+            if key not in changes:
+                continue
+            value = changes[key]
+            if not (isinstance(value, dict) and value and set(value) <= set(_SETTING_DEFAULTS[key])
+                    and all(_valid_setting(k, v) for k, v in value.items())):
+                return _rejected("invalid_value")
+            new[key] = {**(self._storage.settings_get(key) or {}), **value}
         self._storage.settings_put(new)
+        if "usage" in new:
+            self._apply_usage_settings()
         self.engine.proactive_enabled = self._settings("proactive")["enabled"]
         return self._c_settings_get(request)
 
@@ -645,6 +1119,160 @@ class Companion:
         return _response("memory.deleted", memory_id=request["memory_id"],
                          redacted_seqs=redacted)
 
+    def _c_memory_delete_preview(self, request):
+        memories = self.memory.list()
+        target = next((m for m in memories if m["id"] == request["memory_id"]), None)
+        if target is None:
+            raise MemoryRuleError("unknown_memory")
+        sources = set(target["source_seqs"])
+        # 지울 때처럼 정정 앞뒤 판 전부를 한 기억으로 본다.
+        chain, grown = {target["id"]}, True
+        while grown:
+            linked = {other for m in memories if m["id"] in chain
+                      for other in (m.get("supersedes"), m.get("superseded_by")) if other}
+            grown = not linked <= chain
+            chain |= linked
+        derived = pipeline.derived_seqs(self.engine.events(), sources, self.schedule.list(), chain)
+        siblings = [m["id"] for m in memories
+                    if m["id"] not in chain and sources.intersection(m.get("source_seqs", ()))]
+        return _response("memory.delete_preview", memory_id=target["id"],
+                         source_seqs=sorted(sources), derived_reply_seqs=sorted(derived),
+                         sibling_memory_ids=siblings)
+
+    def _c_history_redact(self, request):
+        seqs = request["seqs"]
+        events = self.engine.events()
+        if isinstance(seqs, list) and 0 < len(seqs) <= history.MAX_PAGE and all(
+                type(s) is int and 1 <= s <= len(events)
+                and self.sns.is_user_comment_event(events[s - 1]) for s in seqs):
+            redacted = self.sns.redact([events[s - 1] for s in sorted(set(seqs))])
+            self._storage.compact()
+            return _response("history.redact.receipt", redacted_seqs=redacted)
+        if not (isinstance(seqs, list) and 0 < len(seqs) <= history.MAX_PAGE and all(
+                type(s) is int and 1 <= s <= len(events)
+                and events[s - 1]["type"] in history.PAGE_TYPES for s in seqs)):
+            return _rejected("invalid_request")
+        try:
+            with self._storage.atomic():
+                redacted = [seq for seq in sorted(set(seqs)) if self.engine.redact(seq)]
+                self.schedule.forget_sources(set(redacted))
+                if not self.memory.extracts:
+                    # 근거가 모두 지워진 기억은 함께 지운다. 스스로 추출하는 백엔드는 prepare가 맡는다.
+                    gone = {e["seq"] for e in self.engine.events() if e.get("redacted")}
+                    for item in list(self.memory.list()):
+                        if (set(item["source_seqs"]) <= gone
+                                and any(m["id"] == item["id"] for m in self.memory.list())):
+                            self.memory.delete(item["id"])
+        except BaseException:
+            self.engine.reload()
+            raise
+        self._storage.compact()
+        try:
+            self.memory.prepare(self.engine.events())
+        except Exception as error:  # noqa: BLE001 - 다음 sync가 같은 redaction을 반영한다.
+            log.warning("memory backend redaction sync failed (%s)", type(error).__name__)
+        return _response("history.redact.receipt", redacted_seqs=redacted)
+
+    def _c_history_search(self, request):
+        query, limit = request["q"], request["limit"]
+        if not (isinstance(query, str) and query.strip() and len(query) <= 200
+                and type(limit) is int and 1 <= limit <= MAX_SEARCH_HITS):
+            return _rejected("invalid_request")
+        return _response("history.search",
+                         hits=history.search(self.engine.events(), query.strip(), limit=limit))
+
+    def _c_history_days(self, _):
+        return _response("history.days",
+                         days=history.days(self.engine.events(), self._now().tzinfo))
+
+    def _c_presence_get(self, _):
+        return _response("presence", presence=self.presence())
+
+    def _c_availability_set(self, request):
+        if not all(type(request[name]) is bool for name in _AVAILABILITY_FIELDS):
+            return _rejected("invalid_request")
+        self.availability = {name: request[name] for name in _AVAILABILITY_FIELDS}
+        return _response("availability.ack", ok=True)
+
+    def _c_session_start(self, request):
+        kind, place = request["kind"], request.get("place")
+        video = request.get("video", False)
+        if (kind not in sessions.KINDS or type(video) is not bool
+                or (place is not None and place not in sessions.PLACES)
+                or (kind == "visit") != (place is not None)):
+            return _rejected("invalid_request")
+        opened = self.engine.open_sessions()
+        try:
+            ending = sessions.to_end(opened, kind)
+        except sessions.SessionError as error:
+            return _rejected(error.code)
+        if kind == "visit":
+            refused = self._visit_refusal(place)
+            if refused:
+                return _rejected(refused)
+        for session_id in ending:
+            self._end_session(session_id, opened[session_id])
+        if kind == "call":
+            self._miss_ringing()        # 사용자가 먼저 걸면 울리던 전화는 끝난다.
+        session_id = f"s-{self.engine.last_seq + 1}"
+        self._publish(self.engine.record(
+            f"{kind}.started", session_id=session_id,
+            **({"place": place} if kind == "visit" else {}),
+            **({"video": video} if kind == "call" else {})))
+        visiting = {"greeting": self._visit_opened(session_id, place)} if kind == "visit" else {}
+        self._publish_session_presence()
+        return _response("session.started", session_id=session_id, **visiting,
+                         **({"ended_session_id": ending[0]} if ending else {}))
+
+    def _c_session_activity(self, request):
+        session = self.engine.open_sessions().get(request["session_id"])
+        minutes = request["minutes"]
+        if session is None:
+            return _rejected("unknown_session")
+        if (session["kind"] != "invite" or request["kind"] not in sessions.ACTIVITIES
+                or type(minutes) is not int or not 0 <= minutes <= sessions.MAX_MINUTES):
+            return _rejected("invalid_request")
+        self._publish(self.engine.record(
+            "invite.activity", session_id=request["session_id"], kind=request["kind"],
+            minutes=minutes))
+        return _response("session.ack")
+
+    def _c_session_end(self, request):
+        session = self.engine.open_sessions().get(request["session_id"])
+        if session is None:
+            return _rejected("unknown_session")
+        visiting = ({"farewell": self._visit_farewell(request["session_id"])}
+                    if session["kind"] == "visit" else {})
+        self._end_session(request["session_id"], session)
+        self._publish_session_presence()
+        return _response("session.ack", **visiting)
+
+    def _end_session(self, session_id, session, *, at=None):
+        duration = {}
+        if session["kind"] == "call":
+            started = datetime.fromisoformat(session["started_at"])
+            ended = datetime.fromisoformat(at or self._utc())
+            duration = {"duration_s": max(0, int((ended - started).total_seconds()))}
+        self._publish(self.engine.record(
+            f"{session['kind']}.ended", session_id=session_id, at=at, **duration))
+
+    def _publish_session_presence(self):
+        self._presence_key = None
+        self.publish_presence()
+
+    def _c_sns_list(self, request):
+        return _response("sns.list", **self.sns.list(
+            request["account"], request["limit"], request.get("before_id")))
+
+    def _c_sns_like(self, request):
+        return _response("sns.like", **self.sns.like(request["post_id"], request["liked"]))
+
+    def _c_sns_comment(self, request):
+        return _response("sns.comment", **self.sns.comment(request["post_id"], request["text"]))
+
+    def _c_network_restored(self, _):
+        return _response("network.ack", retried=self.engine.hurry_auto_retry(self._now()))
+
     def _c_state_get(self, _):
         try:
             state = affect_model.compute_state(
@@ -653,7 +1281,7 @@ class Companion:
         except ExtensionError:
             return _rejected("internal_error")
         return _response("state", affect=state, scenes=self.scenes.list(),
-                         schedule=self.schedule.list(),
+                         schedule=self.schedule.list(), world=self.day_life.today(),
                          character={"id": self.character["id"],
                                     "version": self.character["version"]},
                          config_version=self.config_version)
@@ -688,6 +1316,7 @@ class Companion:
             log.warning("memory backend sync failed before export (%s)", type(error).__name__)
             return _rejected("memory_sync_failed")
         rows = self._storage.export_rows()
+        world = getattr(self._storage, "world", None)
         return _response(
             "data.export",
             exported_at=self._utc(),
@@ -699,22 +1328,29 @@ class Companion:
             appraisals=self.affect.list(),
             schedule=self.schedule.list(),
             scenes=self.scenes.list(),
+            world_days=world().days() if world else [],
             settings={"proactive": self._settings("proactive"),
-                      "telemetry": self._settings("telemetry")},
+                      **{key: self._settings(key) for key in _SETTING_DEFAULTS}},
             model_usage=(self.usage_meter.summary() if self.usage_meter else None),
             turn_metrics=rows["turn_metrics"],
             telemetry=self.telemetry.summary(),
+            sns=self.sns.export(),
         )
 
     def _c_data_wipe(self, request):
         """CTRL-07: 전부 지운다. 저장소를 파기하고 빈 저장소로 다시 연다."""
         if request["confirm"] != "DELETE_ALL":
             return _rejected("confirmation_required")
+        if self.engine.open_sessions():
+            return _rejected("session_active")      # 앱이 먼저 세션을 끝낸다(E9)
         self.memory.wipe()
         self.memory.close()
         self._storage.close()
         self._storage.destroy()
         self._pp.clear()
+        self._drafts.clear()
+        if hasattr(self.usage_meter, "wipe"):
+            self.usage_meter.wipe()
         self._open()
         self._publish({"type": "history.reset"})
         return _response("data.wiped")

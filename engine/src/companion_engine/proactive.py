@@ -81,7 +81,10 @@ def guard(local_now, settings, events):
         return "disabled"
     if in_quiet_hours(local_now, settings):
         return "quiet_hours"
-    sent = [e for e in events if e["type"] == "proactive.sent"]
+    # 첫 만남 인사는 하루 횟수와 최소 간격에 세지 않는다(engine-api L2).
+    sent = [e for e in events if e["type"] == "proactive.sent"
+            and e.get("trigger", {}).get("kind") != "first_meeting"
+            and e.get("channel") != "visit"]     # 방문 중 주고받은 말은 먼저 연락이 아니다.
     today = local_now.date()
     sent_today = [
         e for e in sent
@@ -96,7 +99,7 @@ def guard(local_now, settings, events):
     for event in reversed(events):
         if event["type"] == "input.accepted":
             break
-        if event["type"] == "proactive.sent":
+        if event["type"] == "proactive.sent" and event.get("channel") != "visit":
             return "awaiting_reply"  # INIT-06
     return None
 
@@ -208,9 +211,9 @@ class Schedule:
         if not (isinstance(topic, str) and topic.strip()):
             raise SettingsError("empty_topic")
         with self.db.transaction() as conn:
-            count = conn.execute("SELECT COUNT(*) FROM schedule").fetchone()[0]
+            used = [int(row[0].split("-")[1]) for row in conn.execute("SELECT id FROM schedule")]
             item = {
-                "id": f"sch-{count + 1}",
+                "id": f"sch-{max(used, default=0) + 1}",
                 "kind": kind,
                 "due_at": due.isoformat(),
                 "source_seq": source_seq,
@@ -229,6 +232,13 @@ class Schedule:
     def get(self, item_id):
         rows = self.db.execute("SELECT body FROM schedule WHERE id=?", (item_id,))
         return json.loads(rows[0][0]) if rows else None
+
+    def forget_sources(self, seqs):
+        """지운 대화에서 나온 일정(주제에 원문 요약이 있다)을 없앤다."""
+        for item in self.list():
+            if item["source_seq"] in seqs:
+                with self.db.transaction() as conn:
+                    conn.execute("DELETE FROM schedule WHERE id=?", (item["id"],))
 
     def set_status(self, item_id, status):
         item = self.get(item_id)

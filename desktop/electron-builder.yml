@@ -1,0 +1,45 @@
+# Windows 설치본(build-and-test.md 1~3절). 서명 인증서가 없어 서명하지 않는다.
+appId: com.projectvg.seoha   # 알림이 쓰는 앱 식별자(main/index.ts)와 같아야 한다.
+productName: SeohaCompanion
+directories:
+  output: dist
+  buildResources: build-resources
+npmRebuild: false            # koffi는 미리 빌드한 바이너리를 담아 온다.
+files:
+  - out/**
+  - package.json
+  # 개발 PC의 vendor/에 Cubism Core가 있으면 빌드 결과에 복사된다. 설치본에는 넣지 않는다.
+  - "!out/renderer/live2dcubismcore.min.js"
+asarUnpack:
+  - "**/node_modules/koffi/**"
+# 엔진은 저장소와 같은 모양으로 둔다(characters와 vendor를 상대 경로로 찾는다).
+extraResources:
+  - from: build/python
+    to: python
+    # onnx·scipy 휠에는 시험용 .onnx와 .wav가 들어 있다. 모델과 음성 파일은 어떤 것도 담지 않는다.
+    filter: ["**/*", "!**/__pycache__/**", "!**/*.onnx", "!Lib/site-packages/onnx/backend/test/data/**", "!**/*.wav"]
+  - from: ../engine/src
+    to: engine/src
+    filter: ["**/*.py"]
+  - from: ../engine/characters
+    to: engine/characters
+  - from: ../engine/vendor/memlab
+    to: engine/vendor/memlab
+    filter: ["LICENSE", "PATCHES.md", "UPSTREAM.json", "memlab/**/*.py"]
+  # 음성 서버 코드만. 음성·모델·참조 음원은 넣지 않고, 실행 환경은 설정에서 사용자가 지정한다.
+  - from: ../voice/src
+    to: voice
+    filter: ["**/*.py"]
+  - from: licenses
+    to: licenses
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: true
+  perMachine: false
+  shortcutName: 서하
+  artifactName: SeohaCompanion-Setup-${version}.exe
+  # 앱을 지워도 대화와 기억(%APPDATA%\SeohaCompanion)은 남긴다. 전부 지우기는 앱 안에서 한다.
+  deleteAppDataOnUninstall: false

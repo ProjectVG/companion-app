@@ -1,0 +1,76 @@
+/* 피드(M6): 인스타그램 수준의 카드. 색·크기는 토큰만 쓴다. */
+.feed { flex: 1; overflow-y: auto; padding-bottom: var(--s-6); }
+.feed .tabs { position: sticky; top: 0; z-index: 2; margin: 0; width: auto; border-radius: 0; padding: var(--s-3) var(--s-5); background: var(--paper);
+  border-bottom: 1px solid var(--line); justify-content: center; }
+.feed .tabs button { display: inline-flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-3) var(--s-1) var(--s-2);
+  border-radius: 999px; }
+.feed .tabs [aria-selected='true'] { background: var(--sage-tint); color: var(--sage); font-weight: 600; border-bottom: 0; }
+.feed .tabs .avatar { font-size: 10px; }
+.feed > .note, .feed > .banner { max-width: 540px; margin: var(--s-4) auto 0; }
+.feed > .more { display: block; margin: var(--s-5) auto 0; }
+
+.post { max-width: 540px; margin: var(--s-5) auto 0; background: var(--paper-raised); border: 1px solid var(--line);
+  border-radius: var(--r-bubble); overflow: hidden; padding-bottom: var(--s-3); }
+.post .who { display: flex; gap: var(--s-3); align-items: center; padding: var(--s-3) var(--s-4); }
+.post .who b { display: block; font-weight: 600; line-height: 18px; }
+.post .who time { font: var(--t-caption); color: var(--ink-faint); }
+
+.frame { position: relative; width: 100%; background: linear-gradient(160deg, color-mix(in srgb, var(--sage-tint) 70%, var(--paper-raised)), var(--paper-sunk)); overflow: hidden; }
+.frame .track { display: flex; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.frame .track::-webkit-scrollbar { display: none; }
+.frame .slide { flex: none; width: 100%; height: 100%; scroll-snap-align: center; display: grid; place-items: center; }
+.frame img { width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; }
+.frame .holder { color: color-mix(in srgb, var(--ink-faint) 70%, transparent); }
+.frame .gone { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); font: var(--t-body-s); color: var(--ink-soft); }
+.frame .count { position: absolute; top: var(--s-3); right: var(--s-3); padding: 2px var(--s-2); border-radius: 999px;
+  background: rgba(20, 30, 25, .6); color: #fff; font: var(--t-caption); font-variant-numeric: tabular-nums; }
+.frame .dots-nav { position: absolute; bottom: var(--s-3); left: 0; right: 0; display: flex; justify-content: center; gap: 5px; }
+.frame .dots-nav i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, .55);
+  box-shadow: 0 0 2px rgba(0, 0, 0, .4); transition: background var(--d-fast); }
+.frame .dots-nav i[data-on='true'] { background: #fff; }
+.frame .step { position: absolute; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; padding: 0; display: grid;
+  place-items: center; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .85); color: #23292A; opacity: 0;
+  transition: opacity var(--d-fast); }
+.frame:hover .step, .frame .step:focus-visible { opacity: 1; }
+.frame .prev { left: var(--s-2); }
+.frame .next { right: var(--s-2); }
+.frame .burst { position: absolute; left: 50%; top: 50%; width: 96px; height: 96px; margin: -48px 0 0 -48px; fill: #fff;
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, .35)); pointer-events: none; opacity: 0; animation: burst 700ms var(--ease-out); }
+
+.post .acts { display: flex; align-items: center; gap: var(--s-1); padding: var(--s-2) var(--s-3) 0; }
+.post .acts button { width: 38px; height: 38px; padding: 0; display: grid; place-items: center; border: 0; background: none;
+  color: var(--ink); border-radius: 50%; }
+.post .acts button:hover:not(:disabled) { background: var(--paper-sunk); }
+.post .like svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.post .like[aria-pressed='true'] { color: var(--danger); }
+.post .like[aria-pressed='true'] svg { fill: currentColor; animation: pop var(--d-base) var(--ease-out); }
+.post .likes { margin: 0; padding: 0 var(--s-4); font: var(--t-body-s); font-weight: 600; }
+.post .post-caption { margin: var(--s-1) 0 0; padding: 0 var(--s-4); font: var(--t-voice); white-space: pre-wrap; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.post .post-caption.open { display: block; }
+.post .post-caption b { font: var(--t-body); font-weight: 600; margin-right: var(--s-1); }
+.post .more-btn, .post .all { display: block; padding: var(--s-1) var(--s-4); font: var(--t-body-s); color: var(--ink-faint); border: 0; }
+.post .comments { list-style: none; margin: var(--s-1) 0 0; padding: 0 var(--s-4); }
+.post .comments li { display: flex; gap: var(--s-2); align-items: baseline; margin: 2px 0; font: var(--t-body-s); }
+.post .comments li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.post .comments li b { font-weight: 600; }
+.post .comments li em { font-style: normal; color: var(--sage); }
+.post .comments .voice { font: var(--t-voice); font-size: 14px; line-height: 22px; }
+.post .comments li button { flex: none; padding: 0 var(--s-2); }
+.post form { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-2) var(--s-4) 0; padding-top: var(--s-2);
+  border-top: 1px solid var(--line); }
+.post form input { flex: 1; min-width: 0; border: 0; background: none; padding: var(--s-1) 0; font: var(--t-body-s); outline: none; }
+.post form button { color: var(--sage); font-weight: 600; padding: var(--s-1) var(--s-2); }
+.post form button:disabled { color: var(--ink-faint); opacity: .5; }
+
+.skeleton { max-width: 540px; margin: var(--s-5) auto 0; display: flex; flex-direction: column; gap: var(--s-4); }
+.skeleton i { display: block; aspect-ratio: 4 / 3; border-radius: var(--r-bubble);
+  background: linear-gradient(110deg, var(--sage-tint), var(--paper-sunk), var(--sage-tint)); background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite; }
+.feed-empty { max-width: 360px; margin: var(--s-7) auto 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: var(--s-2); }
+.feed-empty > span { width: 64px; height: 64px; display: grid; place-items: center; border-radius: 50%; background: var(--sage-tint); color: var(--sage); }
+.feed-empty p { margin: 0; font: var(--t-body-s); color: var(--ink-soft); }
+
+@keyframes pop { 0% { transform: scale(.7); } 60% { transform: scale(1.2); } 100% { transform: none; } }
+@keyframes burst { 0% { opacity: 0; transform: scale(.4); } 25% { opacity: 1; transform: scale(1.1); } 100% { opacity: 0; transform: scale(1); } }
+@keyframes shimmer { to { background-position: -200% 0; } }
