@@ -1,6 +1,6 @@
 # Windows 설치본(build-and-test.md 1~3절). 서명 인증서가 없어 서명하지 않는다.
 appId: com.projectvg.seoha   # 알림이 쓰는 앱 식별자(main/index.ts)와 같아야 한다.
-productName: SeohaCompanion
+productName: Seoha          # 설치 폴더·실행 파일 이름. 데이터 폴더(%APPDATA%\SeohaCompanion)는 env.ts에 따로 고정해 바뀌지 않는다.
 directories:
   output: dist
   buildResources: build-resources
@@ -40,6 +40,6 @@ nsis:
   oneClick: true
   perMachine: false
   shortcutName: 서하
-  artifactName: SeohaCompanion-Setup-${version}.exe
+  artifactName: Seoha-Setup-${version}.exe
   # 앱을 지워도 대화와 기억(%APPDATA%\SeohaCompanion)은 남긴다. 전부 지우기는 앱 안에서 한다.
   deleteAppDataOnUninstall: false

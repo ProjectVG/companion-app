@@ -10,7 +10,7 @@ npm ci
 npm run dist
 ```
 
-`dist/SeohaCompanion-Setup-<버전>.exe`가 나온다. `dist`는 Python 런타임 받기(해시 확인) → 잠금 파일로 엔진 의존성 설치 → 라이선스 검사 → 앱 빌드 → NSIS → 담긴 파일 검사 순서다.
+`dist/Seoha-Setup-<버전>.exe`가 나온다. `dist`는 Python 런타임 받기(해시 확인) → 잠금 파일로 엔진 의존성 설치 → 라이선스 검사 → 앱 빌드 → NSIS → 담긴 파일 검사 순서다.
 
 - 저장소가 USB 디스크에 있으면 electron-builder가 `Unable to update lock` 으로 끝났다. 결과를 내장 디스크에 만든다: `npx electron-builder --publish never -c.directories.output=C:\build\seoha`
 - 잠금 파일을 새로 만들 때는 `engine/requirements-desktop.in` 머리말의 명령을 쓴다.

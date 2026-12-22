@@ -1,6 +1,6 @@
 {
   "name": "seoha-companion-desktop",
-  "productName": "SeohaCompanion",
+  "productName": "Seoha",
   "version": "0.2.0",
   "private": true,
   "main": "./out/main/index.js",
