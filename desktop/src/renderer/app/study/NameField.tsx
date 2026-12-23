@@ -42,7 +42,7 @@ export function NameField({ label, value, disabled, validate, invalid, save }: {
 
   return (
     <div>
-      <div className="row">
+      <div className="row name-field">
         <label>{label}
           <input value={draft} disabled={disabled} onChange={(event) => setDraft(event.target.value)} onBlur={commit}
             // 한글 조합 중의 Enter는 저장이 아니다.

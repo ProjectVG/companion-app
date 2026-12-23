@@ -64,6 +64,8 @@ label { display: flex; flex-direction: column; gap: var(--s-1); margin-bottom: v
 label.check { flex-direction: row; align-items: center; gap: var(--s-2); }
 .row { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2); margin-bottom: var(--s-3); }
 .fields { margin-bottom: var(--s-4); }
+.name-field label { margin-bottom: 0; }
+.study section > .note.left { padding: 0; text-align: left; }
 progress { display: block; width: 100%; margin-bottom: var(--s-3); }
 .onboarding { width: 100%; max-width: 520px; margin: 0 auto; padding: var(--s-7) var(--s-5); overflow-y: auto; }
 .onboarding h1 { font: var(--t-display); margin-bottom: var(--s-4); }

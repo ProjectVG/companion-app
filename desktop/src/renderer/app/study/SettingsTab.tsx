@@ -44,7 +44,7 @@ export function SettingsTab({ state, onError }: { state: MainState; onError: (me
           save={(name) => rename({ op: 'engine.update', changes: { character: { name } } })} />
         <NameField label="앱 이름" value={app} validate={validAppName} invalid={nameError(undefined, APP_NAME_MAX)}
           save={(appName) => rename({ op: 'app.update', changes: { appName } })} />
-        <p className="note">Windows 앱 목록에는 Companion으로 보여요.</p>
+        <p className="note left">Windows 앱 목록에는 Companion으로 보여요.</p>
       </section>
       <section>
         <h2>모델 연결</h2>
