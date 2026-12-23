@@ -68,8 +68,11 @@ class RenameTest(CompanionTestCase):
             with self.subTest(changes=changes):
                 result = self.control("settings.update", changes={"character": changes})
                 self.assertEqual(result["code"], "invalid_value", result)
-        self.assertEqual(self.rename("지은")["code"], "name_conflict")
+        for taken in ("지은", "서준", "남동생 서준"):
+            with self.subTest(taken=taken):
+                self.assertEqual(self.rename(taken)["code"], "name_conflict")
         self.assertEqual(self.app.character["name"], "서하")
+        self.assertEqual(self.rename("하늘")["character"]["name"], "하늘")
 
     def test_rename_before_first_talk_leaves_no_trace(self):
         self.rename("지호")

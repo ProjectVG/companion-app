@@ -247,7 +247,9 @@ class Companion(VisitControls):
             name = valid_name(value["name"])
             if name is None:
                 return None, "invalid_value"
-            if name in dayplan.people_names(self._base_character):
+            # "남동생 서준"처럼 관계가 붙은 항목은 낱말 하나만 같아도 같은 이름이다.
+            if any(name == person or name in person.split()
+                   for person in dayplan.people_names(self._base_character)):
                 return None, "name_conflict"
         old, new = self.character["name"], name or self._base_character["name"]
         former = self._settings("character")["former"]

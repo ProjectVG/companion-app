@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 캐릭터 이름 | 대화·통화·피드·방문·알림 제목, 프롬프트, 기억 | 첫 실행, 설정에서 언제든 | 엔진 설정 `character.name` |
 | 앱 이름 | 창 제목, 트레이, 정보 화면, 바로가기 | 설정에서 언제든 | 앱 설정 `appName` |
-| 설치 이름(고정) | 설치 파일, 실행 파일, 설치 폴더, Windows 앱 목록, 데이터 폴더, 앱 식별자 | 바꾸지 않는다 | `electron-builder.yml`, `env.ts` |
+| 설치 이름(고정) | 설치 파일, 실행 파일, 설치 폴더(`companion-desktop`), Windows 앱 목록, 데이터 폴더, 앱 식별자 | 바꾸지 않는다 | `electron-builder.yml`, `env.ts` |
 
 설치 이름은 실행 중에 바꿀 수 없다. 특정 이름이 남지 않게 중립 이름 `Companion`으로 둔다.
 
@@ -42,14 +42,14 @@
 - `settings.update {"changes": {"character": {"name": "…"}}}`. `former`는 요청으로 받지 않는다(`invalid_value`).
 - `settings.get`은 실제로 쓰는 이름을 채워서 준다: `{"name": "…", "former": […]}`.
 - 이름 규칙: 앞뒤 공백 제거, NFC 정규화, 1~12자, 한글·영문·숫자와 낱말 사이 한 칸. 줄바꿈·괄호·기호는 받지 않는다(`invalid_value`). 이름이 프롬프트에 들어가므로 앱과 엔진 양쪽에서 검사한다.
-- 주변 사람(`people`)의 이름과 같으면 `name_conflict`. 기본 페르소나의 "지은"이 해당한다. 비교 대상은 `dayplan.people_names`.
+- 주변 사람(`people`)의 이름과 같으면 `name_conflict`. 비교 대상은 `dayplan.people_names`이고, 항목 전체가 같거나 공백으로 나눈 낱말 하나가 같으면 거부한다. 기본 페르소나의 "지은"과 "서준"("남동생 서준")이 해당한다.
 - `null`은 기본 이름으로 되돌린다.
 
 ### 3.2 페르소나
 
 `seoha.json`의 문장 속 이름(89, 92, 109, 167, 180, 181, 183, 184, 217행)을 표식으로 바꾼다. 변경 이력(12행)은 기록이라 그대로 둔다.
 
-- 표식: `{name}`과 조사가 붙는 `{name:은/는}`, `{name:이/가}`, `{name:을/를}`, `{name:과/와}`, `{name:이라고/라고}`, `{name:이다/다}`, `{name:으로/로}`, `{name:으로서/로서}`. 앞이 받침 있을 때다. `으로/로`, `으로서/로서`는 ㄹ받침이면 뒤쪽을 쓴다.
+- 표식: `{name}`과 조사가 붙는 `{name:은/는}`, `{name:이/가}`, `{name:을/를}`, `{name:과/와}`, `{name:이라고/라고}`, `{name:이라는/라는}`, `{name:이다/다}`, `{name:으로/로}`, `{name:으로서/로서}`. 앞이 받침 있을 때다. `으로/로`, `으로서/로서`는 ㄹ받침이면 뒤쪽을 쓴다.
 - 영문은 받침 없음으로, 숫자는 한국어로 읽은 끝소리(0·1·3·6·7·8은 받침 있음, 1·7·8은 ㄹ)로 본다.
 - 89행의 성은 뺀다: `"이름은 {name}. 스물여덟 살 여자."` 사용자가 정한 이름에 "윤"을 붙이면 어색해지기 때문이다. 남동생 "윤서준"은 "서준"으로 바꾼다.
 - `name`은 기본 이름, 버전은 2.6.0, 변경 이력과 `SOURCE.json`의 해시를 갱신한다.
@@ -85,6 +85,8 @@
 | 기본 캐릭터 이름 | `engine/characters/seoha.json`의 `name` |
 | 기본 앱 이름 | `desktop/src/shared/names.ts`의 `DEFAULT_APP_NAME` |
 
+기본 앱 이름은 `electron-builder.yml`의 `nsis.shortcutName`에도 적어야 한다(설치 설정은 코드를 읽지 못한다). 단위 시험이 `DEFAULT_APP_NAME`과 같은지 확인하므로, 이름을 정하면 함께 바꾼다.
+
 - `shared/names.ts`: `DEFAULT_APP_NAME`, `josa(name, '은/는')`, `validName(name)`. 규칙은 3.1·3.2절과 같고, 엔진과 같은 예제 표로 시험한다.
 - `app-settings.ts`: `appName: string | null`(기본 null, 1~20자), `characterName: string`(엔진 값의 사본, 엔진이 뜨기 전 화면용). 사본은 엔진이 준비될 때와 `settings.state`를 받을 때 갱신한다. 엔진 값이 항상 우선이다. 사본이 비어 있으면(첫 실행) 메인 프로세스가 페르소나 파일의 `name`을 읽어 채운다.
 - `AppInfo`에 `appName`, `characterName`(둘 다 채워진 값)을 더한다. 네 창이 이미 상태를 받으므로 새 IPC는 필요 없다.
@@ -114,6 +116,7 @@
 ## 5. 설치 이름과 바로가기
 
 - `electron-builder.yml`: `productName: Companion`, `appId: com.projectvg.companion`, `artifactName: Companion-Setup-${version}.exe`, `shortcutName`은 기본 앱 이름. `package.json`의 `name`은 `companion-desktop`. `index.ts`의 `setAppUserModelId`도 같이 바꾼다.
+- 설치 폴더는 `Companion`이 아니라 `companion-desktop`이다. 사용자별 원클릭 설치는 `productName`이 아니라 `package.json`의 `name`을 따른다.
 - `nsis.guid`를 고정한다(새 UUID). 앱이 레지스트리 키 `HKCU\Software\<guid>`를 알아야 한다.
 - 데이터 폴더는 `%APPDATA%\ProjectVG Companion`, 로그는 `%LOCALAPPDATA%\ProjectVG Companion\logs`. 배포한 적이 없고 이 PC에도 기존 폴더가 없어(2026-12-23 확인) 옮기는 코드는 만들지 않는다. **배포한 뒤에는 바꿀 수 없으므로 이번에 한다.**
 - 바로가기 맞추기(`main/system/shortcuts.ts`): 설치본일 때만, 시작할 때와 앱 이름을 바꿀 때 실행한다.
