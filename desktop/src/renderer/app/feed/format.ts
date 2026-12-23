@@ -1,5 +1,7 @@
 /** 피드의 글자 표기. */
-export const authorName = (author: string): string => (author === 'user' ? '나' : author === 'seoha' ? '서하' : author)
+/** character는 지금 쓰는 캐릭터 이름. 'seoha'는 화면에 보이지 않는 내부 식별자다. */
+export const authorName = (author: string, character: string): string =>
+  (author === 'user' ? '나' : author === 'seoha' ? character : author)
 
 export function when(at: string, now = new Date()): string {
   const then = new Date(at)

@@ -17,6 +17,7 @@ from ..ports import ExtensionError
 from ..proactive import build_proactive_context
 from .channels import channel_instruction
 from .routine import BUSY_ASLEEP
+from ..character import fill_pack
 from .scene_pack import PLACES, VERBS, load_scenes
 
 log = logging.getLogger("companion_engine.world")
@@ -90,7 +91,8 @@ class VisitControls:
         return next(item for item in self.visit_places() if item["place"] == place)
 
     def _scene_name(self, place):
-        return (self.scene_pack.get(place) or {}).get("name") or PLACE_NAMES[place]
+        name = (self.scene_pack.get(place) or {}).get("name")
+        return fill_pack(name, self.character["name"]) if name else PLACE_NAMES[place]
 
     def _object(self, place, object_id):
         return ((self.scene_pack.get(place) or {}).get("objects") or {}).get(object_id)
@@ -114,8 +116,9 @@ class VisitControls:
 
     def _action_text(self, place, action):
         found = self._object(place, action["object"])
-        name = found["name"] if found else action["object"]
-        desc = f"({found['desc']})" if found else ""
+        who = self.character["name"]
+        name = fill_pack(found["name"], who) if found else action["object"]
+        desc = f"({fill_pack(found['desc'], who)})" if found else ""
         return f"‘{name}’{desc}을 {_DID[action['verb']]}"
 
     # 제어 요청(호출하는 쪽이 gate.lock을 잡고 있다)

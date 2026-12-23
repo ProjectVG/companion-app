@@ -691,7 +691,7 @@ export function Overlay() {
         {open && (
           <div className="input" data-hit>
             <textarea ref={input} value={draft} rows={Math.min(4, draft.split('\n').length)} maxLength={4000}
-              placeholder="서하에게 말하기" aria-label="서하에게 말하기"
+              placeholder={`${state?.app.characterName ?? ''}에게 말하기`} aria-label={`${state?.app.characterName ?? ''}에게 말하기`}
               onChange={(event) => setDraft(event.target.value)} onKeyDown={onInputKey}
               onBlur={() => setOpen(false)} />
           </div>

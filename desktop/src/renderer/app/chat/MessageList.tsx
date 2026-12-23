@@ -10,6 +10,8 @@ import { Icon } from '../../shared/ui/Icon'
 import { isPlaceholder } from '../placeholder'
 import { dateLabel } from './dateLabel'
 import type { ChatMessage, OutgoingMessage, Row } from './timeline'
+import { josa } from '../../../shared/names'
+import { useNames } from '../../shared/names'
 
 const timeFormat = new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const clock = (at: string) => timeFormat.format(new Date(at))
@@ -64,7 +66,8 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
     if (index >= 0) virtualizer.scrollToIndex(index, { align: 'center' })
   }, [highlight, rows.length]) // eslint-disable-line react-hooks/exhaustive-deps -- 고를 때 한 번만 옮긴다.
 
-  // 서하가 읽은 마지막 내 말에만 "읽음"을 붙인다(카카오톡처럼 끝의 하나).
+  const { character } = useNames()
+  // 캐릭터가 읽은 마지막 내 말에만 "읽음"을 붙인다(카카오톡처럼 끝의 하나).
   const readKey = useMemo(() => {
     for (let index = rows.length - 1; index >= 0; index -= 1) {
       const row = rows[index]!
@@ -79,7 +82,7 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
   }
 
   return (
-    <div className="messages" ref={list} onScroll={onScroll} tabIndex={0} aria-label="서하와 나눈 메시지">
+    <div className="messages" ref={list} onScroll={onScroll} tabIndex={0} aria-label={`${josa(character, '과/와')} 나눈 메시지`}>
       {hasMore && <button type="button" className="quiet older" onClick={onOlder}>이전 메시지 보기</button>}
       {!hasMore && intro}
       <div className="rows" ref={sizer} style={{ height: virtualizer.getTotalSize() }}>
@@ -121,12 +124,13 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
   onMenu: (message: ChatMessage, event: MouseEvent) => void
   onToggle: (key: string) => void
 }) {
+  const { character } = useNames()
   if (row.kind === 'bundle') {
     return (
       <div className="bundle">
         <button type="button" className="quiet" aria-expanded={row.open} data-testid="visit-bundle"
           onClick={() => onToggle(row.key)}>
-          {row.place === 'home' ? '서하네에서' : '가게에서'} · {clock(row.at)} · {row.open ? '접기' : '펼쳐 보기'}
+          {row.place === 'home' ? `${character}네에서` : '가게에서'} · {clock(row.at)} · {row.open ? '접기' : '펼쳐 보기'}
         </button>
       </div>
     )
@@ -158,7 +162,7 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
         <span className="face">{row.first && <Avatar src={profile} size={32} />}</span>
         <div className="bubble typing" role="status" data-testid="typing">
           <span className="dots" aria-hidden="true"><i /><i /><i /></span>
-          <span className="visually-hidden">서하가 쓰는 중</span>
+          <span className="visually-hidden">{josa(character, '이/가')} 쓰는 중</span>
         </div>
       </div>
     )
@@ -183,7 +187,7 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
       {!you && <span className="face">{row.first && <Avatar src={profile} size={32} />}</span>}
       {you && (
         <span className="meta">
-          {message.unread && <span className="unread" aria-label="서하가 아직 안 읽음" data-testid="unread">1</span>}
+          {message.unread && <span className="unread" aria-label={`${josa(character, '이/가')} 아직 안 읽음`} data-testid="unread">1</span>}
           {read && <span className="read" data-testid="read">읽음</span>}
           {row.last && <time dateTime={message.at}>{clock(message.at)}</time>}
         </span>

@@ -12,6 +12,7 @@ function setup(change: { watching?: boolean; blocked?: boolean; enabled?: boolea
   const shown: string[] = []
   let last = ''
   const notifier = new Notifier({
+    name: () => '서하',
     show: (title, body) => shown.push(`${title}: ${body}`),
     watching: () => state.watching, blocked: () => state.blocked, enabled: () => state.enabled, preview: () => state.preview,
     lastNotified: () => last, remember: (at) => { last = at },
@@ -74,6 +75,7 @@ describe('따라잡기 알림', () => {
     const waiting: (() => void)[] = []
     let last = ''
     const notifier = new Notifier({
+    name: () => '서하',
       show: (_title, body) => shown.push(body), watching: () => false, blocked: () => false, enabled: () => true,
       preview: () => false, lastNotified: () => last, remember: (at) => { last = at },
       later: (run) => waiting.push(run),

@@ -1,20 +1,9 @@
-import { Menu, nativeImage, Tray } from 'electron'
+import { Menu, Tray } from 'electron'
 import type { WindowManager } from '../windows/manager'
 
-/** 아이콘 자산이 생기기 전까지 쓰는 16×16 원(BGRA). */
-function placeholderIcon() {
-  const size = 16
-  const pixels = Buffer.alloc(size * size * 4)
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      if (Math.hypot(x - 7.5, y - 7.5) <= 7) pixels.set([0x5c, 0x7a, 0xd9, 0xff], (y * size + x) * 4)
-    }
-  }
-  return nativeImage.createFromBitmap(pixels, { width: size, height: size })
-}
-
 export interface TrayActions {
-  /** 서하가 지금 하는 일. */
+  appName: () => string
+  /** 캐릭터가 지금 하는 일. */
   presence: () => string
   toggleOverlay: () => void
   voiceEnabled: () => boolean
@@ -24,8 +13,8 @@ export interface TrayActions {
   quit: () => void
 }
 
-export function createTray(windows: WindowManager, actions: TrayActions): { tray: Tray; refresh: (unread: number) => void } {
-  const tray = new Tray(placeholderIcon())
+export function createTray(windows: WindowManager, icon: string, actions: TrayActions): { tray: Tray; refresh: (unread: number) => void } {
+  const tray = new Tray(icon)
   const menu = () => Menu.buildFromTemplate([
     { label: '열기', click: () => windows.open('app') },
     { label: '같이 있기', click: actions.toggleOverlay },
@@ -36,7 +25,7 @@ export function createTray(windows: WindowManager, actions: TrayActions): { tray
   ])
   const refresh = (unread: number) => {
     const doing = actions.presence()
-    tray.setToolTip(['서하', unread ? `안 읽은 메시지 ${unread}개` : doing].filter(Boolean).join(' · '))
+    tray.setToolTip([actions.appName(), unread ? `안 읽은 메시지 ${unread}개` : doing].filter(Boolean).join(' · '))
     tray.setContextMenu(menu())
   }
   refresh(0)

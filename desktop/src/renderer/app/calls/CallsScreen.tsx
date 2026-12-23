@@ -4,6 +4,8 @@
  */
 import type { CallEntry } from '../../../shared/call'
 import { Avatar } from '../../shared/ui/Avatar'
+import { josa } from '../../../shared/names'
+import { useNames } from '../../shared/names'
 import { Icon } from '../../shared/ui/Icon'
 import type { IconName } from '../../shared/ui/icons'
 
@@ -21,11 +23,11 @@ export function length(seconds: number): string {
   return minutes > 0 ? `${minutes}분 ${seconds % 60}초` : `${seconds}초`
 }
 
-export function describe(call: CallEntry): string {
+export function describe(call: CallEntry, character: string): string {
   if (call.status === 'missed') return '부재중 전화'
   if (call.status === 'declined') return '거절한 전화'
   const kind = call.video ? '영상 통화' : '음성 통화'
-  const who = call.direction === 'in' ? '서하가 걸었어요' : '내가 걸었어요'
+  const who = call.direction === 'in' ? `${josa(character, '이/가')} 걸었어요` : '내가 걸었어요'
   if (call.status === 'active') return `${kind} 중 · ${who}`
   return `${kind} · ${length(call.duration_s)} · ${who}`
 }
@@ -44,6 +46,7 @@ export function CallsScreen({ calls, profile, problem, onOpen, onCallBack }: {
   onOpen: (call: CallEntry) => void
   onCallBack: (video: boolean) => void
 }) {
+  const { character } = useNames()
   const groups: { label: string; calls: CallEntry[] }[] = []
   for (const call of calls) {
     const label = dayLabel(call.at)
@@ -58,7 +61,7 @@ export function CallsScreen({ calls, profile, problem, onOpen, onCallBack }: {
         <div className="calls-empty" data-testid="calls-empty">
           <span className="ring"><Avatar src={profile} size={96} /><span className="badge-icon"><Icon name="phone" size={18} /></span></span>
           <h2>아직 통화한 적이 없어요</h2>
-          <p>서하에게 전화를 걸면 목소리로 이야기할 수 있어요.<br />통화 기록은 여기에 쌓여요.</p>
+          <p>{character}에게 전화를 걸면 목소리로 이야기할 수 있어요.<br />통화 기록은 여기에 쌓여요.</p>
           <div className="actions">
             <button type="button" className="primary" onClick={() => onCallBack(false)}><Icon name="phone" size={16} />음성 통화 걸기</button>
             <button type="button" onClick={() => onCallBack(true)}><Icon name="video" size={16} />영상 통화</button>
@@ -73,8 +76,8 @@ export function CallsScreen({ calls, profile, problem, onOpen, onCallBack }: {
                 <button type="button" className="entry" onClick={() => onOpen(call)}>
                   <Avatar src={profile} size={44} />
                   <span className="text">
-                    <strong>서하</strong>
-                    <span className="sub"><Icon name={iconOf(call)} size={14} />{describe(call)}</span>
+                    <strong>{character}</strong>
+                    <span className="sub"><Icon name={iconOf(call)} size={14} />{describe(call, character)}</span>
                   </span>
                   <time dateTime={call.at}>{time.format(new Date(call.at))}</time>
                 </button>

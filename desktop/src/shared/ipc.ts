@@ -63,6 +63,9 @@ export interface ModelsState {
 
 /** 화면이 아는 앱 설정. 키 자체는 넘기지 않는다. */
 export interface AppInfo {
+  /** 앱 이름과 캐릭터 이름(둘 다 채워진 값). */
+  appName: string
+  characterName: string
   onboarded: boolean
   hasKey: boolean
   model: string
@@ -146,6 +149,8 @@ export interface EngineSettings {
   usage: { daily_call_limit: number }
   world: { reply_pace: 'realistic' | 'fast' }
   calls: { enabled: boolean; from: string; to: string; video: boolean }
+  /** name은 실제로 쓰는 이름. former는 예전 이름이며 요청으로는 못 바꾼다. */
+  character: { name: string; former: string[] }
 }
 
 export interface Memory {
@@ -184,9 +189,12 @@ export type StudyRequest =
   | { op: 'memory.delete'; memoryId: string; redactSources: boolean }
   | { op: 'history.days' }
   | { op: 'engine.settings' }
-  | { op: 'engine.update'; changes: Partial<{ [K in keyof EngineSettings]: Partial<EngineSettings[K]> }> }
+  | { op: 'engine.update'; changes: Partial<{ [K in Exclude<keyof EngineSettings, 'character'>]: Partial<EngineSettings[K]> }
+      & { character: { name: string | null } }> }
   | { op: 'app.update'; changes: Partial<Pick<AppInfo, 'onboarded' | 'notificationPreview' | 'doNotDisturb' | 'theme' | 'model' | 'feedNotification'
-      | 'voiceEnabled' | 'voiceSpeaker' | 'sttComputeType'> & { voiceVolume: number; voiceSpeed: number; overlayScale: number; overlayOnTop: boolean; overlayOutfit: string }> }
+      | 'voiceEnabled' | 'voiceSpeaker' | 'sttComputeType'> & { voiceVolume: number; voiceSpeed: number; overlayScale: number; overlayOnTop: boolean; overlayOutfit: string
+      /** null이면 기본 이름 */
+      appName: string | null }> }
   | { op: 'key.save'; key: string }
   | { op: 'key.clear' }
   | { op: 'model.check' }

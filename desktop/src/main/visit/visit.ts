@@ -4,15 +4,16 @@ import type { AppError, Result } from '../../shared/ipc'
 import type { PlacesState, PlaceState, Scenes, VisitRequest } from '../../shared/visit'
 import type { EventHub } from '../hub/events'
 
-const REFUSALS: Record<string, string> = {
+const refusals = (name: string): Record<string, string> => ({
   place_closed: '가게는 문을 닫았어요.',
-  place_locked: '아직 서하네 집에는 갈 수 없어요.',
+  place_locked: `아직 ${name}네 집에는 갈 수 없어요.`,
   session_busy: '통화 중이에요.',
   world_off: '지금은 놀러 갈 수 없어요.',
-}
+})
 
 export class Visit {
-  constructor(private readonly hub: EventHub, private readonly scenes: () => Scenes) {}
+  constructor(private readonly hub: EventHub, private readonly scenes: () => Scenes,
+    private readonly characterName: () => string = () => '') {}
 
   /**
    * 화면 확인용 고정(개발·E2E 전용). COMPANION_VISIT_FORCE에 JSON을 주면 엔진의 시계와 영업시간 대신
@@ -74,7 +75,7 @@ export class Visit {
     shape: (data: Record<string, unknown>) => T): Promise<Result<T>> {
     const result = await this.hub.control(request, expected)
     if (result.ok) return { ok: true, data: shape(result.data) }
-    const message = REFUSALS[result.error.detail ?? '']
+    const message = refusals(this.characterName())[result.error.detail ?? '']
     const error: AppError = message ? { ...result.error, userMessage: message } : result.error
     return { ok: false, error }
   }

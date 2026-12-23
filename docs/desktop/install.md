@@ -10,9 +10,9 @@ npm ci
 npm run dist
 ```
 
-`dist/Seoha-Setup-<버전>.exe`가 나온다. `dist`는 Python 런타임 받기(해시 확인) → 잠금 파일로 엔진 의존성 설치 → 라이선스 검사 → 앱 빌드 → NSIS → 담긴 파일 검사 순서다.
+`dist/Companion-Setup-<버전>.exe`가 나온다. `dist`는 Python 런타임 받기(해시 확인) → 잠금 파일로 엔진 의존성 설치 → 라이선스 검사 → 앱 빌드 → NSIS → 담긴 파일 검사 순서다.
 
-- 저장소가 USB 디스크에 있으면 electron-builder가 `Unable to update lock` 으로 끝났다. 결과를 내장 디스크에 만든다: `npx electron-builder --publish never -c.directories.output=C:\build\seoha`
+- 저장소가 USB 디스크에 있으면 electron-builder가 `Unable to update lock` 으로 끝났다. 결과를 내장 디스크에 만든다: `npx electron-builder --publish never -c.directories.output=C:\build\companion`
 - 잠금 파일을 새로 만들 때는 `engine/requirements-desktop.in` 머리말의 명령을 쓴다.
 - 금지 파일 검사(`scripts/check-bundle.mjs`)는 `app.asar` 안까지 보고, Live2D·Cubism Core·모델 가중치·음성 파일이 있으면 실패한다.
 
@@ -44,20 +44,20 @@ npm run dist
 
 | 항목 | 위치 |
 |---|---|
-| 앱, Python 런타임, 엔진·음성 서버 코드, 라이선스 | `%LOCALAPPDATA%\Programs\seoha-companion-desktop`(사용자별 설치) |
-| 대화, 기억, 설정, 검색 모델(첫 실행 때 받음) | `%APPDATA%\SeohaCompanion` |
-| 로그 | `%LOCALAPPDATA%\SeohaCompanion\logs` |
+| 앱, Python 런타임, 엔진·음성 서버 코드, 라이선스 | `%LOCALAPPDATA%\Programs\companion-desktop`(사용자별 설치) |
+| 대화, 기억, 설정, 검색 모델(첫 실행 때 받음) | `%APPDATA%\ProjectVG Companion` |
+| 로그 | `%LOCALAPPDATA%\ProjectVG Companion\logs` |
 
 **넣지 않는다:** Live2D 모델, Cubism Core, 캐릭터 팩(그림·음성), 음성 모델과 참조 음원, Warfarin 자산, 검색 모델.
 Cubism Core가 없으므로 **이 설치본에서는 팩에 모델이 있어도 Live2D가 뜨지 않는다.** 오버레이는 안내 문구를, 방문·통화는 정지 그림을 보인다. 넣으려면 Core 재배포 라이선스를 소유자가 정해야 한다.
 
 ## 지우기
 
-- 앱 삭제(Windows 설정 → 앱)는 프로그램과 설치 파일 사본(`…-updater` 폴더)을 지우고 대화와 기억은 남긴다. 시작 메뉴와 바탕화면의 "서하" 바로가기도 지워진다.
-- 전부 지우기는 앱의 서재 → 설정 → "모두 지우기". 폴더까지 없애려면 삭제 뒤 `%APPDATA%\SeohaCompanion`을 지운다.
+- 앱 삭제(Windows 설정 → 앱)는 프로그램과 설치 파일 사본(`…-updater` 폴더)을 지우고 대화와 기억은 남긴다. 시작 메뉴와 바탕화면의 바로가기도 지워진다. 바로가기는 설정의 앱 이름을 따르고(처음에는 "서하"), 실행 파일과 Windows 앱 목록의 이름은 Companion으로 고정이다([이름 바꾸기](design/names.md) 5절).
+- 전부 지우기는 앱의 서재 → 설정 → "모두 지우기". 폴더까지 없애려면 삭제 뒤 `%APPDATA%\ProjectVG Companion`을 지운다.
 
 ## 업데이트
 
 자동 업데이트는 서명 뒤에 켠다. 지금은 서재 → 정보 → "새 버전 확인"이 릴리스 페이지를 연다. 새 설치본을 그대로 실행하면 덮어쓴다.
 
-데이터 형식이 바뀐 버전은 시작할 때 `%APPDATA%\SeohaCompanion\engine\backup\<날짜>.sqlite3`를 만든 뒤 옮긴다(E13). 옛 버전이 새 데이터를 만나면 열지 않고 "더 새 버전의 앱이 만든 데이터예요"를 보인다.
+데이터 형식이 바뀐 버전은 시작할 때 `%APPDATA%\ProjectVG Companion\engine\backup\<날짜>.sqlite3`를 만든 뒤 옮긴다(E13). 옛 버전이 새 데이터를 만나면 열지 않고 "더 새 버전의 앱이 만든 데이터예요"를 보인다.

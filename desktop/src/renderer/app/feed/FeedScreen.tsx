@@ -5,14 +5,16 @@ import type { MainState } from '../../../shared/ipc'
 import { Avatar } from '../../shared/ui/Avatar'
 import { Confirm } from '../../shared/ui/Confirm'
 import { Icon } from '../../shared/ui/Icon'
+import { josa } from '../../../shared/names'
+import { useNames } from '../../shared/names'
 import { isPlaceholder } from '../placeholder'
 import { authorName, when } from './format'
 
 const PAGE = 30
-const ACCOUNTS: Record<FeedAccount, { name: string; face: string }> = {
+const accounts = (character: string): Record<FeedAccount, { name: string; face: string }> => ({
   shop: { name: '느린 서가', face: '서가' },
-  personal: { name: '서하', face: '서' },
-}
+  personal: { name: character, face: Array.from(character)[0] ?? '' },
+})
 /** 글 하나의 사진 비율 한계(인스타그램과 같이 세로 4:5, 가로 1.91:1). */
 const smooth = (): ScrollBehavior => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
 const RATIO = { min: 4 / 5, max: 1.91 }
@@ -26,6 +28,8 @@ const failed = (value: unknown): value is { error: string } =>
   typeof value === 'object' && value !== null && 'error' in value
 
 export function FeedScreen({ state, profile }: { state: MainState; profile: string | null }) {
+  const { character } = useNames()
+  const ACCOUNTS = accounts(character)
   const [account, setAccount] = useState<FeedAccount>('shop')
   const [feeds, setFeeds] = useState<Partial<Record<FeedAccount, FeedList>>>({})
   const [error, setError] = useState('')
@@ -105,7 +109,7 @@ export function FeedScreen({ state, profile }: { state: MainState; profile: stri
       </div>
       {personalOpen && !state.feed.unlockSeen && (
         <div className="banner" role="status">
-          <span>서하가 친구 요청을 받아 줬어요.</span>
+          <span>{josa(character, '이/가')} 친구 요청을 받아 줬어요.</span>
           <button type="button" onClick={() => open('personal')}>보러 가기</button>
         </div>
       )}
@@ -130,7 +134,7 @@ export function FeedScreen({ state, profile }: { state: MainState; profile: stri
       {removing !== null && (
         <Confirm title="댓글을 지울까요?" confirm="지우기" onCancel={() => setRemoving(null)}
           onConfirm={() => void remove(removing)}>
-          <p>내 댓글과 거기에 달린 서하의 답이 지워져요. 되돌릴 수 없어요.</p>
+          <p>내 댓글과 거기에 달린 {character}의 답이 지워져요. 되돌릴 수 없어요.</p>
         </Confirm>
       )}
     </div>
@@ -194,7 +198,8 @@ function Post({ post, face, onLike, onComment, onRemove }: {
   const [open, setOpen] = useState(false)
   const [more, setMore] = useState(false)
   const field = useRef<HTMLInputElement>(null)
-  const account = ACCOUNTS[post.account]
+  const { character } = useNames()
+  const account = accounts(character)[post.account]
   const authors = new Map(post.comments.map((comment) => [comment.id, comment.author]))
   const longCaption = post.caption.length > 90 || post.caption.split('\n').length > 2
   // 접힌 동안은 가장 최근 댓글 하나만 미리 보인다.
@@ -241,8 +246,8 @@ function Post({ post, face, onLike, onComment, onRemove }: {
         {shownComments.map((comment) => (
           <li key={comment.id}>
             <span className={comment.author === 'seoha' ? 'voice' : undefined}>
-              <b>{authorName(comment.author)}</b>{' '}
-              {comment.reply_to && authors.has(comment.reply_to) && <em>@{authorName(authors.get(comment.reply_to)!)} </em>}
+              <b>{authorName(comment.author, character)}</b>{' '}
+              {comment.reply_to && authors.has(comment.reply_to) && <em>@{authorName(authors.get(comment.reply_to)!, character)} </em>}
               {comment.text}
             </span>
             {comment.author === 'user' && comment.seq !== undefined && (

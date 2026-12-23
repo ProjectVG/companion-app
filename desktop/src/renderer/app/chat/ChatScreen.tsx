@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import type { EngineEvent, SearchHit } from '../../../shared/engine-types'
 import type { MainState } from '../../../shared/ipc'
 import { Confirm } from '../../shared/ui/Confirm'
+import { josa } from '../../../shared/names'
+import { useNames } from '../../shared/names'
 import { statusText } from '../profile'
 import { Composer } from './Composer'
 import { Intro } from './Intro'
@@ -13,13 +15,12 @@ import { useReveal } from './useReveal'
 
 const PAGE = 100
 
-/** 다시 켜도 소용없는 시작 실패(E13). 나머지는 "서하를 부르지 못했어요"와 다시 시도. */
+/** 다시 켜도 소용없는 시작 실패(E13). 나머지는 "(이름)을 부르지 못했어요"와 다시 시도. */
 const ENGINE_FAILURES: Record<string, string> = {
   schema_too_new: '더 새 버전의 앱이 만든 데이터예요. 새 버전을 설치해 주세요.',
 }
 
 const FAILURES: Record<string, string> = {
-  auth_failed: 'API 키를 확인해 주세요. 서하의 답을 만들 수 없어요.',
   missing_api_key: 'API 키가 없어요. 설정에서 넣어 주세요.',
   quota_exceeded: 'API 사용 한도를 다 썼어요.',
   daily_call_limit_reached: '오늘 쓸 수 있는 호출 수를 다 썼어요. 내일 이어 갈 수 있어요.',
@@ -39,6 +40,7 @@ export function ChatScreen({ state, profile, jump, onMemory, onSettings, onCallB
   onSettings: () => void
 }) {
   const conv = window.companion.conv!
+  const { character } = useNames()
   const epoch = state.engine.sessionEpoch
   const [events, setEvents] = useState<EngineEvent[]>([])
   const [hasMore, setHasMore] = useState(false)
@@ -218,7 +220,7 @@ export function ChatScreen({ state, profile, jump, onMemory, onSettings, onCallB
     <section className="chat" aria-label="메시지">
       {state.engine.phase === 'failed' && (
         <div className="banner error" role="alert">
-          <span>{ENGINE_FAILURES[state.engine.detail ?? ''] ?? '서하를 부르지 못했어요.'}</span>
+          <span>{ENGINE_FAILURES[state.engine.detail ?? ''] ?? `${josa(character, '을/를')} 부르지 못했어요.`}</span>
           {state.engine.detail === 'schema_too_new'
             ? <button type="button" onClick={() => void window.companion.study!.request({ op: 'releases.open' })}>
                 새 버전 확인
@@ -228,7 +230,8 @@ export function ChatScreen({ state, profile, jump, onMemory, onSettings, onCallB
       )}
       {failed && (
         <div className="banner warn" role="alert" data-testid="reply-failed">
-          <span>{FAILURES[failed.detail ?? ''] ?? '서하의 답을 만들지 못했어요.'}</span>
+          <span>{failed.detail === 'auth_failed' ? `API 키를 확인해 주세요. ${character}의 답을 만들 수 없어요.`
+            : FAILURES[failed.detail ?? ''] ?? `${character}의 답을 만들지 못했어요.`}</span>
           {['auth_failed', 'missing_api_key', 'model_unavailable', 'model_not_found'].includes(failed.detail ?? '') && (
             <button type="button" onClick={onSettings}>설정 열기</button>
           )}
@@ -322,9 +325,10 @@ function SearchBar({ onJump, onDate, onClose }: {
 function ConfirmRemove({ message, onCancel, onConfirm }: {
   message: ChatMessage; onCancel: () => void; onConfirm: () => void
 }) {
+  const { character } = useNames()
   return (
     <Confirm title="이 말을 지울까요?" confirm="지우기" onCancel={onCancel} onConfirm={onConfirm}>
-      <p>{message.from === 'seoha' ? '서하가 이 답에서 보낸 말이 모두 지워져요.' : '보낸 말의 내용이 지워져요.'} 되돌릴 수 없어요.
+      <p>{message.from === 'seoha' ? `${josa(character, '이/가')} 이 답에서 보낸 말이 모두 지워져요.` : '보낸 말의 내용이 지워져요.'} 되돌릴 수 없어요.
         이 말에서 생긴 기억은 서재의 기억에서 따로 지워요.</p>
     </Confirm>
   )

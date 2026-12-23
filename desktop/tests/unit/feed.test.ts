@@ -91,6 +91,6 @@ describe('피드', () => {
     expect(when(new Date(2026, 11, 15, 10, 0).toISOString(), now)).toBe('2시간 전')
     expect(when(new Date(2026, 11, 14, 23, 0).toISOString(), now)).toBe('어제')
     expect(when(new Date(2026, 11, 1, 9, 0).toISOString(), now)).toBe('12월 1일')
-    expect([authorName('user'), authorName('seoha'), authorName('지은')]).toEqual(['나', '서하', '지은'])
+    expect([authorName('user', '지호'), authorName('seoha', '지호'), authorName('지은', '지호')]).toEqual(['나', '지호', '지은'])
   })
 })

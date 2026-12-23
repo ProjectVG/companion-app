@@ -6,6 +6,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { fillName } from '../../shared/names'
 import type { CatSprite, Light, Place, Scene, Scenes } from '../../shared/visit'
 import { packUrl, resolvePackFile } from './path'
 
@@ -47,7 +48,8 @@ function read(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8').replace(/^﻿/, ''))
 }
 
-export function loadScenes(packDir: string | null, characterId = 'default', warn: (detail: string) => void = () => {}): Scenes {
+export function loadScenes(packDir: string | null, characterId = 'default', warn: (detail: string) => void = () => {},
+  characterName?: string): Scenes {
   const empty: Scenes = { scenes: [], faces: {} }
   if (!packDir) return empty
   try {
@@ -63,7 +65,7 @@ export function loadScenes(packDir: string | null, characterId = 'default', warn
   for (const place of PLACES) {
     if (!existsSync(join(packDir, 'scenes', place, 'scene.json'))) continue
     try {
-      const scene = loadScene(packDir, place)
+      const scene = loadScene(packDir, place, (text) => characterName ? fillName(text, characterName) : text)
       if (scene) scenes.push(scene)
       else warn(`pack_invalid:file_missing:scenes/${place}`)
     } catch {
@@ -74,7 +76,7 @@ export function loadScenes(packDir: string | null, characterId = 'default', warn
 }
 
 /** 배경이 하나도 없거나 파일이 팩 밖이면 null. */
-function loadScene(packDir: string, place: Place): Scene | null {
+function loadScene(packDir: string, place: Place, fill: (text: string) => string): Scene | null {
   const data = sceneSchema.parse(read(join(packDir, 'scenes', place, 'scene.json')))
   if (data.place !== place || new Set(data.objects.map((o) => o.id)).size !== data.objects.length) {
     throw new Error('schema')
@@ -109,12 +111,12 @@ function loadScene(packDir: string, place: Place): Scene | null {
   }
   return {
     place,
-    name: data.name,
+    name: fill(data.name),
     backgrounds,
     size: data.size,
     character: data.character,
     objects: data.objects.map((o) => ({
-      id: o.id, name: o.name, rect: o.rect, verbs: o.verbs, desc: o.desc,
+      id: o.id, name: fill(o.name), rect: o.rect, verbs: o.verbs, desc: fill(o.desc),
       image: o.image ? url(o.image) : null, actor: o.actor ?? null, sprite: sprite(o.sprite, url),
     })),
     rain: data.ambient?.rain_overlay ?? false,

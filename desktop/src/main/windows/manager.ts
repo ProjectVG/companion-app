@@ -102,12 +102,12 @@ function windowOptions(kind: WindowKind): BrowserWindowConstructorOptions {
   const floating = { frame: false, resizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true }
   switch (kind) {
     case 'app':
-      return { width: 1100, height: 760, minWidth: 760, minHeight: 560, title: '서하', ...(quiet() ? { x: area.x + 20, y: area.y + 20 } : {}) }
+      return { width: 1100, height: 760, minWidth: 760, minHeight: 560, ...(quiet() ? { x: area.x + 20, y: area.y + 20 } : {}) }
     case 'overlay':
       return { ...corner(420, 640), ...floating, transparent: true, hasShadow: false, skipTaskbar: true,
         backgroundColor: '#00000000' }
     case 'call':
-      return { width: 480, height: 720, title: '서하와 통화', backgroundColor: '#1b1a22', ...(quiet() ? { x: area.x + 20, y: area.y + 20 } : {}) }
+      return { width: 480, height: 720, backgroundColor: '#1b1a22', ...(quiet() ? { x: area.x + 20, y: area.y + 20 } : {}) }
     case 'ringing':
       return { ...corner(340, 150), ...floating, skipTaskbar: true }
   }

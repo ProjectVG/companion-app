@@ -1,5 +1,7 @@
 /** 검색 모델 준비: 상태, 진행, 실패 원인과 다시 시도. 첫 실행과 설정 화면에서도 쓴다. */
 import type { ModelsState } from '../../shared/ipc'
+import { josa } from '../../shared/names'
+import { useNames } from '../shared/names'
 
 const FAILURES: Record<string, string> = {
   network: '내려받지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요. 받은 데까지는 남아 있어요.',
@@ -25,6 +27,7 @@ export function failureText(code: string | undefined): string {
 const gigabytes = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)}GB`
 
 export function ModelsPanel({ models }: { models: ModelsState }) {
+  const { character } = useNames()
   const api = window.companion.models!
   return (
     <section aria-labelledby="models-title">
@@ -32,7 +35,7 @@ export function ModelsPanel({ models }: { models: ModelsState }) {
       {models.phase === 'ready' && <p data-testid="models">준비됐어요.</p>}
       {models.phase === 'missing' && (
         <>
-          <p data-testid="models">서하가 기억을 찾으려면 검색 모델이 필요해요. 처음 한 번 약 4.6GB를 내려받아 변환해요.</p>
+          <p data-testid="models">{josa(character, '이/가')} 기억을 찾으려면 검색 모델이 필요해요. 처음 한 번 약 4.6GB를 내려받아 변환해요.</p>
           <button type="button" onClick={() => void api.prepare()}>검색 모델 받기</button>
         </>
       )}

@@ -1,6 +1,8 @@
 /** 장소 고르기(screens.md 5절). 고르면 방문 세션을 열고 장면으로 넘긴다. */
 import { useCallback, useEffect, useState } from 'react'
 import type { MainState } from '../../../shared/ipc'
+import { josa } from '../../../shared/names'
+import { useNames } from '../../shared/names'
 import type { Place, PlaceState, Scene, Scenes } from '../../../shared/visit'
 import { backgroundFor, placeStatus } from './scene'
 
@@ -12,6 +14,7 @@ export function VisitScreen({ scenes, state, onEnter }: {
   onEnter: (scene: Scene, sessionId: string, base: number) => void
 }) {
   const api = window.companion.visit!
+  const { character } = useNames()
   const [places, setPlaces] = useState<PlaceState[]>([])
   const [notice, setNotice] = useState('')
   /** 목록을 못 읽은 이유. 다음에 읽히면 지운다. */
@@ -50,13 +53,13 @@ export function VisitScreen({ scenes, state, onEnter }: {
 
   return (
     <section className="visit" aria-label="놀러 가기">
-      <p className="note">서하가 있는 곳에 들러 보세요. 시간에 따라 모습이 달라요.</p>
-      {invited && <div className="banner">서하가 집에 초대해 줬어요</div>}
+      <p className="note">{josa(character, '이/가')} 있는 곳에 들러 보세요. 시간에 따라 모습이 달라요.</p>
+      {invited && <div className="banner">{josa(character, '이/가')} 집에 초대해 줬어요</div>}
       {(notice || loadError) && <div className="banner warn" role="alert">{notice || loadError}</div>}
       <ul className="places">
         {scenes.scenes.map((scene) => {
           const info = byPlace.get(scene.place)
-          const status = info ? placeStatus(info) : { text: '서하를 부르는 중', disabled: true }
+          const status = info ? placeStatus(info, character) : { text: `${josa(character, '을/를')} 부르는 중`, disabled: true }
           return (
             <li key={scene.place}>
               <button type="button" className="place" data-place={scene.place} disabled={status.disabled || entering}

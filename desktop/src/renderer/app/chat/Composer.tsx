@@ -4,6 +4,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react'
 import { Icon } from '../../shared/ui/Icon'
+import { useNames } from '../../shared/names'
 
 interface Pasted { id: string; url: string; name: string }
 
@@ -15,6 +16,7 @@ export function Composer({ draft, onDraft, onSend, ref }: {
 }) {
   const field = useRef<HTMLTextAreaElement | null>(null)
   const [pasted, setPasted] = useState<Pasted[]>([])
+  const { character } = useNames()
   const empty = !draft.trim()
 
   useLayoutEffect(() => {
@@ -73,7 +75,7 @@ export function Composer({ draft, onDraft, onSend, ref }: {
               </li>
             ))}
           </ul>
-          <p role="status">사진은 아직 서하에게 보낼 수 없어요. 글만 보내져요.</p>
+          <p role="status">사진은 아직 {character}에게 보낼 수 없어요. 글만 보내져요.</p>
         </div>
       )}
       <div className="box">

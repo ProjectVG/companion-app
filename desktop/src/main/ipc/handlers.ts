@@ -52,7 +52,7 @@ export function registerHandlers(deps: {
   })
   handle(CHANNEL.study, async (request) => {
     const result = await deps.study.handle(request)
-    if (request.op === 'engine.update' && result.ok) deps.engineSettingsChanged()
+    if ((request.op === 'engine.update' || request.op === 'data.wipe') && result.ok) deps.engineSettingsChanged()
     return result
   })
   handle(CHANNEL.visit, (request) => deps.visit.handle(request))

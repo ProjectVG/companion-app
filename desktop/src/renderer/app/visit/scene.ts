@@ -1,4 +1,5 @@
 /** 놀러 가기 화면의 순수 함수. */
+import { josa } from '../../../shared/names'
 import type { Light, PlaceState, Scene, SceneLayers } from '../../../shared/visit'
 
 const ORDER: Light[] = ['day', 'late', 'evening', 'night']
@@ -34,15 +35,15 @@ export function timeLabel(moment: Date): string {
 const WHERE: Record<string, string> = { shop: '가게', home: '집', out: '밖' }
 
 /** 장소 카드의 한 줄. 들어갈 수 없으면 disabled. */
-export function placeStatus(state: PlaceState): { text: string; disabled: boolean } {
+export function placeStatus(state: PlaceState, character: string): { text: string; disabled: boolean } {
   if (state.locked) return { text: '아직은 갈 수 없어요', disabled: true }
   if (!state.open) return { text: '문 닫았어요', disabled: true }
-  if (state.asleep) return { text: '서하는 자고 있어요', disabled: false }
-  if (state.present) return { text: '서하가 있어요', disabled: false }
-  return { text: `서하는 지금 ${WHERE[state.where ?? ''] ?? '다른 곳'}에 있어요`, disabled: false }
+  if (state.asleep) return { text: `${josa(character, '은/는')} 자고 있어요`, disabled: false }
+  if (state.present) return { text: `${josa(character, '이/가')} 있어요`, disabled: false }
+  return { text: awayText(state, character), disabled: false }
 }
 
-/** 서하가 그곳에 없을 때 입력칸에 보이는 말. */
-export function awayText(state: PlaceState): string {
-  return `서하는 지금 ${WHERE[state.where ?? ''] ?? '다른 곳'}에 있어요`
+/** 캐릭터가 그곳에 없을 때 입력칸에 보이는 말. */
+export function awayText(state: PlaceState, character: string): string {
+  return `${josa(character, '은/는')} 지금 ${WHERE[state.where ?? ''] ?? '다른 곳'}에 있어요`
 }

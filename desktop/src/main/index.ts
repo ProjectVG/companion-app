@@ -2,6 +2,8 @@ import { app, dialog, globalShortcut, Menu, nativeTheme, net, Notification, powe
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CHANNEL, type WindowKind } from '../shared/ipc'
+import { APP_ID, INSTALL_GUID } from '../shared/install'
+import { fillName, DEFAULT_APP_NAME } from '../shared/names'
 import type { CallPrefs } from '../shared/call'
 import { CallController } from './call/controller'
 import { loadConfig } from './config/env'
@@ -12,6 +14,7 @@ import { Logger } from './log/logger'
 import { ModelPreparer, modelsReady } from './models/prepare'
 import { Notifier } from './notify/notifier'
 import { loadPhotos } from './pack/photos'
+import { defaultCharacterName } from './pack/character'
 import { presenceLine } from '../shared/engine-types'
 import { overlayMenu } from './overlay/menu'
 import { OverlayController } from './overlay/controller'
@@ -29,6 +32,8 @@ import { engineLaunch, modelsDir, modelsLaunch, type Responder } from './supervi
 import { cleanupOrphan, recordEngine } from './supervisor/orphan'
 import { ProcessSupervisor } from './supervisor/process'
 import { fullscreenDetector } from './system/fullscreen'
+import { shortcutName } from './system/registry'
+import { syncShortcuts } from './system/shortcuts'
 import { windowProbe } from './system/windows'
 import { createTray } from './system/tray'
 import { Visit } from './visit/visit'
@@ -47,7 +52,7 @@ const config = loadConfig(process.env, {
 // Electron 자체 캐시와 엔진 데이터를 나눈다. 단일 인스턴스 잠금도 이 경로를 따른다.
 app.setPath('userData', join(config.userData, 'shell'))
 // Windows 알림에 필요한 앱 식별자.
-app.setAppUserModelId('com.projectvg.seoha')
+app.setAppUserModelId(APP_ID)
 registerPackScheme()
 
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -83,6 +88,12 @@ async function main(): Promise<void> {
   const paths = { python: config.python, source: config.engineSource, dataDir: join(config.userData, 'engine') }
   const settings = new SettingsStore(join(config.userData, 'app-settings.json'))
   const secrets = new SecretStore(join(config.userData, 'secrets.bin'), safeStorage)
+
+  const fallbackName = defaultCharacterName(config.engineSource)
+  const names = () => ({
+    app: settings.current.appName ?? DEFAULT_APP_NAME,
+    character: settings.current.characterName || fallbackName,
+  })
 
   // 팩(읽기 전용). 서재에서 고른 폴더가 우선이고, 없으면 개발용 환경 변수.
   let pack: LoadedPack | null = null
@@ -178,6 +189,7 @@ async function main(): Promise<void> {
     // 알리기 직전에 한 번 더 묻는다. 5초 주기 확인 사이에 전체 화면이 될 수 있다.
     blocked: () => locked || detectFullscreen() || settings.current.doNotDisturb,
     enabled: () => settings.current.onboarded,
+    name: () => names().character,
     preview: () => settings.current.notificationPreview,
     lastNotified: () => settings.current.notifiedAt,
     remember: (at) => settings.update({ notifiedAt: at }),
@@ -199,10 +211,11 @@ async function main(): Promise<void> {
   const feed: Feed = new Feed({
     hub, settings, store, watching,
     get packDir() { return packDir() },
+    characterName: () => names().character,
     blocked: () => locked || detectFullscreen() || settings.current.doNotDisturb,
     notify: () => {
       if (!Notification.isSupported()) return
-      const notification = new Notification({ title: '서하', body: '새 글이 올라왔어요' })
+      const notification = new Notification({ title: names().character, body: '새 글이 올라왔어요' })
       notification.on('click', () => windows.open('app'))
       notification.show()
     },
@@ -211,7 +224,7 @@ async function main(): Promise<void> {
 
   /** 전체 화면·잠금·방해 금지면 오버레이를 내려 두고 풀리면 다시 올린다. */
   function syncOverlay(): void {
-    // 통화 중에는 서하가 통화 창에 있다.
+    // 통화 중에는 캐릭터가 통화 창에 있다.
     overlay.setSuppressed(locked || fullscreen || settings.current.doNotDisturb)
     overlay.setAppWatching(watching())
   }
@@ -219,7 +232,7 @@ async function main(): Promise<void> {
   function reloadPack(): void {
     const dir = packDir()
     const rev = store.current.pack.rev + 1
-    const { photos, invalid } = loadPhotos(dir)
+    const { photos, invalid } = loadPhotos(dir, names().character)
     if (invalid) logger.warn('pack.photos.invalid')
     if (!dir) {
       pack = null
@@ -229,7 +242,7 @@ async function main(): Promise<void> {
       pack = result.ok ? result.pack : null
       if (!result.ok) logger.warn('pack.invalid', { detail: result.detail })
       store.replace('pack', result.ok
-        ? { status: 'ok', dir, rev, photos, name: result.pack.name, version: result.pack.version, rights: result.pack.rights,
+        ? { status: 'ok', dir, rev, photos, name: fillName(result.pack.name, names().character), version: result.pack.version, rights: result.pack.rights,
           hasVoice: !!result.pack.voice, outfits: Object.keys(result.pack.avatarMap.outfits) }
         : { status: 'invalid', dir, rev, photos, detail: result.detail })
     }
@@ -255,7 +268,7 @@ async function main(): Promise<void> {
       calls.refresh()
       hub.setAvailability({ voice_ready: calls.state.blocked === '' })
     },
-    // 서하가 전화할 수 있게 해 두었으면 내리지 않는다.
+    // 캐릭터가 전화할 수 있게 해 두었으면 내리지 않는다.
     keepAlive: () => overlay.isOpen || calls.state.phase !== 'idle' || callsAllowed,
     log: (event, detail) => logger.info(event, detail),
   })
@@ -305,11 +318,20 @@ async function main(): Promise<void> {
   })
 
   let callsAllowed = false
-  async function refreshCallsAllowed(): Promise<void> {
+  /** 엔진 설정 중 메인이 쓰는 값(전화 허용, 캐릭터 이름 사본)을 다시 읽는다. */
+  async function refreshEngineSettings(): Promise<void> {
     const result = await hub.control({ type: 'settings.get' }, 'settings.state')
     if (!result.ok) return
     callsAllowed = (result.data.calls as { enabled: boolean }).enabled
     if (callsAllowed) void voice.ensure()
+    const { name } = result.data.character as { name: string }
+    if (name !== settings.current.characterName) {
+      settings.update({ characterName: name })
+      // 팩 문구(사진 설명·장면·팩 이름)의 이름 표식을 새 이름으로 다시 채운다.
+      reloadPack()
+      feed.reloadPhotos()
+    }
+    await appChanged()
   }
 
   const callPrefs = (): CallPrefs => {
@@ -359,10 +381,34 @@ async function main(): Promise<void> {
     changed: () => syncOverlay(),
   })
 
+  /** 설치본에서만 바로가기 이름을 앱 이름에 맞춘다(시작할 때와 앱 이름을 바꿀 때). */
+  let shortcutWanted = ''
+  function syncShortcutName(): void {
+    const wanted = names().app
+    if (!app.isPackaged || wanted === shortcutWanted) return
+    shortcutWanted = wanted
+    try {
+      const registry = shortcutName(INSTALL_GUID)
+      const result = syncShortcuts(wanted, {
+        folders: [join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'), app.getPath('desktop')],
+        exe: process.execPath,
+        read: registry.read,
+        write: registry.write,
+        target: (path) => shell.readShortcutLink(path).target,
+      })
+      // 사용자가 지은 이름은 로그에 남기지 않는다.
+      if (result === 'conflict' || result === 'failed') logger.warn('shortcut.rename.failed', { detail: result })
+    } catch (error) {
+      logger.warn('shortcut.rename.failed', { detail: error instanceof Error ? error.name : 'unknown' })
+    }
+  }
+
   async function appChanged(): Promise<void> {
     const current = settings.current
+    syncShortcutName()
     nativeTheme.themeSource = current.theme
     store.replace('app', {
+      appName: names().app, characterName: names().character,
       onboarded: current.onboarded, hasKey: secrets.exists, model: current.model,
       notificationPreview: current.notificationPreview, doNotDisturb: current.doNotDisturb, theme: current.theme,
       version: app.getVersion(), openChat, feedNotification: current.feedNotification,
@@ -443,7 +489,7 @@ async function main(): Promise<void> {
       return !!target
     },
     saveDiagnostics: async () => {
-      const target = await askSavePath(`seoha-diagnostics-${new Date().toISOString().slice(0, 10)}.zip`)
+      const target = await askSavePath(`companion-diagnostics-${new Date().toISOString().slice(0, 10)}.zip`)
       if (!target) return false
       await exportDiagnostics(target, {
         logs: config.logs, settings: settings.current,
@@ -465,15 +511,15 @@ async function main(): Promise<void> {
   }
 
   const visit = new Visit(hub, () => ({
-    ...loadScenes(packDir(), 'default', (detail) => logger.warn('pack.invalid', { detail })),
+    ...loadScenes(packDir(), 'default', (detail) => logger.warn('pack.invalid', { detail }), names().character),
     avatar: pack?.modelUrl ? { modelUrl: pack.modelUrl, avatarMap: pack.avatarMap } : null,
-  }))
+  }), () => names().character)
 
   registerHandlers({
     restartEngine: () => supervisor.start(),
     windows, store, hub, models, settings, study, visit, feed, seen: () => notifier.seen(), overlay, voice,
     calls, callPrefs: saveCallPrefs,
-    engineSettingsChanged: () => void refreshCallsAllowed(),
+    engineSettingsChanged: () => void refreshEngineSettings(),
     overlayConfig: () => ({ modelUrl: pack?.modelUrl ?? null, avatarMap: pack?.avatarMap ?? null }),
     openApp: () => {
       openChat += 1
@@ -522,7 +568,7 @@ async function main(): Promise<void> {
   supervisor.on('status', (status) => {
     if (status.phase === 'ready') {
       overlay.engineReady()
-      void refreshCallsAllowed()
+      void refreshEngineSettings()
     }
   })
 
@@ -550,7 +596,9 @@ async function main(): Promise<void> {
     })
   })
 
-  tray = createTray(windows, {
+  const icon = app.isPackaged ? join(process.resourcesPath, 'icon.ico') : join(app.getAppPath(), 'build-resources', 'icon.ico')
+  tray = createTray(windows, icon, {
+    appName: () => names().app,
     presence: () => presenceLine(store.current.presence.current),
     toggleOverlay: () => overlay.toggle(),
     voiceEnabled: () => settings.current.voiceEnabled,

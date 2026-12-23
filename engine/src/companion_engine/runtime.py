@@ -28,7 +28,7 @@ from decimal import Decimal
 
 from . import affect as affect_model
 from . import defaults, history, pipeline
-from .character import default_character
+from .character import fill_pack, FORMER_MAX, named, template_character, valid_name
 from .conversation import ConversationEngine, _rejected, _response, truncate_messages
 from .coordination import SessionGate
 from .memory import MemoryRuleError
@@ -44,7 +44,7 @@ from .response import default_prompt, split_messages
 from .service import EventStream
 from .telemetry import RATING_LABELS
 from .world import Pacer, Routine, is_urgent, presence_at
-from .world import sessions
+from .world import dayplan, sessions
 from .world.life import DayLife
 from .world.photos import Photos
 from .world import calls
@@ -61,6 +61,7 @@ _SETTING_DEFAULTS = {
     "usage": {"daily_call_limit": 300, "price": None},
     "world": {"reply_pace": "realistic"},
     "calls": {"enabled": False, "from": "20:00", "to": "23:00", "video": False},
+    "character": {"name": None, "former": []},      # name이 None이면 페르소나 파일의 이름
 }
 _AVAILABILITY_FIELDS = ("dnd", "locked", "fullscreen", "voice_ready")
 _OVERDUE = timedelta(minutes=10)    # 답할 시각을 이만큼 넘겼으면 꺼져 있던 것으로 본다.
@@ -144,7 +145,9 @@ class Companion(VisitControls):
         self._reply_stages = tuple(reply_stages)
         self.responder = responder or UnconfiguredResponder()
         self.analyzer = analyzer
-        self.character = character or default_character()
+        # 이름을 바꿔 끼울 원본. self.character는 고치지 않고 새 dict로 바꿔 낀다.
+        self._base_character = character or template_character()
+        self.character = named(self._base_character)
         self.routine = Routine.from_character(self.character)
         self.pacer = Pacer(self.routine, rng=rng)
         self._init_visits(pack_dir)
@@ -179,6 +182,7 @@ class Companion(VisitControls):
         self._storage.jobs_recover()
         self.memory = (self.memory_factory(self._utc) if self.memory_factory
                        else self._storage.native_memory(self._utc))
+        self._apply_name()
         self.affect = self._storage.affect(self._utc)
         self.schedule = self._storage.schedule(self._utc)
         self.scenes = self._storage.scenes(self._utc)
@@ -221,6 +225,40 @@ class Companion(VisitControls):
             note = self.sns.context_note()
         if note:
             context["channel_instruction"] += " " + note
+
+    def _apply_name(self):
+        """저장한 이름을 캐릭터와 기억 부품에 적용한다. 진행 중인 턴은 옛 dict를 계속 쓴다."""
+        stored = self._settings("character")
+        self.character = named(self._base_character, stored["name"], stored["former"])
+        set_persona = getattr(self.memory, "set_persona", None)
+        if set_persona is not None and self.character.get("persona"):
+            set_persona(self.character["persona"])
+
+    def _character_setting(self):
+        """settings.get이 주는 값: 실제로 쓰는 이름과 예전 이름."""
+        return {"name": self.character["name"], "former": list(self._settings("character")["former"])}
+
+    def _renamed(self, value):
+        """character 변경 요청을 저장할 값으로. 거부하면 (None, 오류 코드)."""
+        if not isinstance(value, dict) or set(value) != {"name"}:
+            return None, "invalid_value"
+        name = None
+        if value["name"] is not None:
+            name = valid_name(value["name"])
+            if name is None:
+                return None, "invalid_value"
+            # "남동생 서준"처럼 관계가 붙은 항목은 낱말 하나만 같아도 같은 이름이다.
+            if any(name == person or name in person.split()
+                   for person in dayplan.people_names(self._base_character)):
+                return None, "name_conflict"
+        old, new = self.character["name"], name or self._base_character["name"]
+        former = self._settings("character")["former"]
+        if new != old:
+            former = [item for item in former if item != new]
+            # 첫 대화 전에 고치는 것은 개명이 아니다.
+            if any(e["type"] == "input.accepted" for e in self.engine.events()):
+                former = [*(item for item in former if item != old), old][-FORMER_MAX:]
+        return {"name": name, "former": former}, None
 
     def _greeting(self):
         """지금 하는 일에 맞는 첫 인사. 없으면 캐릭터의 greeting."""
@@ -414,7 +452,7 @@ class Companion(VisitControls):
             for item in event.get("attachments") or []:
                 desc = self.photos.desc(item.get("photo_id"))
                 if desc and len(found) < 3:
-                    found.append(desc)
+                    found.append(fill_pack(desc, self.character["name"]))
         return found
 
     # 서하의 하루(L2)
@@ -1035,9 +1073,13 @@ class Companion(VisitControls):
             self.gate.bump_revision()
         return response
 
+    def _public_settings(self):
+        return {"proactive": self._settings("proactive"),
+                **{key: self._settings(key) for key in _SETTING_DEFAULTS},
+                "character": self._character_setting()}
+
     def _c_settings_get(self, _):
-        return _response("settings.state", proactive=self._settings("proactive"),
-                         **{key: self._settings(key) for key in _SETTING_DEFAULTS})
+        return _response("settings.state", **self._public_settings())
 
     def _c_settings_update(self, request):
         changes = request["changes"]
@@ -1062,7 +1104,13 @@ class Companion(VisitControls):
                     and all(_valid_setting(k, v) for k, v in value.items())):
                 return _rejected("invalid_value")
             new[key] = {**(self._storage.settings_get(key) or {}), **value}
+        if "character" in changes:
+            new["character"], error = self._renamed(changes["character"])
+            if error:
+                return _rejected(error)
         self._storage.settings_put(new)
+        if "character" in new:
+            self._apply_name()
         if "usage" in new:
             self._apply_usage_settings()
         self.engine.proactive_enabled = self._settings("proactive")["enabled"]
@@ -1329,8 +1377,7 @@ class Companion(VisitControls):
             schedule=self.schedule.list(),
             scenes=self.scenes.list(),
             world_days=world().days() if world else [],
-            settings={"proactive": self._settings("proactive"),
-                      **{key: self._settings(key) for key in _SETTING_DEFAULTS}},
+            settings=self._public_settings(),
             model_usage=(self.usage_meter.summary() if self.usage_meter else None),
             turn_metrics=rows["turn_metrics"],
             telemetry=self.telemetry.summary(),
