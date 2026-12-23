@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CHANNEL, type WindowKind } from '../shared/ipc'
 import { APP_ID, INSTALL_GUID } from '../shared/install'
-import { DEFAULT_APP_NAME } from '../shared/names'
+import { fillName, DEFAULT_APP_NAME } from '../shared/names'
 import type { CallPrefs } from '../shared/call'
 import { CallController } from './call/controller'
 import { loadConfig } from './config/env'
@@ -211,6 +211,7 @@ async function main(): Promise<void> {
   const feed: Feed = new Feed({
     hub, settings, store, watching,
     get packDir() { return packDir() },
+    characterName: () => names().character,
     blocked: () => locked || detectFullscreen() || settings.current.doNotDisturb,
     notify: () => {
       if (!Notification.isSupported()) return
@@ -231,7 +232,7 @@ async function main(): Promise<void> {
   function reloadPack(): void {
     const dir = packDir()
     const rev = store.current.pack.rev + 1
-    const { photos, invalid } = loadPhotos(dir)
+    const { photos, invalid } = loadPhotos(dir, names().character)
     if (invalid) logger.warn('pack.photos.invalid')
     if (!dir) {
       pack = null
@@ -241,7 +242,7 @@ async function main(): Promise<void> {
       pack = result.ok ? result.pack : null
       if (!result.ok) logger.warn('pack.invalid', { detail: result.detail })
       store.replace('pack', result.ok
-        ? { status: 'ok', dir, rev, photos, name: result.pack.name, version: result.pack.version, rights: result.pack.rights,
+        ? { status: 'ok', dir, rev, photos, name: fillName(result.pack.name, names().character), version: result.pack.version, rights: result.pack.rights,
           hasVoice: !!result.pack.voice, outfits: Object.keys(result.pack.avatarMap.outfits) }
         : { status: 'invalid', dir, rev, photos, detail: result.detail })
     }
@@ -324,7 +325,12 @@ async function main(): Promise<void> {
     callsAllowed = (result.data.calls as { enabled: boolean }).enabled
     if (callsAllowed) void voice.ensure()
     const { name } = result.data.character as { name: string }
-    if (name !== settings.current.characterName) settings.update({ characterName: name })
+    if (name !== settings.current.characterName) {
+      settings.update({ characterName: name })
+      // 팩 문구(사진 설명·장면·팩 이름)의 이름 표식을 새 이름으로 다시 채운다.
+      reloadPack()
+      feed.reloadPhotos()
+    }
     await appChanged()
   }
 
@@ -505,7 +511,7 @@ async function main(): Promise<void> {
   }
 
   const visit = new Visit(hub, () => ({
-    ...loadScenes(packDir(), 'default', (detail) => logger.warn('pack.invalid', { detail })),
+    ...loadScenes(packDir(), 'default', (detail) => logger.warn('pack.invalid', { detail }), names().character),
     avatar: pack?.modelUrl ? { modelUrl: pack.modelUrl, avatarMap: pack.avatarMap } : null,
   }), () => names().character)
 

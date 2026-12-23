@@ -1,5 +1,5 @@
 """서하네 물건 목록(finish.py용). build_home.py의 OBJECTS와 같아야 한다."""
-NAME = '서하네'
+NAME = '{name}네'
 OBJECTS = [
     ('desk', '책상', '창가 책상. 노트북과 스탠드, 읽다 만 책이 쌓여 있다', ['look']),
     ('bed', '침대', '벽에 붙은 침대. 쿠션이 여러 개 있다', ['look']),

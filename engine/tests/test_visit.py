@@ -106,7 +106,8 @@ class VisitTest(CompanionTestCase):
         self.app.process_visit()
         instruction = self.responder.last["channel_instruction"]
         self.assertIn("시집 책장", instruction)
-        self.assertIn("좋아하는 시인", instruction)
+        self.assertIn(f"{self.app.character['name']}가 좋아하는 시인", instruction)
+        self.assertNotIn("{name", instruction)
         self.assertNotIn("훨씬 짧게", instruction)
         self.act(session)
         self.app.process_visit()
@@ -118,6 +119,14 @@ class VisitTest(CompanionTestCase):
         self.assertEqual(self.events("proactive.sent")[-1]["text"], "또 와")
         self.assertIsNone(self.app.presence()["in_session"])
         self.assertEqual(self.leave(session)["code"], "unknown_session")
+
+    def test_pack_text_follows_the_character_name(self):
+        self.control("settings.update", changes={"character": {"name": "지훈"}})
+        session = self.enter()["session_id"]
+        self.app.process_visit()
+        self.act(session)
+        self.app.process_visit()
+        self.assertIn("지훈이 좋아하는 시인", self.responder.last["channel_instruction"])
 
     def test_rapid_clicks_make_one_reaction(self):
         session = self.enter()["session_id"]

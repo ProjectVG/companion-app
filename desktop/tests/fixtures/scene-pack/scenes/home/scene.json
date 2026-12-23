@@ -1,6 +1,6 @@
 {
   "place": "home",
-  "name": "서하네",
+  "name": "{name}네",
   "backgrounds": {
     "day": "bg-day.png",
     "late": "bg-late.png",
@@ -31,7 +31,7 @@
       "verbs": [
         "look"
       ],
-      "desc": "서하가 집에서 읽는 책들"
+      "desc": "{name:이/가} 집에서 읽는 책들"
     },
     {
       "id": "window",

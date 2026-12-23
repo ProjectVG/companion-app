@@ -12,6 +12,8 @@ export interface FeedDeps {
   settings: SettingsStore
   store: Store
   packDir: string | null
+  /** 팩 사진 설명의 이름 표식을 채울 이름. */
+  characterName?(): string
   /** 서하의 새 글 알림. 설정이 켜져 있고 창을 보지 않을 때만 부른다. */
   notify(): void
   watching(): boolean
@@ -31,7 +33,7 @@ export class Feed {
 
   /** 팩이 바뀌면 그림 목록을 다시 읽는다. */
   reloadPhotos(): void {
-    this.photos = loadPhotos(this.deps.packDir).photos
+    this.photos = loadPhotos(this.deps.packDir, this.deps.characterName?.()).photos
   }
 
   async handle(request: FeedRequest): Promise<Result<unknown>> {

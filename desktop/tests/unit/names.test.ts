@@ -3,9 +3,10 @@ import { join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { studyRequest } from '../../src/main/ipc/contract'
+import { loadScenes } from '../../src/main/pack/scenes'
 import { withoutPrivate } from '../../src/main/study/diagnostics'
 import { SettingsStore } from '../../src/main/settings/app-settings'
-import { APP_NAME_MAX, DEFAULT_APP_NAME, josa, validAppName, validName, type Josa } from '../../src/shared/names'
+import { APP_NAME_MAX, DEFAULT_APP_NAME, fillName, josa, validAppName, validName, type Josa } from '../../src/shared/names'
 
 // engine/tests/test_names.py와 같은 예제다.
 const JOSA: [string, Josa, string][] = [
@@ -77,6 +78,22 @@ function shownText(file: string): string[] {
   walk(tree)
   return found
 }
+
+describe('팩 문구', () => {
+  const PACK = resolve(__dirname, '../fixtures/scene-pack')
+
+  it('표식을 이름과 조사로 채우고 모르는 표식은 둔다', () => {
+    expect(fillName('{name}네, {name:이/가} {name:은/는} {name:뭐}', '지훈')).toBe('지훈네, 지훈이 지훈은 {name:뭐}')
+  })
+
+  it('장면의 이름과 설명을 지금 이름으로 읽는다', () => {
+    const { scenes } = loadScenes(PACK, 'default', () => {}, '지호')
+    const home = scenes.find((scene) => scene.place === 'home')!
+    expect(home.name).toBe('지호네')
+    expect(JSON.stringify(scenes)).toContain('지호가 좋아하는 시인')
+    expect(JSON.stringify(scenes)).not.toContain('{name')
+  })
+})
 
 describe('화면 문구', () => {
   it('src의 문자열과 HTML에 기본 이름을 직접 쓰지 않는다', () => {

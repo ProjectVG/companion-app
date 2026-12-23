@@ -58,6 +58,11 @@ def fill(text: str, name: str) -> str:
     return out
 
 
+def fill_pack(text: str, name: str) -> str:
+    """팩 문구의 표식을 채운다. 팩은 밖에서 온 글이라 모르는 표식은 그대로 둔다."""
+    return _MARKER.sub(lambda m: name if m[1] is None else josa(name, m[1]) if m[1] in _PAIRS else m[0], text)
+
+
 def former_line(name: str, former: list[str]) -> str:
     """바꾼 뒤에 core 끝에 붙는 한 줄(3.3절)."""
     old = ", ".join(former)

@@ -35,3 +35,13 @@ export function josa(name: string, pair: Josa): string {
   const plain = !jong || (jong === RIEUL && pair.startsWith('으로'))
   return name + (plain ? without : withBatchim)
 }
+
+const PAIRS: readonly string[] = ['은/는', '이/가', '을/를', '과/와', '이라고/라고', '이라는/라는', '이다/다', '으로/로', '으로서/로서']
+
+/** 팩 문구의 {name}·{name:은/는} 표식을 채운다. 팩은 밖에서 온 글이라 모르는 표식은 그대로 둔다. */
+export function fillName(text: string, name: string): string {
+  return text.replace(/\{name(?::([^{}]*))?\}/g, (marker, pair?: string) => {
+    if (pair === undefined) return name
+    return PAIRS.includes(pair) ? josa(name, pair as Josa) : marker
+  })
+}

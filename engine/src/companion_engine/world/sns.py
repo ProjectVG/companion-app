@@ -20,6 +20,7 @@ from .. import pipeline
 from ..proactive import TRANSCRIPT_WINDOW, WEEKDAYS_KO
 from ..safety import CRISIS_REPLY, assess
 from .pacing import Pacer
+from ..character import fill_pack
 from .photos import Photos
 from .routine import BUSY_ASLEEP
 
@@ -410,7 +411,8 @@ class Sns:
         others = [f"{c['author']}: {c['text']}" for c in post["comments"]
                   if c["id"] not in {a["id"] for a in asked} and c["text"]][-4:]
         instruction.append("네가 올린 글: " + json.dumps(
-            {"caption": post["caption"], "photo": [self.photos.desc(p) for p in post["photo_ids"]],
+            {"caption": post["caption"], "photo": [fill_pack(self.photos.desc(p) or "", self.companion.character["name"])
+                       for p in post["photo_ids"]],
              "earlier_comments": others}, ensure_ascii=False))
         transcript = companion.engine.transcript()
         return {

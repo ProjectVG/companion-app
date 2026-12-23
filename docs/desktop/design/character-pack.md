@@ -94,7 +94,7 @@
   "character": {"anchor": [0.62, 0.92], "scale": 0.8},
   "objects": [
     {"id": "shelf_poetry", "name": "시집 책장", "rect": [0.12, 0.28, 0.18, 0.42], "image": "objects/shelf.webp",
-     "verbs": ["look"], "desc": "창가 쪽 시집 칸. 서하가 좋아하는 시인 책이 있다"},
+     "verbs": ["look"], "desc": "창가 쪽 시집 칸. {name:이/가} 좋아하는 시인 책이 있다"},
     {"id": "dust", "name": "먼지", "rect": [0.78, 0.18, 0.08, 0.1], "actor": "cat", "verbs": ["pet", "look"], "desc": "회색 고양이"}
   ],
   "ambient": {"rain_overlay": true, "window": [0.09, 0.23, 0.29, 0.33]}
@@ -106,6 +106,7 @@
 
 **선택 키(없으면 단일 배경·도형 고양이로 돌아간다. 모르는 앱은 무시한다)**: `layers.<시간대>.{back,mid,front}`는 시차용 깊이 3층 투명 WebP로, 세 장이 다 있는 시간대만 쓴다. `outside.<시간대>`(webp 한 장씩, 가게·서하네)는 나갈 때 잠깐 보이는 골목에서 본 정면 그림으로 있는 시간대만 쓰고 없으면 CSS 그라디언트가 대신한다. `ambient.window`는 창 영역 `[x,y,w,h]`(화면 비율)로 비 줄기를 이 안에만 그린다. 먼지 물건의 `sprite`는 `{image, frame:[w,h], rows:{sleep|tail|sit|walk:{row,frames,fps}}, spots:[[x,y,w,h]...]}`로 스프라이트 시트(오른쪽을 본다)와 앉는 자리들이다.
 - `desc`는 엔진 문맥에 들어가는 설명이다(짧게, 80자 이하).
+- `name`·`desc`(팩 이름·장면·물건·사진)에는 캐릭터 이름 대신 `{name}`·`{name:이/가}` 표식을 쓴다. 앱과 엔진이 읽을 때 지금 이름으로 채운다([names.md](names.md) 3.2·6절).
 
 ### photos/photos.json
 

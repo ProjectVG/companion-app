@@ -28,7 +28,7 @@ from decimal import Decimal
 
 from . import affect as affect_model
 from . import defaults, history, pipeline
-from .character import FORMER_MAX, named, template_character, valid_name
+from .character import fill_pack, FORMER_MAX, named, template_character, valid_name
 from .conversation import ConversationEngine, _rejected, _response, truncate_messages
 from .coordination import SessionGate
 from .memory import MemoryRuleError
@@ -450,7 +450,7 @@ class Companion(VisitControls):
             for item in event.get("attachments") or []:
                 desc = self.photos.desc(item.get("photo_id"))
                 if desc and len(found) < 3:
-                    found.append(desc)
+                    found.append(fill_pack(desc, self.character["name"]))
         return found
 
     # 서하의 하루(L2)
