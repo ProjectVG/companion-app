@@ -14,7 +14,8 @@ function placeholderIcon() {
 }
 
 export interface TrayActions {
-  /** 서하가 지금 하는 일. */
+  appName: () => string
+  /** 캐릭터가 지금 하는 일. */
   presence: () => string
   toggleOverlay: () => void
   voiceEnabled: () => boolean
@@ -36,7 +37,7 @@ export function createTray(windows: WindowManager, actions: TrayActions): { tray
   ])
   const refresh = (unread: number) => {
     const doing = actions.presence()
-    tray.setToolTip(['서하', unread ? `안 읽은 메시지 ${unread}개` : doing].filter(Boolean).join(' · '))
+    tray.setToolTip([actions.appName(), unread ? `안 읽은 메시지 ${unread}개` : doing].filter(Boolean).join(' · '))
     tray.setContextMenu(menu())
   }
   refresh(0)

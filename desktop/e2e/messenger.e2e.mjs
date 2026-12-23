@@ -27,13 +27,28 @@ const log = []
 const checks = []
 const check = (name, ok, detail = '') => { checks.push({ name, ok: !!ok, detail }); if (!ok) console.log(`FAIL ${name} ${detail}`) }
 
-const app = await _electron.launch({
+const launch = () => _electron.launch({
   executablePath: electron,
   args: [root, '--mute-audio'],
   cwd: root,
   env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
     COMPANION_PACK_DIR: pack, COMPANION_TEST_DISPLAY: display },
 })
+let app = await launch()
+
+async function mainPage() {
+  let found
+  for (let i = 0; i < 300 && !found; i += 1) {
+    found = app.windows().find((candidate) => candidate.url().includes('/app/index.html'))
+    if (!found) await sleep(100)
+  }
+  found.on('console', (m) => log.push(`${m.type()} ${m.text()}`))
+  found.on('pageerror', (e) => log.push(`pageerror ${e.message}`))
+  await guardPrimary()
+  await found.locator('.app[data-connected="true"]').waitFor({ timeout: 60_000 })
+  await guardPrimary()
+  return found
+}
 
 /** 보이는 창이 주 디스플레이에 걸치면 바로 앱을 닫고 실패로 끝낸다. */
 const onPrimary = () => app.evaluate(({ BrowserWindow, screen }) => {
@@ -53,16 +68,7 @@ async function guardPrimary() {
 await guardPrimary()
 
 try {
-  let page
-  for (let i = 0; i < 300 && !page; i += 1) {
-    page = app.windows().find((candidate) => candidate.url().includes('/app/index.html'))
-    if (!page) await sleep(100)
-  }
-  page.on('console', (m) => log.push(`${m.type()} ${m.text()}`))
-  page.on('pageerror', (e) => log.push(`pageerror ${e.message}`))
-  await guardPrimary()
-  await page.locator('.app[data-connected="true"]').waitFor({ timeout: 60_000 })
-  await guardPrimary()
+  let page = await mainPage()
 
   /** 창 크기(DIP)와 배율(Chromium 확대)을 바꾼다. CSS 너비 = 창 너비 / 배율. */
   const setView = async (width, height, zoom = 1) => {
@@ -194,6 +200,43 @@ try {
       check('움직임 줄이기: 말풍선은 투명도만(fade)', names.length > 0 && names.every((n) => n === 'fade' || n === 'none'), JSON.stringify(names))
     }
   }
+
+  // ---- 3. 이름 바꾸기(docs/desktop/design/names.md 7절 4번): 다시 켜지 않고 바뀌고, 다시 켜도 남는다 ----
+  await setView(1280, 800)
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' })
+  const title = () => app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('/app/')).getTitle())
+  const openSettings = async () => {
+    await go('서재')
+    await page.getByRole('tab', { name: '설정' }).click()
+    await page.getByLabel('캐릭터 이름', { exact: true }).and(page.locator(':enabled')).waitFor({ timeout: 60_000 })
+  }
+  const rename = async (label, value) => {
+    const field = page.getByLabel(label, { exact: true })
+    await field.fill(value); await field.press('Enter')
+    await sleep(700)
+    return field.inputValue()
+  }
+  const named = async (tag) => {
+    await go('메시지'); await sleep(500)
+    check(`${tag}: 머리글`, await page.locator('.who h1').textContent() === '지호')
+    check(`${tag}: 말풍선 영역`, await page.locator('.messages[aria-label="지호와 나눈 메시지"]').count() === 1)
+    check(`${tag}: 창 제목`, await title() === '우리 집', await title())
+  }
+  await openSettings()
+  const refused = await rename('캐릭터 이름', '지은')
+  check('주변 사람 이름은 거부하고 되돌린다', refused !== '지은'
+    && await page.getByText('주변 사람 이름과 같아요').count() === 1, refused)
+  await rename('캐릭터 이름', '지호')
+  await rename('앱 이름', '우리 집')
+  await shot('light', 'study-names')
+  await named('바꾼 직후')
+  await shot('light', 'chat-renamed')
+  await app.evaluate(({ app: a }) => a.quit()).catch(() => {})
+  await app.close().catch(() => {})
+  app = await launch()
+  page = await mainPage()
+  await named('다시 켠 뒤')
   writeFileSync(join(out, 'checks.json'), JSON.stringify(checks, null, 1))
   console.log(`${checks.filter((c) => c.ok).length}/${checks.length} 통과`)
 } finally {

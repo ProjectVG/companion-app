@@ -1,9 +1,10 @@
-/** 장면 화면(screens.md 5절): 배경, 물건, 먼지, 서하, 말풍선 3개, 입력칸, 나가기. 창 전체를 덮는다. */
+/** 장면 화면(screens.md 5절): 배경, 물건, 먼지, 캐릭터, 말풍선 3개, 입력칸, 나가기. 창 전체를 덮는다. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AvatarModel } from '../../../shared/avatar'
 import type { EngineEvent } from '../../../shared/engine-types'
 import type { MainState } from '../../../shared/ipc'
 import type { PlaceState, Scene, SceneObject } from '../../../shared/visit'
+import { useNames } from '../../shared/names'
 import { mergeEvents, toMessages, turnStatus } from '../chat/timeline'
 import { useReveal } from '../chat/useReveal'
 import { Cat } from './Cat'
@@ -34,6 +35,7 @@ export function SceneView({ scene, avatar, sessionId, base, state, leaving, onLe
 }) {
   const api = window.companion.visit!
   const conv = window.companion.conv!
+  const { character } = useNames()
   const session = useRef(sessionId)
   const closed = useRef(false)
   const exiting = useRef(false)
@@ -46,7 +48,7 @@ export function SceneView({ scene, avatar, sessionId, base, state, leaving, onLe
   const [caption, setCaption] = useState('')
   const [petted, setPetted] = useState(0)
   const [out, setOut] = useState(false)
-  /** 방문 중에 같이 있기를 불렀다. 서하가 따라 나온다. */
+  /** 방문 중에 같이 있기를 불렀다. 캐릭터가 따라 나온다. */
   const [invited, setInvited] = useState(false)
   const reduced = usePrefersReducedMotion()
   const stageRef = useRef<HTMLDivElement>(null)
@@ -158,7 +160,7 @@ export function SceneView({ scene, avatar, sessionId, base, state, leaving, onLe
       result = await api.request({ op: 'act', sessionId: session.current, object: object.id, verb })
     }
     if (!result.ok) setNotice(result.error.userMessage)
-    // 서하가 대답할 수 없으면 물건 설명만 보인다.
+    // 캐릭터가 대답할 수 없으면 물건 설명만 보인다.
     else setCaption(result.data.reacts ? '' : `${object.name} · ${object.desc}`)
   }
 
@@ -255,19 +257,19 @@ export function SceneView({ scene, avatar, sessionId, base, state, leaving, onLe
       <div className="scene-talk">
         {caption && <p className="caption" role="status">{caption}</p>}
         {notice && <p className="caption" role="alert">{notice}</p>}
-        {status.failed && <p className="caption" role="alert">서하의 답을 만들지 못했어요.</p>}
+        {status.failed && <p className="caption" role="alert">{character}의 답을 만들지 못했어요.</p>}
         <ul className="scene-bubbles" aria-live="polite">
           {shown.map((message) => (
             <li key={message.key} className={message.from}>
-              {message.from === 'seoha' && <span className="who">서하</span>}{message.text}
+              {message.from === 'seoha' && <span className="who">{character}</span>}{message.text}
             </li>
           ))}
           {speaking && <li className="seoha typing" data-testid="scene-typing">…</li>}
-          {invited && <li className="seoha" data-testid="scene-along"><span className="who">서하</span>같이 갈게</li>}
+          {invited && <li className="seoha" data-testid="scene-along"><span className="who">{character}</span>같이 갈게</li>}
         </ul>
         <form className="scene-input" onSubmit={(event) => { event.preventDefault(); void say() }}>
           <input value={draft} maxLength={4000} aria-label="말하기" disabled={away} autoFocus
-            placeholder={away ? awayText(place) : '말하기…'} onChange={(event) => setDraft(event.target.value)}
+            placeholder={away ? awayText(place, character) : '말하기…'} onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault() }} />
           <button type="submit" className="primary" disabled={away || !draft.trim()}>보내기</button>
         </form>

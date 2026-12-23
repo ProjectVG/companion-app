@@ -126,10 +126,10 @@ describe('방문 화면', () => {
   })
 
   it('장소 카드의 상태', () => {
-    expect(placeStatus(state({}))).toEqual({ text: '서하가 있어요', disabled: false })
-    expect(placeStatus(state({ open: false }))).toEqual({ text: '문 닫았어요', disabled: true })
-    expect(placeStatus(state({ place: 'home', locked: true })).disabled).toBe(true)
-    expect(placeStatus(state({ place: 'home', present: false, where: 'shop' })).text).toBe('서하는 지금 가게에 있어요')
+    expect(placeStatus(state({}), '지훈')).toEqual({ text: '지훈이 있어요', disabled: false })
+    expect(placeStatus(state({ open: false }), '지훈')).toEqual({ text: '문 닫았어요', disabled: true })
+    expect(placeStatus(state({ place: 'home', locked: true }), '지훈').disabled).toBe(true)
+    expect(placeStatus(state({ place: 'home', present: false, where: 'shop' }), '지훈').text).toBe('지훈은 지금 가게에 있어요')
   })
 
   it('방문 요청은 앱 창만, 정해진 모양만', () => {

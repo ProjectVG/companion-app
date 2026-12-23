@@ -1,10 +1,13 @@
-/** 설정: 모델 연결, 연락(먼저 연락·조용한 시간·답장 속도·전화), 알림과 화면, 검색 모델, 데이터. */
+/** 설정: 이름, 모델 연결, 연락(먼저 연락·조용한 시간·답장 속도·전화), 알림과 화면, 검색 모델, 데이터. */
 import { useState } from 'react'
 import type { EngineSettings, MainState, StudyRequest } from '../../../shared/ipc'
+import { APP_NAME_MAX, josa, validAppName, validName } from '../../../shared/names'
+import { useNames } from '../../shared/names'
 import { Confirm } from '../../shared/ui/Confirm'
 import { ModelsPanel } from '../ModelsPanel'
 import { ask, useLoaded } from './api'
 import { ConnectionForm } from './ConnectionForm'
+import { NameField, nameError } from './NameField'
 
 type Changes = Extract<StudyRequest, { op: 'engine.update' }>['changes']
 const WIPE_PHRASE = '모두 지우기'
@@ -13,6 +16,13 @@ export function SettingsTab({ state, onError }: { state: MainState; onError: (me
   const { data: settings, setData } = useLoaded({ op: 'engine.settings' }, state.engine.sessionEpoch, onError)
   const [saved, setSaved] = useState('')
   const [wiping, setWiping] = useState(false)
+  const { character, app } = useNames()
+
+  /** 실패하면 이유를 돌려준다. */
+  async function rename(request: StudyRequest): Promise<string | null> {
+    const result = await window.companion.study!.request(request)
+    return result.ok ? null : nameError(result.error)
+  }
 
   async function update(changes: Changes) {
     const result = await ask({ op: 'engine.update', changes }, onError)
@@ -27,6 +37,15 @@ export function SettingsTab({ state, onError }: { state: MainState; onError: (me
 
   return (
     <div>
+      <section>
+        <h2>이름</h2>
+        <NameField label="캐릭터 이름" value={character} disabled={state.engine.phase !== 'ready'}
+          validate={validName} invalid={nameError()}
+          save={(name) => rename({ op: 'engine.update', changes: { character: { name } } })} />
+        <NameField label="앱 이름" value={app} validate={validAppName} invalid={nameError(undefined, APP_NAME_MAX)}
+          save={(appName) => rename({ op: 'app.update', changes: { appName } })} />
+        <p className="note">Windows 앱 목록에는 Companion으로 보여요.</p>
+      </section>
       <section>
         <h2>모델 연결</h2>
         <ConnectionForm app={state.app} onError={onError} />
@@ -52,7 +71,7 @@ export function SettingsTab({ state, onError }: { state: MainState; onError: (me
         <label className="check">
           <input type="checkbox" checked={state.app.feedNotification} onChange={(event) =>
             void ask({ op: 'app.update', changes: { feedNotification: event.target.checked } }, onError)} />
-          서하가 새 글을 올리면 알림
+          {josa(character, '이/가')} 새 글을 올리면 알림
         </label>
         <label>테마
           <select value={state.app.theme} onChange={(event) => void ask(
@@ -79,6 +98,7 @@ export function SettingsTab({ state, onError }: { state: MainState; onError: (me
 
 function Contact({ settings, update }: { settings: EngineSettings; update: (changes: Changes) => void }) {
   const { proactive, world, calls, usage } = settings
+  const { character } = useNames()
   const count = (value: number, max: number) => Number.isInteger(value) && value >= 0 && value <= max
   return (
     <section>
@@ -86,7 +106,7 @@ function Contact({ settings, update }: { settings: EngineSettings; update: (chan
       <label className="check">
         <input type="checkbox" checked={proactive.enabled}
           onChange={(event) => update({ proactive: { enabled: event.target.checked } })} />
-        서하가 먼저 메시지를 보내요
+        {josa(character, '이/가')} 먼저 메시지를 보내요
       </label>
       <label>하루에 먼저 보내는 횟수
         <input type="number" min={0} max={24} defaultValue={proactive.max_per_day} onBlur={(event) => {
@@ -114,7 +134,7 @@ function Contact({ settings, update }: { settings: EngineSettings; update: (chan
       <label className="check">
         <input type="checkbox" checked={calls.enabled}
           onChange={(event) => update({ calls: { enabled: event.target.checked } })} />
-        서하가 전화해도 돼요
+        {josa(character, '이/가')} 전화해도 돼요
       </label>
       {calls.enabled && (
         <>
@@ -148,10 +168,11 @@ function Contact({ settings, update }: { settings: EngineSettings; update: (chan
 function Wipe({ onClose, onError }: { onClose: () => void; onError: (message: string) => void }) {
   const [phrase, setPhrase] = useState('')
   const [clearKey, setClearKey] = useState(false)
+  const { character } = useNames()
   return (
     <Confirm title="모두 지울까요?" confirm="지우기" disabled={phrase !== WIPE_PHRASE} onCancel={onClose}
       onConfirm={() => void ask({ op: 'data.wipe', clearKey }, onError).then(onClose)}>
-      <p>대화, 기억, 서하와의 관계, 설정을 모두 지워요. 되돌릴 수 없어요. 검색 모델은 남아요. 필요하면 먼저 데이터를 내보내 주세요.</p>
+      <p>대화, 기억, {josa(character, '과/와')}의 관계, 설정을 모두 지워요. 되돌릴 수 없어요. 검색 모델은 남아요. 필요하면 먼저 데이터를 내보내 주세요.</p>
       <label className="check">
         <input type="checkbox" checked={clearKey} onChange={(event) => setClearKey(event.target.checked)} />
         API 키도 지우고 처음부터 시작

@@ -1,15 +1,17 @@
 /** 서재 > 캐릭터(screens.md 7절): 팩, 오버레이, 옷, 목소리. */
 import type { AppInfo, MainState, StudyRequest } from '../../../shared/ipc'
+import { josa } from '../../../shared/names'
+import { useNames } from '../../shared/names'
 import { ask } from './api'
 
 const PACK_ERRORS: Record<string, string> = {
   missing_pack_json: '폴더에 pack.json이 없어요.',
   format_unsupported: '이 앱이 읽지 못하는 팩 형식이에요.',
-  character_mismatch: 'pack.json의 character_id가 이 앱의 서하와 달라요.',
   path_escape: '팩 밖의 파일을 가리켜요.',
 }
 
-function packMessage(detail = ''): string {
+function packMessage(detail: string, name: string): string {
+  if (detail === 'character_mismatch') return `pack.json의 character_id가 이 앱의 ${josa(name, '과/와')} 달라요.`
   if (PACK_ERRORS[detail]) return PACK_ERRORS[detail]
   if (detail.startsWith('file_missing:')) return `파일이 없어요: ${detail.slice(13)}`
   if (detail.startsWith('schema:')) return `형식이 맞지 않아요: ${detail.slice(7)}`
@@ -32,6 +34,7 @@ type AppChanges = Extract<StudyRequest, { op: 'app.update' }>['changes']
 
 export function CharacterTab({ state, onError }: { state: MainState; onError: (message: string) => void }) {
   const { app, pack, overlay, voice } = state
+  const { character } = useNames()
   const change = (changes: AppChanges) => void ask({ op: 'app.update', changes }, onError)
   const run = (op: Extract<StudyRequest, { op: 'pack.choose' | 'pack.clear' | 'voice.choosePython' | 'voice.chooseExtra'
     | 'voice.chooseModel' | 'voice.chooseStt' }>['op']) => void ask({ op }, onError)
@@ -43,7 +46,7 @@ export function CharacterTab({ state, onError }: { state: MainState; onError: (m
         {pack.status === 'ok' && (
           <p>{pack.name} {pack.version}{pack.rights && <><br /><span className="note">{pack.rights}</span></>}</p>
         )}
-        {pack.status === 'invalid' && <p className="banner error">{packMessage(pack.detail)}</p>}
+        {pack.status === 'invalid' && <p className="banner error">{packMessage(pack.detail ?? '', character)}</p>}
         {pack.status === 'none' && <p className="note">팩이 없으면 그림 없이 메시지만 써요.</p>}
         {pack.dir && <p className="note">{pack.dir}</p>}
         <div className="row">
@@ -94,12 +97,13 @@ function Voice({ app, change, run }: {
   change: (changes: AppChanges) => void
   run: (op: 'voice.choosePython' | 'voice.chooseExtra' | 'voice.chooseModel' | 'voice.chooseStt') => void
 }) {
+  const { character } = useNames()
   return (
     <>
       <label className="check">
         <input type="checkbox" checked={app.voiceEnabled}
           onChange={(event) => change({ voiceEnabled: event.target.checked })} />
-        서하의 목소리 켜기 (NVIDIA 그래픽 카드 필요)
+        {character}의 목소리 켜기 (NVIDIA 그래픽 카드 필요)
       </label>
       <div className="row">
         <button type="button" onClick={() => run('voice.choosePython')}>파이썬 고르기</button>

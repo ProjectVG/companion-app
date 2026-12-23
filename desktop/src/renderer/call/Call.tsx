@@ -8,20 +8,28 @@ import { Player } from '../audio/player'
 import { AvatarFrame } from '../character/AvatarFrame'
 import { moodKey } from '../character/parts'
 import { useMainState } from '../shared/useCompanion'
+import { josa } from '../../shared/names'
+import { NamesContext } from '../shared/names'
 import { Closing, CLOSING_ASK, CLOSING_BYE } from './closing'
 import { openMic, tone } from './sound'
 import { Talk } from './talk'
 import { Uplink } from './uplink'
 
-/** 말이 없으면 서하가 먼저 묻는다. */
+/** 말이 없으면 캐릭터가 먼저 묻는다. */
 const SILENCE_MS = 8000
 const MAX_NUDGES = 2
 
 export function Call() {
   const state = useMainState()
+  const character = state?.app.characterName
+  useEffect(() => { if (character) document.title = `${josa(character, '과/와')} 통화` }, [character])
   if (!state) return <main className="call">연결하는 중…</main>
   if (state.call.phase !== 'active') return <main className="call">통화가 끝났어요</main>
-  return <Live key={state.call.sessionId} state={state} />
+  return (
+    <NamesContext value={{ character: state.app.characterName, app: state.app.appName }}>
+      <Live key={state.call.sessionId} state={state} />
+    </NamesContext>
+  )
 }
 
 function Live({ state }: { state: MainState }) {
@@ -105,7 +113,7 @@ function Live({ state }: { state: MainState }) {
     quiet: () => { flags.current.quietAt = performance.now() },
   })
 
-  // 서하의 답(통화 채널만).
+  // 캐릭터의 답(통화 채널만).
   useEffect(() => {
     const since = Date.parse(call.startedAt) - 2000
     const onEvents = (events: EngineEvent[]) => {
@@ -165,7 +173,7 @@ function Live({ state }: { state: MainState }) {
     }
   }, [call.direction])
 
-  // 밤 늦게는 서하가 먼저 마무리한다. 끝인사가 다 들리면 끊는다.
+  // 밤 늦게는 캐릭터가 먼저 마무리한다. 끝인사가 다 들리면 끊는다.
   const closing = useRef(new Closing())
   const goodbye = () => {
     flags.current.ending = true
@@ -196,9 +204,9 @@ function Live({ state }: { state: MainState }) {
         if (closing.current.heard(event.text, seconds) === 'bye') return goodbye()
         void talk.current!.heard(event.text)
       } else if (now.barged && !latest.current.call.prefs.headphones && ++now.emptyBarges >= 2) {
-        // 스피커 소리에 자꾸 끊기면 서하의 말이 끝난 뒤에 듣는다.
+        // 스피커 소리에 자꾸 끊기면 캐릭터의 말이 끝난 뒤에 듣는다.
         now.halfDuplex = true
-        setNotice('스피커 소리가 섞여서, 서하 말이 끝나면 들을게요. 헤드폰이면 아래에서 켜 주세요.')
+        setNotice(`스피커 소리가 섞여서, ${latest.current.app.characterName} 말이 끝나면 들을게요. 헤드폰이면 아래에서 켜 주세요.`)
       }
       now.barged = false
     },
@@ -283,13 +291,13 @@ function Live({ state }: { state: MainState }) {
   const hour = new Date().getHours()
   const light = hour >= 6 && hour < 17 ? 'day' : hour >= 17 && hour < 20 ? 'dusk' : 'night'
   const clock = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`
-  const status = ringing ? '거는 중…' : away ? '서하가 잠깐 자리를 비웠어요' : micError ? '' : prefs.talkMode === 'ptt'
+  const status = ringing ? '거는 중…' : away ? `${josa(state.app.characterName, '이/가')} 잠깐 자리를 비웠어요` : micError ? '' : prefs.talkMode === 'ptt'
     ? (holding ? '듣는 중' : '스페이스를 누르고 말하세요') : muted ? '음소거' : '듣는 중'
 
   return (
     <main className="call" data-video={call.video || undefined} data-place={place} data-light={light}>
       <header>
-        <h1>서하</h1>
+        <h1>{state.app.characterName}</h1>
         <p>{ringing ? status : clock}</p>
       </header>
       <Character video={call.video} state={state} level={() => player.current.level()} />

@@ -1,7 +1,8 @@
-/** 앱 뼈대(screens.md 1절): 왼쪽 레일, 머리글(서하가 지금 하는 일), 선택한 화면. */
+/** 앱 뼈대(screens.md 1절): 왼쪽 레일, 머리글(캐릭터가 지금 하는 일), 선택한 화면. */
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import type { Scene, Scenes } from '../../shared/visit'
 import { useMainState } from '../shared/useCompanion'
+import { NamesContext } from '../shared/names'
 import { Avatar } from '../shared/ui/Avatar'
 import { Icon } from '../shared/ui/Icon'
 import type { IconName } from '../shared/ui/icons'
@@ -70,11 +71,16 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [visiting, hasScenes])
 
+  const appName = state?.app.appName
+  useEffect(() => { if (appName) document.title = appName }, [appName])
+
   if (!state) return <main className="loading">불러오는 중…</main>
-  if (!state.app.onboarded) return <Onboarding state={state} />
+  const names = { character: state.app.characterName, app: state.app.appName }
+  if (!state.app.onboarded) return <NamesContext value={names}><Onboarding state={state} /></NamesContext>
   const unread = state.conversation.unread
   const profile = profilePhoto(scenes?.faces, state.presence.current?.outfit)
   return (
+    <NamesContext value={names}>
     <div className="app" data-connected={state.conversation.connected}>
       <nav className="rail" aria-label="화면">
         {SCREENS.filter((entry) => entry.id !== 'visit' || hasScenes).map((entry) => (<Fragment key={entry.id}>
@@ -105,7 +111,7 @@ export function App() {
             <div className="who">
               <Avatar src={profile} size={36} />
               <div>
-                <h1>서하</h1>
+                <h1>{names.character}</h1>
                 <p className="presence" data-testid="presence">{presenceText(state.presence.current)}</p>
               </div>
             </div>
@@ -156,5 +162,6 @@ export function App() {
           leaving={leaving} onLeave={left} />
       )}
     </div>
+    </NamesContext>
   )
 }

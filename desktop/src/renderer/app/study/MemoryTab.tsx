@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import type { DeletePreview, Memory } from '../../../shared/ipc'
 import { Confirm } from '../../shared/ui/Confirm'
+import { useNames } from '../../shared/names'
 import { ask, useLoaded } from './api'
 
 const KINDS: Record<string, string> = {
@@ -16,6 +17,7 @@ export function MemoryTab({ epoch, focusSeq, onClearFocus, onError }: {
   onError: (message: string) => void
 }) {
   const { data, reload } = useLoaded({ op: 'memory.list' }, epoch, onError)
+  const { character } = useNames()
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
   const [undo, setUndo] = useState<{ id: string; text: string } | null>(null)
   const [removing, setRemoving] = useState<{ memory: Memory; preview: DeletePreview } | null>(null)
@@ -77,7 +79,7 @@ export function MemoryTab({ epoch, focusSeq, onClearFocus, onError }: {
               <>
                 <span className="text">{memory.text}</span>
                 <span className="meta">
-                  {memory.evidence === 'char_self' ? '서하 자신에 대한 기억 · 이건 서하의 하루예요'
+                  {memory.evidence === 'char_self' ? `${character} 자신에 대한 기억 · 이건 ${character}의 하루예요`
                     : `${KINDS[memory.kind] ?? memory.kind} · 근거 말 ${memory.source_seqs.length}개`}
                   {memory.status === 'archived' && ' · 보관함'}
                 </span>

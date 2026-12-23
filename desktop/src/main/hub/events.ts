@@ -2,6 +2,7 @@
 import type { Spoken } from '../../shared/call'
 import type { EngineDelta, EngineEvent, Presence, SearchHit } from '../../shared/engine-types'
 import type { AppError, Page, Result, SendReceipt } from '../../shared/ipc'
+import { josa } from '../../shared/names'
 import { EngineClient } from '../clients/engine'
 import { EventConnection, type SseOptions } from '../clients/sse'
 import type { Store } from '../state/store'
@@ -181,14 +182,15 @@ export class EventHub {
   private async call(
     run: (client: EngineClient) => Promise<Record<string, unknown>>, expected: string,
   ): Promise<Result<Record<string, unknown>>> {
-    if (!this.client) return { ok: false, error: unavailable() }
+    const name = () => this.store.current.app.characterName
+    if (!this.client) return { ok: false, error: unavailable(name()) }
     try {
       const response = await run(this.client)
       if (response.type === expected) return { ok: true, data: response }
       return { ok: false, error: { code: 'engine_rejected', detail: String(response.code),
         retryable: false, userMessage: '지금은 처리할 수 없어요.', action: 'none' } }
     } catch {
-      return { ok: false, error: unavailable() }
+      return { ok: false, error: unavailable(name()) }
     }
   }
 
@@ -223,6 +225,6 @@ function done(result: Result<unknown>): Result<null> {
   return result.ok ? { ok: true, data: null } : result
 }
 
-function unavailable(): AppError {
-  return { code: 'engine_unavailable', retryable: true, userMessage: '서하가 아직 준비 중이에요.', action: 'retry' }
+function unavailable(name: string): AppError {
+  return { code: 'engine_unavailable', retryable: true, userMessage: `${josa(name, '이/가')} 아직 준비 중이에요.`, action: 'retry' }
 }

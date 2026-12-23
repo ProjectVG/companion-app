@@ -2,6 +2,7 @@ import { app, dialog, globalShortcut, Menu, nativeTheme, net, Notification, powe
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CHANNEL, type WindowKind } from '../shared/ipc'
+import { DEFAULT_APP_NAME } from '../shared/names'
 import type { CallPrefs } from '../shared/call'
 import { CallController } from './call/controller'
 import { loadConfig } from './config/env'
@@ -12,6 +13,7 @@ import { Logger } from './log/logger'
 import { ModelPreparer, modelsReady } from './models/prepare'
 import { Notifier } from './notify/notifier'
 import { loadPhotos } from './pack/photos'
+import { defaultCharacterName } from './pack/character'
 import { presenceLine } from '../shared/engine-types'
 import { overlayMenu } from './overlay/menu'
 import { OverlayController } from './overlay/controller'
@@ -83,6 +85,12 @@ async function main(): Promise<void> {
   const paths = { python: config.python, source: config.engineSource, dataDir: join(config.userData, 'engine') }
   const settings = new SettingsStore(join(config.userData, 'app-settings.json'))
   const secrets = new SecretStore(join(config.userData, 'secrets.bin'), safeStorage)
+
+  const fallbackName = defaultCharacterName(config.engineSource)
+  const names = () => ({
+    app: settings.current.appName ?? DEFAULT_APP_NAME,
+    character: settings.current.characterName || fallbackName,
+  })
 
   // 팩(읽기 전용). 서재에서 고른 폴더가 우선이고, 없으면 개발용 환경 변수.
   let pack: LoadedPack | null = null
@@ -178,6 +186,7 @@ async function main(): Promise<void> {
     // 알리기 직전에 한 번 더 묻는다. 5초 주기 확인 사이에 전체 화면이 될 수 있다.
     blocked: () => locked || detectFullscreen() || settings.current.doNotDisturb,
     enabled: () => settings.current.onboarded,
+    name: () => names().character,
     preview: () => settings.current.notificationPreview,
     lastNotified: () => settings.current.notifiedAt,
     remember: (at) => settings.update({ notifiedAt: at }),
@@ -202,7 +211,7 @@ async function main(): Promise<void> {
     blocked: () => locked || detectFullscreen() || settings.current.doNotDisturb,
     notify: () => {
       if (!Notification.isSupported()) return
-      const notification = new Notification({ title: '서하', body: '새 글이 올라왔어요' })
+      const notification = new Notification({ title: names().character, body: '새 글이 올라왔어요' })
       notification.on('click', () => windows.open('app'))
       notification.show()
     },
@@ -211,7 +220,7 @@ async function main(): Promise<void> {
 
   /** 전체 화면·잠금·방해 금지면 오버레이를 내려 두고 풀리면 다시 올린다. */
   function syncOverlay(): void {
-    // 통화 중에는 서하가 통화 창에 있다.
+    // 통화 중에는 캐릭터가 통화 창에 있다.
     overlay.setSuppressed(locked || fullscreen || settings.current.doNotDisturb)
     overlay.setAppWatching(watching())
   }
@@ -255,7 +264,7 @@ async function main(): Promise<void> {
       calls.refresh()
       hub.setAvailability({ voice_ready: calls.state.blocked === '' })
     },
-    // 서하가 전화할 수 있게 해 두었으면 내리지 않는다.
+    // 캐릭터가 전화할 수 있게 해 두었으면 내리지 않는다.
     keepAlive: () => overlay.isOpen || calls.state.phase !== 'idle' || callsAllowed,
     log: (event, detail) => logger.info(event, detail),
   })
@@ -305,11 +314,15 @@ async function main(): Promise<void> {
   })
 
   let callsAllowed = false
-  async function refreshCallsAllowed(): Promise<void> {
+  /** 엔진 설정 중 메인이 쓰는 값(전화 허용, 캐릭터 이름 사본)을 다시 읽는다. */
+  async function refreshEngineSettings(): Promise<void> {
     const result = await hub.control({ type: 'settings.get' }, 'settings.state')
     if (!result.ok) return
     callsAllowed = (result.data.calls as { enabled: boolean }).enabled
     if (callsAllowed) void voice.ensure()
+    const { name } = result.data.character as { name: string }
+    if (name !== settings.current.characterName) settings.update({ characterName: name })
+    await appChanged()
   }
 
   const callPrefs = (): CallPrefs => {
@@ -363,6 +376,7 @@ async function main(): Promise<void> {
     const current = settings.current
     nativeTheme.themeSource = current.theme
     store.replace('app', {
+      appName: names().app, characterName: names().character,
       onboarded: current.onboarded, hasKey: secrets.exists, model: current.model,
       notificationPreview: current.notificationPreview, doNotDisturb: current.doNotDisturb, theme: current.theme,
       version: app.getVersion(), openChat, feedNotification: current.feedNotification,
@@ -443,7 +457,7 @@ async function main(): Promise<void> {
       return !!target
     },
     saveDiagnostics: async () => {
-      const target = await askSavePath(`seoha-diagnostics-${new Date().toISOString().slice(0, 10)}.zip`)
+      const target = await askSavePath(`companion-diagnostics-${new Date().toISOString().slice(0, 10)}.zip`)
       if (!target) return false
       await exportDiagnostics(target, {
         logs: config.logs, settings: settings.current,
@@ -467,13 +481,13 @@ async function main(): Promise<void> {
   const visit = new Visit(hub, () => ({
     ...loadScenes(packDir(), 'default', (detail) => logger.warn('pack.invalid', { detail })),
     avatar: pack?.modelUrl ? { modelUrl: pack.modelUrl, avatarMap: pack.avatarMap } : null,
-  }))
+  }), () => names().character)
 
   registerHandlers({
     restartEngine: () => supervisor.start(),
     windows, store, hub, models, settings, study, visit, feed, seen: () => notifier.seen(), overlay, voice,
     calls, callPrefs: saveCallPrefs,
-    engineSettingsChanged: () => void refreshCallsAllowed(),
+    engineSettingsChanged: () => void refreshEngineSettings(),
     overlayConfig: () => ({ modelUrl: pack?.modelUrl ?? null, avatarMap: pack?.avatarMap ?? null }),
     openApp: () => {
       openChat += 1
@@ -522,7 +536,7 @@ async function main(): Promise<void> {
   supervisor.on('status', (status) => {
     if (status.phase === 'ready') {
       overlay.engineReady()
-      void refreshCallsAllowed()
+      void refreshEngineSettings()
     }
   })
 
@@ -551,6 +565,7 @@ async function main(): Promise<void> {
   })
 
   tray = createTray(windows, {
+    appName: () => names().app,
     presence: () => presenceLine(store.current.presence.current),
     toggleOverlay: () => overlay.toggle(),
     voiceEnabled: () => settings.current.voiceEnabled,

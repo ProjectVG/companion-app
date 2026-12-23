@@ -9,6 +9,10 @@ import { z } from 'zod'
 const schema = z.object({
   version: z.literal(1).default(1),
   onboarded: z.boolean().default(false),
+  /** null이면 기본 앱 이름(shared/names.ts). */
+  appName: z.string().min(1).max(20).nullable().default(null).catch(null),
+  /** 엔진 설정 character.name의 사본. 엔진이 뜨기 전 화면에 쓰고, 엔진 값이 항상 우선이다. */
+  characterName: z.string().max(12).default('').catch(''),
   /** 실제 응답에 쓰는 OpenAI 모델 ID. 비어 있으면 모델을 연결하지 않는다. */
   model: z.string().regex(/^[\w.:-]{0,100}$/).default('gpt-6.2-sol'),
   notificationPreview: z.boolean().default(false),
@@ -39,7 +43,7 @@ const schema = z.object({
   overlayPosition: z.object({ x: z.number(), y: z.number() }).nullable().default(null),
   overlayDock: z.enum(['', 'left', 'right']).default(''),
   overlayGreeted: z.boolean().default(false),
-  /** 마지막으로 알린 서하 말의 시각. */
+  /** 마지막으로 알린 캐릭터 말의 시각. */
   notifiedAt: z.string().max(40).default(''),
   feedNotification: z.boolean().default(false),
   /** 피드를 마지막으로 본 새 글의 시각. */

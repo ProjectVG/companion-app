@@ -1,6 +1,7 @@
 /** 아바타 문서를 담는 틀. 뜨기 전이나 실패하면 보이지 않으므로 부르는 쪽이 정지 그림을 함께 둔다. */
 import { useEffect, useRef, useState } from 'react'
 import { fromAvatar, type AvatarModel, type ToAvatar } from '../../shared/avatar'
+import { useNames } from '../shared/names'
 
 /** 창 문서(app/index.html 등) 기준의 주소. */
 const AVATAR_PAGE = '../avatar/avatar.html'
@@ -16,6 +17,7 @@ export function AvatarFrame({ model, state, speech, onReady }: {
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [ready, setReady] = useState(false)
+  const { character } = useNames()
   const send = (message: ToAvatar) => frame.current?.contentWindow?.postMessage(message, '*')
 
   useEffect(() => {
@@ -52,7 +54,7 @@ export function AvatarFrame({ model, state, speech, onReady }: {
 
   return (
     <iframe ref={frame} className="avatar-frame" data-testid="avatar-frame" data-ready={ready} src={AVATAR_PAGE}
-      title="서하" tabIndex={-1} onLoad={() => send({ type: 'load', ...model })}
+      title={character} tabIndex={-1} onLoad={() => send({ type: 'load', ...model })}
       style={{ border: 0, background: 'transparent', colorScheme: 'normal', width: '100%', height: '100%',
         visibility: ready ? 'visible' : 'hidden' }} />
   )

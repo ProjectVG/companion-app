@@ -1,5 +1,5 @@
 /**
- * 서하의 말을 PC 알림으로 알린다(screens.md 9절, DESK-06·09).
+ * 캐릭터의 말을 PC 알림으로 알린다(screens.md 9절, DESK-06·09).
  * - 대화 창을 보고 있으면 알리지 않는다.
  * - 방해 금지·잠금·전체 화면 동안에는 미뤘다가 풀리면 한 번 알린다.
  * - 이미 알린 시각(notifiedAt)을 저장해 다시 켜도 같은 말을 두 번 알리지 않는다.
@@ -9,6 +9,8 @@ import type { EngineEvent } from '../../shared/engine-types'
 
 export interface NotifierDeps {
   show(title: string, body: string): void
+  /** 지금 쓰는 캐릭터 이름. */
+  name(): string
   /** 대화 창을 보고 있는가. */
   watching(): boolean
   /** 방해 금지, 잠금, 전체 화면. */
@@ -63,8 +65,9 @@ export class Notifier {
     if (!this.held.length || this.gathering || this.deps.blocked()) return
     const texts = this.held
     this.held = []
-    if (texts.length > 1) this.deps.show('서하', `서하에게서 메시지 ${texts.length}개`)
-    else this.deps.show('서하', this.deps.preview() ? texts[0]! : '새 메시지')
+    const name = this.deps.name()
+    if (texts.length > 1) this.deps.show(name, `${name}에게서 메시지 ${texts.length}개`)
+    else this.deps.show(name, this.deps.preview() ? texts[0]! : '새 메시지')
   }
 
   /** 대화를 봤으면 미뤄 둔 알림은 필요 없다. */

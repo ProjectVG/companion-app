@@ -1,6 +1,7 @@
 /** 렌더러가 보낸 인자 검사와 채널별 허용 창. */
 import { z } from 'zod'
 import { CHANNEL, type WindowKind } from '../../shared/ipc'
+import { validAppName, validName } from '../../shared/names'
 
 const id = z.string().min(1).max(100)
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
@@ -20,6 +21,7 @@ export const studyRequest = z.discriminatedUnion('op', [
       usage: z.strictObject({ daily_call_limit: z.int().min(0).max(100_000) }),
       world: z.strictObject({ reply_pace: z.enum(['realistic', 'fast']) }),
       calls: z.strictObject({ enabled: z.boolean(), from: hhmm, to: hhmm, video: z.boolean() }).partial(),
+      character: z.strictObject({ name: z.string().refine((name) => validName(name) === name).nullable() }),
     }).partial(),
   }),
   z.strictObject({
@@ -29,7 +31,8 @@ export const studyRequest = z.discriminatedUnion('op', [
       feedNotification: z.boolean(), sttComputeType: z.enum(['int8_float16', 'float16']),
       voiceEnabled: z.boolean(), voiceSpeaker: z.string().max(100), voiceVolume: z.number().min(0).max(1),
       voiceSpeed: z.number().min(0.9).max(1.1), overlayScale: z.number().min(0.6).max(1.4),
-      overlayOnTop: z.boolean(), overlayOutfit: z.string().max(60) }).partial(),
+      overlayOnTop: z.boolean(), overlayOutfit: z.string().max(60),
+      appName: z.string().refine((name) => validAppName(name) === name).nullable() }).partial(),
   }),
   z.strictObject({ op: z.literal('key.save'), key: z.string().min(8).max(500).regex(/^\S+$/) }),
   z.strictObject({ op: z.literal('data.wipe'), clearKey: z.boolean() }),

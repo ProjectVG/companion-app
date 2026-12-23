@@ -85,17 +85,18 @@ export class Study {
       case 'data.export': {
         const result = await hub.control({ type: 'data.export' }, 'data.export')
         if (!result.ok) return result
-        return ok(await this.deps.saveJson(`seoha-data-${new Date().toISOString().slice(0, 10)}.json`, result.data))
+        return ok(await this.deps.saveJson(`companion-data-${new Date().toISOString().slice(0, 10)}.json`, result.data))
       }
       case 'data.wipe': {
         await this.deps.endSessions?.()
         const result = await hub.control({ type: 'data.wipe', confirm: 'DELETE_ALL' }, 'data.wiped')
         if (!result.ok) return result
         this.deps.wiped()
-        settings.update({ draft: '', notifiedAt: '' })
+        // 엔진의 캐릭터 이름은 기본값으로 돌아간다. 앱 이름은 처음부터 시작할 때만 되돌린다.
+        settings.update({ draft: '', notifiedAt: '', characterName: '' })
         if (request.clearKey) {
           secrets.clear()
-          settings.update({ onboarded: false })
+          settings.update({ onboarded: false, appName: null })
           this.deps.reconnect()
         }
         this.deps.appChanged()
