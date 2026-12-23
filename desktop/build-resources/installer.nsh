@@ -3,6 +3,6 @@
 ; 업데이트 중의 제거에서는 두고, 사용자가 지울 때만 없앤다.
 !macro customUnInstall
   ${ifNot} ${isUpdated}
-    RMDir /r "$LOCALAPPDATA\seoha-companion-desktop-updater"
+    RMDir /r "$LOCALAPPDATA\companion-desktop-updater"
   ${endIf}
 !macroend

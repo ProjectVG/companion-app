@@ -2,6 +2,7 @@ import { app, dialog, globalShortcut, Menu, nativeTheme, net, Notification, powe
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CHANNEL, type WindowKind } from '../shared/ipc'
+import { APP_ID, INSTALL_GUID } from '../shared/install'
 import { DEFAULT_APP_NAME } from '../shared/names'
 import type { CallPrefs } from '../shared/call'
 import { CallController } from './call/controller'
@@ -31,6 +32,8 @@ import { engineLaunch, modelsDir, modelsLaunch, type Responder } from './supervi
 import { cleanupOrphan, recordEngine } from './supervisor/orphan'
 import { ProcessSupervisor } from './supervisor/process'
 import { fullscreenDetector } from './system/fullscreen'
+import { shortcutName } from './system/registry'
+import { syncShortcuts } from './system/shortcuts'
 import { windowProbe } from './system/windows'
 import { createTray } from './system/tray'
 import { Visit } from './visit/visit'
@@ -49,7 +52,7 @@ const config = loadConfig(process.env, {
 // Electron 자체 캐시와 엔진 데이터를 나눈다. 단일 인스턴스 잠금도 이 경로를 따른다.
 app.setPath('userData', join(config.userData, 'shell'))
 // Windows 알림에 필요한 앱 식별자.
-app.setAppUserModelId('com.projectvg.seoha')
+app.setAppUserModelId(APP_ID)
 registerPackScheme()
 
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -372,8 +375,31 @@ async function main(): Promise<void> {
     changed: () => syncOverlay(),
   })
 
+  /** 설치본에서만 바로가기 이름을 앱 이름에 맞춘다(시작할 때와 앱 이름을 바꿀 때). */
+  let shortcutWanted = ''
+  function syncShortcutName(): void {
+    const wanted = names().app
+    if (!app.isPackaged || wanted === shortcutWanted) return
+    shortcutWanted = wanted
+    try {
+      const registry = shortcutName(INSTALL_GUID)
+      const result = syncShortcuts(wanted, {
+        folders: [join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'), app.getPath('desktop')],
+        exe: process.execPath,
+        read: registry.read,
+        write: registry.write,
+        target: (path) => shell.readShortcutLink(path).target,
+      })
+      // 사용자가 지은 이름은 로그에 남기지 않는다.
+      if (result === 'conflict' || result === 'failed') logger.warn('shortcut.rename.failed', { detail: result })
+    } catch (error) {
+      logger.warn('shortcut.rename.failed', { detail: error instanceof Error ? error.name : 'unknown' })
+    }
+  }
+
   async function appChanged(): Promise<void> {
     const current = settings.current
+    syncShortcutName()
     nativeTheme.themeSource = current.theme
     store.replace('app', {
       appName: names().app, characterName: names().character,
@@ -564,7 +590,8 @@ async function main(): Promise<void> {
     })
   })
 
-  tray = createTray(windows, {
+  const icon = app.isPackaged ? join(process.resourcesPath, 'icon.ico') : join(app.getAppPath(), 'build-resources', 'icon.ico')
+  tray = createTray(windows, icon, {
     appName: () => names().app,
     presence: () => presenceLine(store.current.presence.current),
     toggleOverlay: () => overlay.toggle(),

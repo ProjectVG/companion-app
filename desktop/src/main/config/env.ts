@@ -18,10 +18,10 @@ export interface Config {
 export function loadConfig(env: NodeJS.ProcessEnv, dirs: {
   appData: string; localAppData: string; appPath: string; resources: string; packaged: boolean
 }): Config {
-  const userData = env.COMPANION_USER_DATA || join(dirs.appData, 'SeohaCompanion')
+  const userData = env.COMPANION_USER_DATA || join(dirs.appData, 'ProjectVG Companion')
   return {
     userData,
-    logs: env.COMPANION_USER_DATA ? join(userData, 'logs') : join(dirs.localAppData, 'SeohaCompanion', 'logs'),
+    logs: env.COMPANION_USER_DATA ? join(userData, 'logs') : join(dirs.localAppData, 'ProjectVG Companion', 'logs'),
     python: dirs.packaged ? join(dirs.resources, 'python', 'python.exe') : env.COMPANION_PYTHON || 'python',
     engineSource: dirs.packaged ? join(dirs.resources, 'engine', 'src')
       : env.COMPANION_ENGINE_SRC || join(dirs.appPath, '..', 'engine', 'src'),
