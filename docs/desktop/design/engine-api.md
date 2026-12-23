@@ -30,6 +30,7 @@
 | `calls.enabled` | false | bool |
 | `calls.from` / `calls.to` | `"20:00"` / `"23:00"` | `"HH:MM"` |
 | `calls.video` | false | bool (서하가 영상 통화로 걸어도 되는지) |
+| `character.name` | 페르소나 파일의 `name` | 1~12자 문자열 또는 null(기본으로). 주변 사람 이름이면 `name_conflict`. `settings.state`는 `{name, former}`를 주며 `former`는 요청으로 받지 않는다([이름 바꾸기](names.md) 3절) |
 
 새 요청 종류 한눈에:
 

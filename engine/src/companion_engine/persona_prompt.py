@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
+from .character import josa
+
 WEEKDAYS = "월화수목금토일"
 
 LEGACY_RULES = """[대화 규칙]
@@ -39,7 +41,7 @@ RULES = """[대화 규칙]
 
 # Short reminder placed after the conversation history (character-card "post_history_instructions" slot):
 # system-prompt influence fades as a dialog grows (persona-research L6). Only used when anchor=True.
-ANCHOR = ("[다시 확인] 너는 {name}다. 설정의 말투와 길이를 지키고, 비서처럼 말하지 않는다. "
+ANCHOR = ("[다시 확인] 너는 {name}. 설정의 말투와 길이를 지키고, 비서처럼 말하지 않는다. "
           "설정에 없는 네 과거를 새로 확정하지 않는다. 가치관에 안 맞으면 동의하지 않는다.")
 
 
@@ -148,6 +150,6 @@ def build_messages(character: dict, recall_text: str, now: datetime, history: li
     for h in history:
         msgs.append({"role": "user" if h["speaker"] == "user" else "assistant", "content": h["text"]})
     if anchor and character.get("format", 1) >= 2 and history:
-        msgs.append({"role": "system", "content": ANCHOR.format(name=character["name"])})
+        msgs.append({"role": "system", "content": ANCHOR.format(name=josa(character["name"], "이다/다"))})
     msgs.append({"role": "user", "content": user_text})
     return msgs

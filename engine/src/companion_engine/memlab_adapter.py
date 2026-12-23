@@ -202,13 +202,17 @@ class MemlabMemory:
         self.engine = MemoryEngine(self.store, ModelBridge(responder), embedder,
                                    config or Config(), reranker=reranker)
         if persona:
-            from .persona_prompt import persona_facts
-            self.engine.set_persona(character_id, {
-                "name": persona["name"], "facts": persona_facts(persona)})
+            self.set_persona(persona)
         if search is not None:
             # 검색만 대체한다. 기존 데이터를 대체 구현에도 채우려고 색인을 한 번 다시 만든다.
             self.engine.index = SubstitutedIndex(self.engine.index, search)
             self.engine.rebuild_index()
+
+    def set_persona(self, persona):
+        """설정 대조(MW-19)에 쓰는 캐릭터 설정. 시작할 때와 이름을 바꾼 뒤에 다시 부른다."""
+        from .persona_prompt import persona_facts
+        self.engine.set_persona(self.character_id, {
+            "name": persona["name"], "facts": persona_facts(persona)})
 
     # MemoryBackend 계약
 
