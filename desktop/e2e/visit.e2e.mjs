@@ -34,7 +34,7 @@ const withModel = Boolean(values.model)
 
 const app = await _electron.launch({
   executablePath: electron, args: [root, '--mute-audio'], cwd: root,
-  env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_PACK_DIR: tmpPack,
+  env: { ...process.env, COMPANION_FEATURES: 'all', COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_PACK_DIR: tmpPack,
     COMPANION_VISIT_FORCE: force({ light: 'day' }), COMPANION_TEST_DISPLAY: process.env.COMPANION_TEST_DISPLAY ?? 'secondary' },
 })
 let page

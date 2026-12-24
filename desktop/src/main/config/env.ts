@@ -1,5 +1,6 @@
 /** 개발·실측용 환경 변수. */
 import { join } from 'node:path'
+import { readFeatures, type Features } from '../../shared/features'
 
 export interface Config {
   userData: string
@@ -11,6 +12,7 @@ export interface Config {
   packDir: string | null
   model: string | null
   openWindows: string[]
+  features: Features
   /** 음성 서버. engine이 fake면 설정과 관계없이 가짜 TTS를 쓴다(시험·실측). */
   voice: { source: string; engine: 'qwen3' | 'fake'; python: string; extraPath: string; sttModelDir: string }
 }
@@ -29,6 +31,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, dirs: {
     packDir: env.COMPANION_PACK_DIR || null,
     model: env.COMPANION_L2D_MODEL || null,
     openWindows: (env.COMPANION_OPEN_WINDOWS ?? '').split(',').map((name) => name.trim()).filter(Boolean),
+    features: readFeatures(env.COMPANION_FEATURES),
     voice: {
       source: dirs.packaged ? join(dirs.resources, 'voice')
         : env.COMPANION_VOICE_SRC || join(dirs.appPath, '..', 'voice', 'src'),

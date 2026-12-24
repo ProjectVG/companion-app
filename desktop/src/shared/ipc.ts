@@ -2,6 +2,7 @@
 import type { CallPrefs, CallState, Heard, CallEntry, ListenFlags, Spoken } from './call'
 import type { EngineDelta, EngineEvent, Presence, SearchHit } from './engine-types'
 import type { VisitApi } from './visit'
+import type { Features } from './features'
 import type { FeedRequest, FeedResults } from './feed'
 import type { AvatarMap } from './pack-schema'
 
@@ -239,6 +240,7 @@ export interface StudyApi {
 }
 
 export interface MainState {
+  features: Features
   app: AppInfo
   models: ModelsState
   engine: { phase: EnginePhase; detail?: string; memoryReady: boolean; sessionEpoch: string | null }

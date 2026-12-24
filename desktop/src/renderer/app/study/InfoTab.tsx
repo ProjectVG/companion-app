@@ -3,9 +3,9 @@ import { useState } from 'react'
 import { useNames } from '../../shared/names'
 import { ask } from './api'
 
-export const aiNotice = (name: string): string => `${name}의 말은 AI 모델이 만들어요. ${name}의 SNS와 사진은 이 앱 안에서만 보여요.`
+export const aiNotice = (name: string, feed: boolean): string => `${name}의 말은 AI 모델이 만들어요. ${name}의 ${feed ? 'SNS와 사진은' : '사진은'} 이 앱 안에서만 보여요.`
 
-export function InfoTab({ version, onError }: { version: string; onError: (message: string) => void }) {
+export function InfoTab({ version, feed, onError }: { version: string; feed: boolean; onError: (message: string) => void }) {
   const [status, setStatus] = useState('')
   const { character } = useNames()
   return (
@@ -14,7 +14,7 @@ export function InfoTab({ version, onError }: { version: string; onError: (messa
         <span>버전 {version}</span>
         <button type="button" onClick={() => void ask({ op: 'releases.open' }, onError)}>새 버전 확인</button>
       </div>
-      <p>이 앱은 AI 모델로 {character}의 말을 만들어요. {aiNotice(character)}</p>
+      <p>이 앱은 AI 모델로 {character}의 말을 만들어요. {aiNotice(character, feed)}</p>
       <div className="row">
         <button type="button" onClick={() => void ask({ op: 'folder.open' }, onError)}>데이터 폴더 열기</button>
         <button type="button" onClick={() => void ask({ op: 'diagnostics.export' }, onError)

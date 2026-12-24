@@ -18,16 +18,17 @@ Python은 PATH의 `python`을 쓰고 엔진 소스는 `../engine/src`다. 응답
 | `COMPANION_USER_DATA` | 데이터·로그 폴더(기본 `%APPDATA%\ProjectVG Companion`) |
 | `COMPANION_RESPONDER` | 비우면 저장한 키·모델과 검색 모델이 있을 때 OpenAI, 없으면 미연결. 개발·시험용 `echo`(모의 응답), `none` |
 | `COMPANION_PACK_DIR`, `COMPANION_L2D_MODEL` | 캐릭터 팩 폴더(피드의 첫 글·사진, 오버레이 시험 모델)와 그 안의 model3.json 상대 경로. 시험 팩은 `../engine/tests/fixtures/pack` |
-| `COMPANION_OPEN_WINDOWS` | 시작할 때 함께 열 창(`overlay,call,ringing`). 트레이 메뉴로도 연다 |
+| `COMPANION_FEATURES` | 감춘 기능 켜기. `all` 또는 `feed,visit,together,video`. 비우면 대화만([기능 플래그](../docs/desktop/design/features.md)) |
+| `COMPANION_OPEN_WINDOWS` | 시작할 때 함께 열 창(`overlay,call,ringing`). `overlay`는 `together`가 켜져 있어야 열린다 |
 
 Cubism Core와 모델은 커밋하지 않는다(`vendor/`는 git 제외).
 
 ## 놀러 가기 (R6)
 
-`COMPANION_PACK_DIR`의 팩에 `scenes/{shop,home}/scene.json`과 배경이 있으면 레일에 "놀러 가기"(Ctrl+4)가 보입니다. 저장소의 시험 팩은 `tests/fixtures/scene-pack`(단색 도형)입니다.
+`COMPANION_PACK_DIR`의 팩에 `scenes/{shop,home}/scene.json`과 배경이 있고 `COMPANION_FEATURES`에 `visit`이 켜져 있으면 레일에 "놀러 가기"가 보입니다. 저장소의 시험 팩은 `tests/fixtures/scene-pack`(단색 도형)입니다.
 
 ```powershell
-$env:COMPANION_PACK_DIR = "$PWD\tests\fixtures\scene-pack"; $env:COMPANION_RESPONDER = "echo"; npm run dev
+$env:COMPANION_PACK_DIR = "$PWD\tests\fixtures\scene-pack"; $env:COMPANION_RESPONDER = "echo"; $env:COMPANION_FEATURES = "all"; npm run dev
 ```
 
 가게는 서하의 일과상 가게에 있을 때(화~일 11~22시)만 열리고, 집은 친밀도 0.5부터 열립니다.

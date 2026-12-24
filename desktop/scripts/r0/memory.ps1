@@ -2,6 +2,7 @@
 #   pwsh scripts/r0/memory.ps1 -DataDir <임시 폴더> [-Pack <팩 폴더> -Model <상대 경로>] [-Seconds 30]
 param([Parameter(Mandatory)][string]$DataDir, [string]$Pack = '', [string]$Model = '', [int]$Seconds = 30)
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
+$env:COMPANION_FEATURES = 'all'
 $env:COMPANION_USER_DATA = $DataDir
 $env:COMPANION_PACK_DIR = $Pack
 $env:COMPANION_L2D_MODEL = $Model

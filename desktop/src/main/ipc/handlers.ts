@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron'
 import type { z } from 'zod'
+import type { Features } from '../../shared/features'
 import type { CallPrefs } from '../../shared/call'
 import type { CallController } from '../call/controller'
 import { CHANNEL, type AppError, type OverlayConfig, type Result } from '../../shared/ipc'
@@ -23,6 +24,7 @@ export function registerHandlers(deps: {
   windows: WindowManager; store: Store; hub: EventHub; models: ModelPreparer; settings: SettingsStore; study: Study; visit: Visit; seen: () => void; restartEngine: () => void; feed: Feed
   overlay: OverlayController; voice: VoiceService; calls: CallController; callPrefs: (change: Partial<CallPrefs>) => void; overlayConfig: () => OverlayConfig; openApp: () => void; overlayMenu: () => void
   engineSettingsChanged: () => void
+  features: Features
 }): void {
   const { windows, store, hub } = deps
 
@@ -55,8 +57,10 @@ export function registerHandlers(deps: {
     if ((request.op === 'engine.update' || request.op === 'data.wipe') && result.ok) deps.engineSettingsChanged()
     return result
   })
-  handle(CHANNEL.visit, (request) => deps.visit.handle(request))
-  handle(CHANNEL.feed, (request) => deps.feed.handle(request))
+  handle(CHANNEL.visit, (request) =>
+    // 장면 목록에는 프로필 얼굴이 들어 있어 놀러 가기를 감춰도 읽는다.
+    deps.features.visit || request.op === 'scenes' ? deps.visit.handle(request) : { ok: false, error: refused })
+  handle(CHANNEL.feed, (request) => deps.features.feed ? deps.feed.handle(request) : { ok: false, error: refused })
   handle(CHANNEL.convSeen, () => {
     hub.seen()
     deps.seen()
@@ -79,7 +83,8 @@ export function registerHandlers(deps: {
     run()
     return { ok: true, data: null }
   }
-  handle(CHANNEL.overlayToggle, () => done(() => deps.overlay.toggle()))
+  handle(CHANNEL.overlayToggle, () => deps.features.together
+    ? done(() => deps.overlay.toggle()) : { ok: false, error: refused })
   handle(CHANNEL.overlayHide, () => done(() => deps.overlay.hide()))
   handle(CHANNEL.overlayDrag, ({ phase }) => done(() => deps.overlay.drag(phase)))
   handle(CHANNEL.overlayScale, ({ scale }) => done(() => deps.overlay.setScale(scale)))

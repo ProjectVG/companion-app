@@ -63,6 +63,7 @@ _SETTING_DEFAULTS = {
     "calls": {"enabled": False, "from": "20:00", "to": "23:00", "video": False},
     "character": {"name": None, "former": []},      # name이 None이면 페르소나 파일의 이름
 }
+FEATURES = frozenset({"feed", "video"})      # 앱이 감추면 엔진도 쉬는 기능
 _AVAILABILITY_FIELDS = ("dnd", "locked", "fullscreen", "voice_ready")
 _OVERDUE = timedelta(minutes=10)    # 답할 시각을 이만큼 넘겼으면 꺼져 있던 것으로 본다.
 RETRY_DELAYS = (60, 300, 900)       # 일시 실패 자동 재예약(초). 그 뒤로는 마지막 값을 되풀이한다.
@@ -122,7 +123,7 @@ class Companion(VisitControls):
                  clock=_local_now, app_version=APP_VERSION, memory_factory=None, usage_meter: UsageMeter | None = None,
                  storage_factory=None, emotion_model=None, relationship_model=None,
                  proactive_policy=None, context_assembler=None, turn_stages=(), reply_stages=(),
-                 first_meeting=False, rng=None, planner=None, pack_dir=None):
+                 first_meeting=False, rng=None, planner=None, pack_dir=None, disabled=()):
         """memory_factory(clock) -> MemoryBackend, storage_factory(db_path) -> CompanionStorage.
 
         둘 다 주지 않으면 SQLite 파일 하나에 기본 기억(NativeMemory)을 둔다.
@@ -132,8 +133,13 @@ class Companion(VisitControls):
         first_meeting=True면 대화가 없을 때(첫 실행·전체 삭제 직후) 캐릭터가 인사를 남긴다.
         rng는 사람 속도 시간을 뽑는 난수(시험용)다.
         pack_dir는 캐릭터 팩 폴더다(장면의 물건 설명, 사진 목록). 읽기만 하며, 없거나 잘못되면 사진 없이 돈다.
+        disabled는 앱이 감춘 기능(FEATURES)이다. feed면 글을 만들지도 올리지도 말하지도 않고,
+        video면 영상으로 전화하지 않는다. 이미 저장한 것은 지우지 않는다.
         planner.plan(brief)은 하루 계획을 만드는 모델 호출이고, 없으면 캐릭터의 문장 목록을 쓴다.
         """
+        self.disabled = frozenset(disabled)
+        if unknown := self.disabled - FEATURES:
+            raise ValueError(f"unknown features: {sorted(unknown)}")
         self.usage_meter = usage_meter
         self.memory_factory = memory_factory
         self.db_path = db_path
@@ -200,18 +206,23 @@ class Companion(VisitControls):
         if self.first_meeting and self.routine is not None:
             self.engine.send_greeting(self._greeting())
         self._visit_job = None
-        self.sns.seed()
+        if "feed" not in self.disabled:
+            self.sns.seed()
 
     # SNS(L8)
 
     def advance_feed(self):
         """게시 시각이 된 글·댓글을 올리고 답 댓글을 만든다. 작업자가 부른다."""
+        if "feed" in self.disabled:
+            return
         try:
             self.sns.advance()
         except Exception as error:  # noqa: BLE001 - 피드가 실패해도 대화는 계속한다.
             log.warning("feed failed (%s)", type(error).__name__)
 
     def refresh_feed(self):
+        if "feed" in self.disabled:
+            return
         try:
             self.sns.refresh()
         except Exception as error:  # noqa: BLE001
@@ -219,7 +230,7 @@ class Companion(VisitControls):
 
     def _add_feed_note(self, context, turn):
         """채널 입력에만 최근 좋아요·댓글을 덧붙인다. direct 맥락은 바꾸지 않는다."""
-        if not turn.get("channel") or "channel_instruction" not in context:
+        if "feed" in self.disabled or not turn.get("channel") or "channel_instruction" not in context:
             return
         with self.gate.lock:
             note = self.sns.context_note()
@@ -875,6 +886,7 @@ class Companion(VisitControls):
                                   availability=self.availability, routine=self.routine,
                                   closeness=self.sns._closeness)
         if video is not None:
+            video = video and "video" not in self.disabled
             self._publish(self.engine.record(
                 "call.ringing", session_id=f"s-{self.engine.last_seq + 1}", video=video, reason="daily"))
 

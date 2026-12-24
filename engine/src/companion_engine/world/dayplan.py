@@ -223,7 +223,7 @@ JSON만 반환한다: {"days": [{"date": "YYYY-MM-DD", "happenings": [{"at": "15
 "npc_comments": [{"at": "12:40", "author": "지은", "text": "..."}]}]}]}"""
 
 
-def build_brief(character, routine, days, tz, *, recent, tags, catch_up):
+def build_brief(character, routine, days, tz, *, recent, tags, catch_up, posts=True):
     persona = character.get("persona") or {}
     return {
         "character": {key: persona.get(key) for key in
@@ -233,8 +233,8 @@ def build_brief(character, routine, days, tz, *, recent, tags, catch_up):
         "recent": list(recent),
         "min_happenings": 1 if catch_up else 2,
         "max_happenings": 2 if catch_up else 5,
-        "max_posts": MAX_POSTS,
-        "max_posts_total": CATCH_UP_POSTS if catch_up else MAX_POSTS,
+        "max_posts": MAX_POSTS if posts else 0,
+        "max_posts_total": (CATCH_UP_POSTS if catch_up else MAX_POSTS) if posts else 0,
         "days": [{"date": day.isoformat(), "weekday": "월화수목금토일"[day.weekday()],
                   "weather": weather_for(day),
                   "awake": _compact(awake_slots(routine, day, tz, step=60))} for day in days],

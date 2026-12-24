@@ -17,6 +17,8 @@
 | 말풍선은 말을 자르지 않는다. 옆 배치는 폭 220px 이상일 때만 | 글을 자르면 대화가 깨짐, 좁은 세로 띠는 읽기 어려움 | 줄임표, 120px 옆 배치 |
 | CI(GitHub Actions, windows): engine·desktop·e2e(messenger, visit, overlay `--no-model`) | PR마다 자동 검증. Live2D·Cubism Core는 CI에 넣을 수 없음 | overlay 전체 E2E를 CI에(모델 필요) |
 
+**지금 초점(2026-12-24 소유자 결정):** 대화(메시지와 음성 통화)에 집중한다. 피드·놀러 가기·같이 있기·영상 통화는 [기능 플래그](design/features.md)로 감췄다. 아래의 Live2D 외주와 놀러 가기 소리 결정은 급하지 않다.
+
 ## 현재 상태 (2026-12-22 확인)
 | 항목 | 상태 |
 |---|---|

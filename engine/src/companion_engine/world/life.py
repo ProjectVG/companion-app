@@ -166,7 +166,8 @@ class DayLife:
             tags = self.photos.tags if self.photos else set()
             try:
                 brief = dayplan.build_brief(companion.character, self.routine, days, tz,
-                                            recent=recent, tags=tags, catch_up=catch_up)
+                                            recent=recent, tags=tags, catch_up=catch_up,
+                                            posts="feed" not in companion.disabled)
                 raw = dayplan.planned_days(self.planner.plan(brief), days)
             except Exception as error:  # noqa: BLE001 - 오프라인·상한·형식 오류. 원문을 남기지 않는다.
                 log.warning("day plan generation failed (%s)", type(error).__name__)
@@ -185,6 +186,8 @@ class DayLife:
             plan = answered.get(day) or dayplan.template_day(
                 companion.character, self.routine, day, tz, recent=used,
                 happenings=1 if catch_up else 2, message=False if catch_up else None)
+            if "feed" in companion.disabled:
+                plan["posts"] = []
             used += _lines(plan)
             plans[day] = plan
         return plans

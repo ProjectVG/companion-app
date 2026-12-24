@@ -50,7 +50,7 @@ export function SettingsTab({ state, onError }: { state: MainState; onError: (me
         <h2>모델 연결</h2>
         <ConnectionForm app={state.app} onError={onError} />
       </section>
-      {settings && <Contact settings={settings} update={(changes) => void update(changes)} />}
+      {settings && <Contact video={state.features.video} settings={settings} update={(changes) => void update(changes)} />}
       <label className="check">
         <input type="checkbox" checked={state.call.prefs.ringSound} onChange={(event) =>
           void window.companion.call!.prefs({ ringSound: event.target.checked })} />
@@ -68,11 +68,11 @@ export function SettingsTab({ state, onError }: { state: MainState; onError: (me
             void ask({ op: 'app.update', changes: { doNotDisturb: event.target.checked } }, onError)} />
           방해 금지
         </label>
-        <label className="check">
+        {state.features.feed && <label className="check">
           <input type="checkbox" checked={state.app.feedNotification} onChange={(event) =>
             void ask({ op: 'app.update', changes: { feedNotification: event.target.checked } }, onError)} />
           {josa(character, '이/가')} 새 글을 올리면 알림
-        </label>
+        </label>}
         <label>테마
           <select value={state.app.theme} onChange={(event) => void ask(
             { op: 'app.update', changes: { theme: event.target.value as MainState['app']['theme'] } }, onError)}>
@@ -96,7 +96,7 @@ export function SettingsTab({ state, onError }: { state: MainState; onError: (me
   )
 }
 
-function Contact({ settings, update }: { settings: EngineSettings; update: (changes: Changes) => void }) {
+function Contact({ settings, video, update }: { settings: EngineSettings; video: boolean; update: (changes: Changes) => void }) {
   const { proactive, world, calls, usage } = settings
   const { character } = useNames()
   const count = (value: number, max: number) => Number.isInteger(value) && value >= 0 && value <= max
@@ -148,11 +148,11 @@ function Contact({ settings, update }: { settings: EngineSettings; update: (chan
                 onBlur={(event) => event.target.value && update({ calls: { to: event.target.value } })} />
             </label>
           </div>
-          <label className="check">
+          {video && <label className="check">
             <input type="checkbox" checked={calls.video}
               onChange={(event) => update({ calls: { video: event.target.checked } })} />
             저녁에는 영상 통화로 걸 수 있어요
-          </label>
+          </label>}
         </>
       )}
       <label>하루 모델 호출 상한

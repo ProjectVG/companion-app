@@ -1,5 +1,6 @@
 /** 앱 뼈대(screens.md 1절): 왼쪽 레일, 머리글(캐릭터가 지금 하는 일), 선택한 화면. */
-import { Fragment, useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import type { Features } from '../../shared/features'
 import type { Scene, Scenes } from '../../shared/visit'
 import { useMainState } from '../shared/useCompanion'
 import { NamesContext } from '../shared/names'
@@ -20,16 +21,23 @@ import { VisitScreen } from './visit/VisitScreen'
 
 type Screen = 'chat' | 'calls' | 'feed' | 'visit' | 'study'
 
-const SCREENS: { id: Screen; label: string; key: string; icon: IconName }[] = [
-  { id: 'chat', label: '메시지', key: '1', icon: 'message-circle' },
-  { id: 'calls', label: '통화', key: '2', icon: 'phone' },
-  { id: 'feed', label: '피드', key: '3', icon: 'image' },
-  { id: 'visit', label: '놀러 가기', key: '4', icon: 'compass' },
-  { id: 'study', label: '서재', key: '5', icon: 'book-open' },
+const SCREENS: { id: Screen; label: string; icon: IconName }[] = [
+  { id: 'chat', label: '메시지', icon: 'message-circle' },
+  { id: 'calls', label: '통화', icon: 'phone' },
+  { id: 'feed', label: '피드', icon: 'image' },
+  { id: 'visit', label: '놀러 가기', icon: 'compass' },
+  { id: 'study', label: '서재', icon: 'book-open' },
 ]
+
+/** 켜 둔 기능의 화면만, 보이는 차례대로 Ctrl+숫자를 붙인다. */
+const screensFor = (features: Features | undefined) => SCREENS
+  .filter(({ id }) => (id !== 'feed' && id !== 'visit') || !!features?.[id])
+  .map((entry, index) => ({ ...entry, key: String(index + 1) }))
 
 export function App() {
   const state = useMainState()
+  const features = state?.features
+  const screens = useMemo(() => screensFor(features), [features])
   const [screen, setScreen] = useState<Screen>('chat')
   const [tab, setTab] = useState<StudyTab>('memory')
   const [focusSeq, setFocusSeq] = useState<number | null>(null)
@@ -61,7 +69,7 @@ export function App() {
   }, [openChat])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const found = event.ctrlKey && SCREENS.find((entry) => entry.key === event.key)
+      const found = event.ctrlKey && screens.find((entry) => entry.key === event.key)
       // 장면 안에서는 나가기(Esc)로만 옮긴다.
       if (!found || visiting || (found.id === 'visit' && !hasScenes)) return
       event.preventDefault()
@@ -69,7 +77,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [visiting, hasScenes])
+  }, [visiting, hasScenes, screens])
 
   const appName = state?.app.appName
   useEffect(() => { if (appName) document.title = appName }, [appName])
@@ -83,9 +91,9 @@ export function App() {
     <NamesContext value={names}>
     <div className="app" data-connected={state.conversation.connected}>
       <nav className="rail" aria-label="화면">
-        {SCREENS.filter((entry) => entry.id !== 'visit' || hasScenes).map((entry) => (<Fragment key={entry.id}>
+        {screens.filter((entry) => entry.id !== 'visit' || hasScenes).map((entry) => (<Fragment key={entry.id}>
           {/* 같이 있기는 화면이 아니라 오버레이를 부르는 토글이고, 서재 바로 위에 둔다. */}
-          {entry.id === 'study' && (
+          {entry.id === 'study' && state.features.together && (
             <button type="button" className="nav toggle" aria-pressed={state.overlay.open} title="같이 있기 (Ctrl+Alt+S)"
               onClick={() => void window.companion.overlay!.toggle()}>
               <span className="glyph"><Icon name="sparkles" size={22} /></span>
@@ -135,7 +143,7 @@ export function App() {
         )}
         {screen === 'calls' && (
           <div className="screen">
-            <CallsScreen calls={history.calls} profile={profile}
+            <CallsScreen calls={history.calls} profile={profile} video={state.features.video}
               problem={dial.problem ? CALL_BLOCK_TEXT[dial.problem] : ''} onCallBack={(video) => dial.call(video)}
               onOpen={(call) => {
                 setJump(call.first_seq !== null ? { seq: call.first_seq, at: call.first_at ?? call.at }

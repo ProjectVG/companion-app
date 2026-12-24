@@ -102,7 +102,7 @@ export function Onboarding({ state }: { state: MainState }) {
         </section>
       )}
       {error && <p className="banner error" role="alert">{error}</p>}
-      {step > 0 && <p className="note">{aiNotice(name)}</p>}
+      {step > 0 && <p className="note">{aiNotice(name, state.features.feed)}</p>}
     </main>
     </NamesContext>
   )

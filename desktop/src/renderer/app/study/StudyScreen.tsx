@@ -38,7 +38,7 @@ export function StudyScreen({ state, tab, onTab, focusSeq, onClearFocus, onOpenD
       {tab === 'history' && <HistoryTab epoch={epoch} onOpen={onOpenDate} onError={setError} />}
       {tab === 'character' && <CharacterTab state={state} onError={setError} />}
       {tab === 'settings' && <SettingsTab state={state} onError={setError} />}
-      {tab === 'info' && <InfoTab version={state.app.version} onError={setError} />}
+      {tab === 'info' && <InfoTab version={state.app.version} feed={state.features.feed} onError={setError} />}
     </div>
   )
 }
