@@ -23,12 +23,10 @@ describe('프로필과 상태 (M2)', () => {
     expect(profilePhoto(undefined, null)).toBeNull()
   })
 
-  it('활동을 사람 말로, 모르는 활동은 엔진 라벨로, 날씨를 덧붙인다', () => {
-    expect(statusText(presence('shop'))).toBe('가게에서 일하는 중')
-    expect(statusText(presence('sleep'))).toBe('자는 중')
-    expect(statusText(presence('new_thing', '새 활동'))).toBe('새 활동')
+  it('상태는 캐릭터 파일의 라벨이고 날씨를 덧붙인다', () => {
+    expect(statusText(presence('library', '서고 정리 중'))).toBe('서고 정리 중')
     expect(statusText(null)).toBe('')
-    expect(presenceText(presence('shop', '', 'rain'))).toBe('가게에서 일하는 중 · 비')
+    expect(presenceText(presence('library', '서고 정리 중', 'rain'))).toBe('서고 정리 중 · 비')
   })
 })
 

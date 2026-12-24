@@ -253,7 +253,7 @@ export function ChatScreen({ state, profile, jump, onMemory, onSettings, onCallB
         onMenu={openMenu} highlight={highlight} onToggle={toggleBundle} onCallBack={onCallBack} photos={photos}
         onPhoto={(photoId) => setViewing(shownPhotos.indexOf(photoId))} profile={profile}
         intro={liveAfter !== null && (
-          <Intro profile={profile} status={statusText(state.presence.current)} since={messages[0]?.at ?? null}
+          <Intro profile={profile} status={statusText(state.presence.current)} since={messages[0]?.at ?? null} suggestions={state.app.lines.suggestions}
             onSuggest={(text) => { changeDraft(text); composer.current?.focus() }} />
         )} />
       {viewing !== null && shownPhotos[viewing] && (

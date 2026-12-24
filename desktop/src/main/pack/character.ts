@@ -1,13 +1,15 @@
-/** 엔진의 페르소나 파일에서 기본 캐릭터 이름을 읽는다. 엔진이 뜨기 전, 사본이 없을 때만 쓴다. */
+/** 엔진의 캐릭터 파일에서 앱이 쓰는 것(기본 이름, 고정 대사)을 읽는다. 엔진과 같은 파일을 고른다(character.py). */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { readLines, type CharacterLines } from '../../shared/lines'
 
-export function defaultCharacterName(engineSource: string): string {
+/** file은 다른 캐릭터 파일의 경로(COMPANION_CHARACTER, 개발·시험용). */
+export function readCharacter(engineSource: string, file?: string): { name: string; lines: CharacterLines } {
   try {
-    const text = readFileSync(join(engineSource, '..', 'characters', 'seoha.json'), 'utf8').replace(/^\uFEFF/, '')
-    const { name } = JSON.parse(text) as { name?: unknown }
-    return typeof name === 'string' ? name : ''
+    const path = file || join(engineSource, '..', 'characters', 'liria.json')
+    const raw = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, '')) as { name?: unknown; lines?: unknown }
+    return { name: typeof raw.name === 'string' ? raw.name : '', lines: readLines(raw.lines) }
   } catch {
-    return ''
+    return { name: '', lines: readLines(null) }
   }
 }

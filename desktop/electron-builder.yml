@@ -1,6 +1,6 @@
 # Windows 설치본(build-and-test.md 1~3절). 서명 인증서가 없어 서명하지 않는다.
 appId: com.projectvg.companion   # 알림이 쓰는 앱 식별자(main/index.ts)와 같아야 한다.
-productName: Companion      # 실행 파일·Windows 앱 목록 이름(설치 폴더는 package.json의 name). 사용자가 바꾸는 이름과 따로 고정한다(design/names.md 5절).
+productName: Companion      # 실행 파일 이름(Windows 앱 목록은 nsis.uninstallDisplayName, 설치 폴더는 package.json의 name). 사용자가 바꾸는 이름과 따로 고정한다(design/names.md 5절).
 # 데이터 폴더(%APPDATA%\ProjectVG Companion)는 env.ts에 따로 고정한다.
 directories:
   output: dist
@@ -46,7 +46,8 @@ nsis:
   # 레지스트리 키 HKCU\Software\<guid>의 ShortcutName을 앱이 읽고 쓴다(main/system/shortcuts.ts). 바꾸지 않는다.
   guid: 5023cfcf-1d61-4e12-81c2-8600bbec3a19
   # 기본 앱 이름(shared/names.ts의 DEFAULT_APP_NAME). 사용자가 바꾸면 앱이 바로가기 이름을 맞춘다.
-  shortcutName: 서하
-  artifactName: Companion-Setup-${version}.exe
+  shortcutName: MIYOU
+  uninstallDisplayName: MIYOU ${version}
+  artifactName: MIYOU-Setup-${version}.exe
   # 앱을 지워도 대화와 기억(%APPDATA%\ProjectVG Companion)은 남긴다. 전부 지우기는 앱 안에서 한다.
   deleteAppDataOnUninstall: false

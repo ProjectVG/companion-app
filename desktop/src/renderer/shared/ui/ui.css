@@ -10,11 +10,11 @@ button { font: var(--t-body-s); border-radius: var(--r-control); border: 1px sol
   transition: background var(--d-fast); }
 button:hover:not(:disabled) { background: var(--paper-sunk); }
 button:disabled { opacity: .5; cursor: default; }
-button.primary { background: var(--sage); border-color: var(--sage); color: var(--paper-raised); }
-button.primary:hover:not(:disabled) { background: var(--sage); filter: brightness(1.08); }
+button.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-ink); }
+button.primary:hover:not(:disabled) { background: var(--accent-fill); filter: brightness(1.08); }
 button.quiet { background: none; border-color: transparent; color: var(--ink-soft); }
 button.danger { color: var(--danger); border-color: var(--danger); }
-:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 input, textarea, select { font: var(--t-body); color: var(--ink); background: var(--paper-raised);
   border: 1px solid var(--line); border-radius: var(--r-control); padding: var(--s-2) var(--s-3); }
@@ -36,6 +36,6 @@ dialog .actions { display: flex; justify-content: flex-end; gap: var(--s-2); mar
   *, *::before, *::after { animation: none !important; transition-duration: var(--d-fast) !important; scroll-behavior: auto !important; }
   .bubble:not(.still), .photo, .frame .burst { animation: fade var(--d-fast) both !important; }
   .frame .burst { animation-name: fade-out !important; }
-  .skeleton i { background: var(--sage-tint) !important; }
+  .skeleton i { background: var(--accent-tint) !important; }
 }
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }

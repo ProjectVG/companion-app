@@ -17,7 +17,7 @@ const schema = z.object({
   model: z.string().regex(/^[\w.:-]{0,100}$/).default('gpt-6.2-sol'),
   notificationPreview: z.boolean().default(false),
   doNotDisturb: z.boolean().default(false),
-  theme: z.enum(['system', 'light', 'dark']).default('system'),
+  theme: z.enum(['system', 'light', 'dark']).default('dark'),
   packDir: z.string().max(1000).nullable().default(null),
   draft: z.string().max(4000).default(''),
   voiceEnabled: z.boolean().default(false),

@@ -1,13 +1,14 @@
 /** main 상태의 단일 원본. 바뀐 최상위 키만 JSON Patch로 알린다. */
 import { DEFAULT_FEATURES } from '../../shared/features'
 import { IDLE_CALL } from '../../shared/call'
+import { EMPTY_LINES } from '../../shared/lines'
 import { DEFAULT_APP_NAME } from '../../shared/names'
 import type { MainState, Patch, Snapshot } from '../../shared/ipc'
 
 export const initialState = (): MainState => ({
   features: DEFAULT_FEATURES,
-  app: { appName: DEFAULT_APP_NAME, characterName: '', onboarded: false, hasKey: false, model: '', notificationPreview: false, doNotDisturb: false,
-    theme: 'system', version: '', openChat: 0, feedNotification: false,
+  app: { appName: DEFAULT_APP_NAME, characterName: '', lines: EMPTY_LINES, onboarded: false, hasKey: false, model: '', notificationPreview: false, doNotDisturb: false,
+    theme: 'dark', version: '', openChat: 0, feedNotification: false,
     voiceEnabled: false, voicePython: '', voiceExtraPath: '', voiceModelDir: '', voiceSpeaker: '',
     sttModelDir: '', sttComputeType: 'int8_float16' },
   engine: { phase: 'stopped', memoryReady: false, sessionEpoch: null },

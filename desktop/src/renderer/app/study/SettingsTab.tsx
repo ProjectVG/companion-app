@@ -1,7 +1,7 @@
 /** 설정: 이름, 모델 연결, 연락(먼저 연락·조용한 시간·답장 속도·전화), 알림과 화면, 검색 모델, 데이터. */
 import { useState } from 'react'
 import type { EngineSettings, MainState, StudyRequest } from '../../../shared/ipc'
-import { APP_NAME_MAX, josa, validAppName, validName } from '../../../shared/names'
+import { APP_NAME_MAX, DEFAULT_APP_NAME, josa, validAppName, validName } from '../../../shared/names'
 import { useNames } from '../../shared/names'
 import { Confirm } from '../../shared/ui/Confirm'
 import { ModelsPanel } from '../ModelsPanel'
@@ -44,7 +44,7 @@ export function SettingsTab({ state, onError }: { state: MainState; onError: (me
           save={(name) => rename({ op: 'engine.update', changes: { character: { name } } })} />
         <NameField label="앱 이름" value={app} validate={validAppName} invalid={nameError(undefined, APP_NAME_MAX)}
           save={(appName) => rename({ op: 'app.update', changes: { appName } })} />
-        <p className="note left">Windows 앱 목록에는 Companion으로 보여요.</p>
+        <p className="note left">Windows 앱 목록에는 {DEFAULT_APP_NAME}로 보여요.</p>
       </section>
       <section>
         <h2>모델 연결</h2>

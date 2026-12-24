@@ -1,10 +1,7 @@
 /**
- * 밤 늦게 서하가 먼저 통화를 마무리한다(screens.md 3절). "끊을까?" 하고 답할 틈을 둔다.
+ * 밤 늦게 캐릭터가 먼저 통화를 마무리한다(screens.md 3절). 끊을지 묻고 답할 틈을 둔다. 할 말은 캐릭터 파일의 lines다.
  * DOM에 기대지 않는다. 시각은 밖에서 준다.
  */
-export const CLOSING_ASK = '나 이제 좀 졸려… 이제 자자. 끊을까?'
-export const CLOSING_BYE = '응, 잘 자.'
-
 /** 늦은 시간에도 이만큼은 이야기한 뒤에 꺼낸다. */
 const AFTER_MS = 3 * 60_000
 /** 답을 기다리는 시간. */
@@ -27,7 +24,7 @@ export class Closing {
 
   /**
    * 1초마다. late는 서하의 잘 시간, quiet는 아무도 말하지 않는 때다.
-   * 'ask'면 CLOSING_ASK를 말하고, 'bye'면 CLOSING_BYE를 말한 뒤 끊는다.
+   * 'ask'면 call_closing을 말하고, 'bye'면 call_bye를 말한 뒤 끊는다.
    */
   tick(now: number, elapsed: number, late: boolean, quiet: boolean): 'ask' | 'bye' | null {
     if (this.over || !quiet) {

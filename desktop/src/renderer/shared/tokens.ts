@@ -1,14 +1,16 @@
 /** 디자인 토큰의 TS 원본(design-system.md). CSS 변수 tokens.css와 같은 값이어야 하고 시험이 맞춰 본다. */
 export const colors = {
   light: {
-    paper: '#F3F1EC', 'paper-raised': '#FBFAF7', 'paper-sunk': '#E9E6DF', ink: '#23292A', 'ink-soft': '#5B6461',
-    'ink-faint': '#8A918E', line: '#D9D5CC', sage: '#3F6B5E', 'sage-tint': '#E1EAE5', amber: '#B7792B',
-    you: '#2F4F6B', 'you-ink': '#F6F7F8', danger: '#A6402F', ok: '#3F6B5E',
+    paper: '#F6F7FA', 'paper-raised': '#FFFFFF', 'paper-sunk': '#E9ECF2', ink: '#12151C',
+    'ink-soft': '#555D6E', 'ink-faint': '#868EA0', line: '#D8DDE7', accent: '#1A56DB',
+    'accent-tint': '#E3EBFD', 'accent-fill': '#1D5BF0', 'accent-ink': '#FFFFFF', amber: '#A86A00',
+    you: '#1D4ED8', 'you-ink': '#FFFFFF', danger: '#C2362B', ok: '#1E7F55',
   },
   dark: {
-    paper: '#1C1F1D', 'paper-raised': '#252927', 'paper-sunk': '#161917', ink: '#E6E4DE', 'ink-soft': '#A6ADA9',
-    'ink-faint': '#737A76', line: '#343937', sage: '#7FAE9F', 'sage-tint': '#24332E', amber: '#E0A65A',
-    you: '#3E5E7A', 'you-ink': '#F2F4F6', danger: '#E48A78', ok: '#7FAE9F',
+    paper: '#0B0C10', 'paper-raised': '#16181F', 'paper-sunk': '#060709', ink: '#F2F4F8',
+    'ink-soft': '#A3A9B8', 'ink-faint': '#6B7283', line: '#252934', accent: '#5AA2FF',
+    'accent-tint': '#1A2030', 'accent-fill': '#1D5BF0', 'accent-ink': '#FFFFFF', amber: '#F2B33D',
+    you: '#1B4FD8', 'you-ink': '#FFFFFF', danger: '#FF7F76', ok: '#4CC38A',
   },
 } as const
 
@@ -16,9 +18,9 @@ export type ColorToken = keyof typeof colors.light
 
 /** 글자로 겹쳐 쓰는 조합과 필요한 대비(본문 4.5, 큰 글자·보조 표시 3). */
 export const textPairs: [ColorToken, ColorToken, number][] = [
-  ['ink', 'paper', 4.5], ['ink', 'paper-raised', 4.5], ['ink', 'paper-sunk', 4.5], ['ink', 'sage-tint', 4.5],
+  ['ink', 'paper', 4.5], ['ink', 'paper-raised', 4.5], ['ink', 'paper-sunk', 4.5], ['ink', 'accent-tint', 4.5],
   ['ink-soft', 'paper', 4.5], ['ink-soft', 'paper-raised', 4.5], ['ink-soft', 'paper-sunk', 4.5],
-  ['you-ink', 'you', 4.5], ['sage', 'paper', 4.5], ['sage', 'paper-raised', 4.5],
+  ['you-ink', 'you', 4.5], ['accent-ink', 'accent-fill', 4.5], ['accent', 'paper', 4.5], ['accent', 'paper-raised', 4.5],
   ['danger', 'paper', 4.5], ['danger', 'paper-raised', 4.5],
   ['amber', 'paper', 3], ['ink-faint', 'paper', 2.5],
 ]

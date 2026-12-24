@@ -33,7 +33,7 @@ body { font: var(--t-body-s); color: var(--ink); user-select: none; }
 @keyframes spark { 0% { opacity: 0; transform: scale(0) rotate(-40deg); } 22% { opacity: 1; transform: scale(1.2) rotate(0); }
   55% { opacity: 1; transform: scale(.9) rotate(12deg); } 100% { opacity: 0; transform: translateY(-9px) scale(.2) rotate(30deg); } }
 /* 미안함: 관자놀이에서 땀방울이 흘러내린다. */
-.drop { width: 24px; height: 31px; left: calc(var(--sd, 1) * var(--hw, 170px) * .27 - 10px); top: calc(var(--hw, 170px) * -.2); fill: var(--sage-tint);
+.drop { width: 24px; height: 31px; left: calc(var(--sd, 1) * var(--hw, 170px) * .27 - 10px); top: calc(var(--hw, 170px) * -.2); fill: var(--accent-tint);
   stroke: var(--you); stroke-width: 1.8; stroke-linejoin: round; animation: sweat 1700ms var(--ease-in-out) both; }
 .drop .shine { fill: none; stroke: var(--paper-raised); stroke-width: 1.8; stroke-linecap: round; }
 @keyframes sweat { 0% { opacity: 0; transform: translateY(-5px) scale(.2); } 20% { opacity: 1; transform: translateY(0) scale(1); }
@@ -61,17 +61,17 @@ body { font: var(--t-body-s); color: var(--ink); user-select: none; }
 
 canvas { display: block; width: 100%; height: 100%; touch-action: none; position: relative; }
 
-/* 말풍선(디자인 시스템 4·5절): 서하의 말은 부리 글꼴, sage-tint 바탕, 둥글림 14px(꼬리 쪽 모서리 4px).
+/* 말풍선(디자인 시스템 4·5절): 캐릭터의 말은 accent-tint 바탕, 둥글림 14px(꼬리 쪽 모서리 4px).
    --bx(왼쪽)와 --tail(꼬리 중심)은 렌더러가 머리를 따라 쓴다. */
 .top { position: absolute; top: 8px; left: 0; right: 0; height: 0; }
 .bubble { position: absolute; left: 0; top: 0; transform: translate(var(--bx, 12px), var(--by, 0px)); width: max-content;
   max-width: min(320px, calc(100vw - 24px)); box-sizing: border-box; padding: 10px 30px 10px 14px; border-radius: var(--r-bubble);
-  background: var(--sage-tint); color: var(--ink); font: var(--t-voice); box-shadow: var(--shadow-float);
+  background: var(--accent-tint); color: var(--ink); font: var(--t-voice); box-shadow: var(--shadow-float);
   transform-origin: var(--tail, 50%) 100%; animation: bubble-in var(--d-bubble) var(--ease-out) backwards; }
 .bubble[data-edge='l'] { border-bottom-left-radius: var(--r-tail); }
 .bubble[data-edge='r'] { border-bottom-right-radius: var(--r-tail); }
 /* 꼬리: 머리 쪽으로 처진다. */
-.bubble::after { content: ''; position: absolute; top: 100%; left: calc(var(--tail, 50%) - 8px); width: 16px; height: 9px; background: var(--sage-tint);
+.bubble::after { content: ''; position: absolute; top: 100%; left: calc(var(--tail, 50%) - 8px); width: 16px; height: 9px; background: var(--accent-tint);
   clip-path: polygon(0 0, 100% 0, 58% 82%, 50% 100%, 42% 82%); }
 @keyframes bubble-in { from { opacity: 0; transform: translate(var(--bx, 12px), var(--by, 0px)) scale(.96); } }
 /* 위가 모자라 캐릭터 옆에 놓였을 때: 꼬리가 옆면에서 머리(--tail은 위에서부터의 높이)를 가리킨다. */
@@ -105,7 +105,7 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; position
 .talk { align-self: flex-end; opacity: 0; pointer-events: none; transform: translateY(4px); transition: opacity var(--d-base) var(--ease-out), transform var(--d-base) var(--ease-out); padding: 6px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper-raised);
   box-shadow: var(--shadow-float); font: var(--t-body-s); color: var(--ink); cursor: pointer; touch-action: none; }
 .talk[data-show], .talk:focus-visible, .talk[aria-pressed='true'] { opacity: 1; pointer-events: auto; transform: none; }
-.talk[aria-pressed='true'] { background: var(--sage); color: #fff; }
+.talk[aria-pressed='true'] { background: var(--accent-fill); color: var(--accent-ink); }
 textarea { box-sizing: border-box; width: 100%; resize: none; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--paper-raised);
   color: var(--ink); padding: 6px 10px; font: var(--t-body-s); user-select: text; }
-textarea:focus { outline: 2px solid var(--sage); }
+textarea:focus { outline: 2px solid var(--accent); }

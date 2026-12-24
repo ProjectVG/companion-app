@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { mount } from '../shared/mount'
 import { useMainState } from '../shared/useCompanion'
 import { tone } from '../call/sound'
+import '../shared/fonts.css'
 import './ringing.css'
 
 function Ringing() {
