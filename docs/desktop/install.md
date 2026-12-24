@@ -10,7 +10,7 @@ npm ci
 npm run dist
 ```
 
-`dist/Companion-Setup-<버전>.exe`가 나온다. `dist`는 Python 런타임 받기(해시 확인) → 잠금 파일로 엔진 의존성 설치 → 라이선스 검사 → 앱 빌드 → NSIS → 담긴 파일 검사 순서다.
+`dist/MIYOU-Setup-<버전>.exe`가 나온다. `dist`는 Python 런타임 받기(해시 확인) → 잠금 파일로 엔진 의존성 설치 → 라이선스 검사 → 앱 빌드 → NSIS → 담긴 파일 검사 순서다.
 
 - 저장소가 USB 디스크에 있으면 electron-builder가 `Unable to update lock` 으로 끝났다. 결과를 내장 디스크에 만든다: `npx electron-builder --publish never -c.directories.output=C:\build\companion`
 - 잠금 파일을 새로 만들 때는 `engine/requirements-desktop.in` 머리말의 명령을 쓴다.
@@ -34,7 +34,7 @@ npm run dist
 - 첫 실행 → 메시지 → 답 → 모두 지우기를 새 사용자 폴더로 했다. 모델은 이 PC의 가짜 서버(`COMPANION_OPENAI_URL`)라 실제 호출은 없다. 지운 뒤 데이터 폴더에 보낸 글이 남지 않았다.
 - 번들 Python 3.12.16·torch 2.15.0으로 엔진 시험 435개 통과(1개 건너뜀). torch는 첫 실행의 모델 변환에만 올라간다.
 - **엔진 메모리 초과의 원인:** 검색 모델 둘은 2.36GB(R0 실측 2.37GB)인데, memlab이 첫 회상 때 올리는 Kiwi 형태소 분석기가 약 400MB를 더한다. R0 측정에는 빠져 있었다. 줄이면 기억 품질이 달라질 수 있어 설계 결정이 필요하다.
-- 답장 속도가 "현실적"이면 서하가 바쁠 때 답이 몇 분 뒤에 온다. 첫 실행에서 답이 3분 안에 오지 않을 수 있다(확인 때 약 5분 뒤로 예약됐다).
+- 답장 속도를 "현실적"으로 바꾸면(기본은 바로 답함) 캐릭터가 바쁠 때 답이 몇 분 뒤에 온다. 첫 실행에서 답이 3분 안에 오지 않을 수 있다(확인 때 약 5분 뒤로 예약됐다).
 
 ## 서명
 
@@ -53,7 +53,7 @@ Cubism Core가 없으므로 **이 설치본에서는 팩에 모델이 있어도 
 
 ## 지우기
 
-- 앱 삭제(Windows 설정 → 앱)는 프로그램과 설치 파일 사본(`…-updater` 폴더)을 지우고 대화와 기억은 남긴다. 시작 메뉴와 바탕화면의 바로가기도 지워진다. 바로가기는 설정의 앱 이름을 따르고(처음에는 "서하"), 실행 파일과 Windows 앱 목록의 이름은 Companion으로 고정이다([이름 바꾸기](design/names.md) 5절).
+- 앱 삭제(Windows 설정 → 앱)는 프로그램과 설치 파일 사본(`…-updater` 폴더)을 지우고 대화와 기억은 남긴다. 시작 메뉴와 바탕화면의 바로가기도 지워진다. 바로가기는 설정의 앱 이름을 따르고(처음에는 "MIYOU"), Windows 앱 목록은 MIYOU, 실행 파일은 Companion으로 고정이다([이름 바꾸기](design/names.md) 5절).
 - 전부 지우기는 앱의 서재 → 설정 → "모두 지우기". 폴더까지 없애려면 삭제 뒤 `%APPDATA%\ProjectVG Companion`을 지운다.
 
 ## 업데이트
