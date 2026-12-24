@@ -27,14 +27,15 @@ const log = []
 const checks = []
 const check = (name, ok, detail = '') => { checks.push({ name, ok: !!ok, detail }); if (!ok) console.log(`FAIL ${name} ${detail}`) }
 
-const launch = () => _electron.launch({
+// 앞부분은 감춘 기능(피드 등)까지 켜고 보고, 마지막에 기본값(대화만)으로 다시 켜서 본다.
+const launch = (features) => _electron.launch({
   executablePath: electron,
   args: [root, '--mute-audio'],
   cwd: root,
-  env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
+  env: { ...process.env, COMPANION_FEATURES: features, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
     COMPANION_PACK_DIR: pack, COMPANION_TEST_DISPLAY: display },
 })
-let app = await launch()
+let app = await launch('all')
 
 async function mainPage() {
   let found
@@ -234,9 +235,42 @@ try {
   await shot('light', 'chat-renamed')
   await app.evaluate(({ app: a }) => a.quit()).catch(() => {})
   await app.close().catch(() => {})
-  app = await launch()
+  app = await launch('')
   page = await mainPage()
   await named('다시 켠 뒤')
+
+  // ---- 4. 기본값: 대화(메시지·음성 통화)만 보인다(docs/desktop/design/features.md) ----
+  const labels = await page.locator('.rail .label').allTextContents()
+  check('레일은 메시지·통화·서재뿐', JSON.stringify(labels) === JSON.stringify(['메시지', '통화', '서재']), JSON.stringify(labels))
+  check('머리글에 음성 통화만 있다', await page.getByRole('button', { name: '음성 통화', exact: true }).count() === 1
+    && await page.getByRole('button', { name: '영상 통화' }).count() === 0)
+  await shot('light', 'focus-chat')
+  await page.keyboard.press('Control+2'); await sleep(300)
+  check('통화 화면에 영상 통화가 없다', await page.locator('.calls').count() === 1
+    && await page.locator('.calls').getByText('영상 통화').count() === 0)
+  await shot('light', 'focus-calls')
+  await page.keyboard.press('Control+3'); await sleep(500)
+  check('Ctrl+3은 서재', await page.locator('main header h1').textContent() === '서재')
+  for (const tab of ['캐릭터', '설정', '정보']) {
+    await page.getByRole('tab', { name: tab }).click(); await sleep(400)
+    const text = await page.locator('main').innerText()
+    check(`서재 ${tab}에 감춘 기능 이름이 없다`, !/같이 있기|놀러 가기|피드|SNS|새 글을|영상 통화/.test(text))
+    await shot('light', `focus-study-${tab}`)
+  }
+  check('같이 있기 단축키를 잡지 않는다', await app.evaluate(({ globalShortcut }) =>
+    ['Control+Alt+S', 'Control+Alt+H', 'Control+Alt+Space'].every((key) => !globalShortcut.isRegistered(key))))
+  const refusals = await page.evaluate(async () => {
+    await window.companion.overlay.toggle()
+    const feed = await window.companion.feed.request({ op: 'list', account: 'shop', limit: 5 })
+    return { feed: feed.ok, overlay: (await window.companion.state.snapshot()).data.state.overlay.open }
+  })
+  check('감춘 기능의 요청은 거절한다', !refusals.feed && !refusals.overlay, JSON.stringify(refusals))
+  await go('메시지')
+  const field = page.getByLabel('메시지 입력')
+  await field.fill('대화만 켠 상태에서도 답해 줘'); await field.press('Enter')
+  const answered = await page.locator('.line.seoha .bubble:not(.typing)', { hasText: '대화만 켠 상태에서도' }).last()
+    .waitFor({ timeout: 60_000 }).then(() => true, () => false)
+  check('대화는 그대로 된다', answered)
   writeFileSync(join(out, 'checks.json'), JSON.stringify(checks, null, 1))
   console.log(`${checks.filter((c) => c.ok).length}/${checks.length} 통과`)
 } finally {

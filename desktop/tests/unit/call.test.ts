@@ -15,12 +15,15 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 const event = (type: string, fields: Partial<EngineEvent> = {}): EngineEvent =>
   ({ seq: 1, type, at: new Date(NOW).toISOString(), ...fields })
 
-function controller(voice: VoiceState = READY) {
+function controller(voice: VoiceState = READY, videoAllowed = true) {
   const log: string[] = []
+  const videos: unknown[] = []
   let state: CallState = IDLE_CALL
   const deps: CallDeps = {
+    videoAllowed,
     control: async (request) => {
       log.push(`${request.type}${'accept' in request ? `:${request.accept}` : ''}`)
+      if ('video' in request) videos.push(request.video)
       return { ok: true, data: { session_id: 's-7' } }
     },
     publish: (next) => { state = next },
@@ -33,10 +36,20 @@ function controller(voice: VoiceState = READY) {
     changed: () => {},
     now: () => NOW,
   }
-  return { calls: new CallController(deps), log, state: () => state }
+  return { calls: new CallController(deps), log, videos, state: () => state }
 }
 
 describe('통화 상태', () => {
+  it('영상 통화를 감추면 음성으로 건다', async () => {
+    const off = controller(READY, false)
+    await off.calls.dial(true)
+    expect(off.videos).toEqual([false])
+    expect(off.state().video).toBe(false)
+    const on = controller()
+    await on.calls.dial(true)
+    expect(on.videos).toEqual([true])
+  })
+
   it('못 거는 이유를 가린다', () => {
     expect(callBlock(READY)).toBe('')
     expect(callBlock({ phase: 'ready', tier: 'voice', listen: false })).toBe('vram')

@@ -10,6 +10,8 @@ import type { AppError, Result, VoiceState } from '../../shared/ipc'
 const STALE_RING_MS = 35_000
 
 export interface CallDeps {
+  /** 영상 통화 기능이 켜져 있다. 꺼져 있으면 음성으로 건다. */
+  videoAllowed: boolean
   control(request: Record<string, unknown>, expected: string): Promise<Result<Record<string, unknown>>>
   publish(state: CallState): void
   voice(): VoiceState
@@ -49,7 +51,8 @@ export class CallController {
     this.publish({})
   }
 
-  async dial(video: boolean): Promise<Result<null>> {
+  async dial(wanted: boolean): Promise<Result<null>> {
+    const video = wanted && this.deps.videoAllowed
     if (this.call.phase === 'active') {
       this.deps.windows.openCall()
       return ok()

@@ -54,7 +54,7 @@ export function CharacterTab({ state, onError }: { state: MainState; onError: (m
           {pack.dir && <button type="button" className="quiet" onClick={() => run('pack.clear')}>팩 빼기</button>}
         </div>
       </section>
-      <section>
+      {state.features.together && <section>
         <h2>같이 있기</h2>
         <label>크기 {Math.round(overlay.scale * 100)}%
           <input type="range" min={0.6} max={1.4} step={0.05} value={overlay.scale}
@@ -72,7 +72,7 @@ export function CharacterTab({ state, onError }: { state: MainState; onError: (m
           </select>
         </label>
         <p className="note">부르기·돌려보내기 Ctrl+Alt+S · 바로 숨기기 Ctrl+Alt+H · 말 걸기 Ctrl+Alt+Space</p>
-      </section>
+      </section>}
       <section>
         <h2>목소리</h2>
         <Voice app={app} change={change} run={run} />

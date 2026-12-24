@@ -48,8 +48,10 @@ export function CallButtons({ dial, state, onSettings }: { dial: Dial; state: Ma
     <div className="row call-buttons">
       <button type="button" className="quiet iconbtn" disabled={short} aria-label="음성 통화"
         title={short ? CALL_BLOCK_TEXT.vram : '음성 통화'} onClick={() => dial.call(false)}><Icon name="phone" size={20} /></button>
-      <button type="button" className="quiet iconbtn" disabled={short} aria-label="영상 통화"
-        title={short ? CALL_BLOCK_TEXT.vram : '영상 통화'} onClick={() => dial.call(true)}><Icon name="video" size={20} /></button>
+      {state.features.video && (
+        <button type="button" className="quiet iconbtn" disabled={short} aria-label="영상 통화"
+          title={short ? CALL_BLOCK_TEXT.vram : '영상 통화'} onClick={() => dial.call(true)}><Icon name="video" size={20} /></button>
+      )}
       {short && <span className="note">{CALL_BLOCK_TEXT.vram}</span>}
       {dial.problem && dial.problem !== 'vram' && (
         <span className="note" role="status">

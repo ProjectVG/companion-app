@@ -38,9 +38,11 @@ function iconOf(call: CallEntry): IconName {
   return call.direction === 'in' ? 'phone-incoming' : 'phone-outgoing'
 }
 
-export function CallsScreen({ calls, profile, problem, onOpen, onCallBack }: {
+export function CallsScreen({ calls, profile, video, problem, onOpen, onCallBack }: {
   calls: CallEntry[]
   profile: string | null
+  /** 영상 통화를 쓸 수 있다. 꺼져 있으면 지난 영상 통화도 음성으로 다시 건다. */
+  video: boolean
   /** 걸 수 없는 이유(있으면 안내 문구). */
   problem: string
   onOpen: (call: CallEntry) => void
@@ -64,7 +66,7 @@ export function CallsScreen({ calls, profile, problem, onOpen, onCallBack }: {
           <p>{character}에게 전화를 걸면 목소리로 이야기할 수 있어요.<br />통화 기록은 여기에 쌓여요.</p>
           <div className="actions">
             <button type="button" className="primary" onClick={() => onCallBack(false)}><Icon name="phone" size={16} />음성 통화 걸기</button>
-            <button type="button" onClick={() => onCallBack(true)}><Icon name="video" size={16} />영상 통화</button>
+            {video && <button type="button" onClick={() => onCallBack(true)}><Icon name="video" size={16} />영상 통화</button>}
           </div>
         </div>
       ) : groups.map((group) => (
@@ -81,9 +83,9 @@ export function CallsScreen({ calls, profile, problem, onOpen, onCallBack }: {
                   </span>
                   <time dateTime={call.at}>{time.format(new Date(call.at))}</time>
                 </button>
-                <button type="button" className="redial" aria-label={call.video ? '영상 통화 다시 걸기' : '음성 통화 다시 걸기'}
-                  title="다시 걸기" onClick={() => onCallBack(call.video)}>
-                  <Icon name={call.video ? 'video' : 'phone'} size={18} />
+                <button type="button" className="redial" aria-label={video && call.video ? '영상 통화 다시 걸기' : '음성 통화 다시 걸기'}
+                  title="다시 걸기" onClick={() => onCallBack(video && call.video)}>
+                  <Icon name={video && call.video ? 'video' : 'phone'} size={18} />
                 </button>
               </li>
             ))}

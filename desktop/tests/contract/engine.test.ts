@@ -1,4 +1,5 @@
 /** 실제 엔진(echo 응답기)을 관리 실행으로 띄워 main의 연결 계층과 왕복을 확인한다. 모델 호출 없음. */
+import { readFeatures } from '../../src/shared/features'
 import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -24,7 +25,7 @@ describe('엔진 관리 실행과 SSE', () => {
   const dir = mkdtempSync(join(tmpdir(), 'contract-'))
   const received: EngineEvent[] = []
   const supervisor = new ProcessSupervisor({
-    launch: () => engineLaunch({ python, source, dataDir: dir }, { kind: 'echo' }, '0.0.0-test', pack),
+    launch: () => engineLaunch({ python, source, dataDir: dir }, { kind: 'echo' }, '0.0.0-test', pack, readFeatures('all')),
     restartDelaysMs: [50],
   })
   const store = new Store(() => {})
@@ -76,7 +77,8 @@ describe('엔진 관리 실행과 SSE', () => {
 
   it('엔진이 죽으면 다시 띄우고 epoch가 달라 처음부터 다시 읽는다', async () => {
     received.length = 0
-    await client().control({ type: 'settings.update', changes: { world: { reply_pace: 'fast' } } })
+    // 먼저 연락을 꺼 둔다. 오후에 돌리면 재시작 직후 하루의 가벼운 말이 끼어든다(실제 시계를 쓴다).
+    await client().control({ type: 'settings.update', changes: { world: { reply_pace: 'fast' }, proactive: { enabled: false } } })
     await hub.send('재시작 전', randomUUID())
     await vi.waitFor(() => expect(types()).toContain('reply.completed'), wait)
     const before = store.current.engine.sessionEpoch
@@ -119,7 +121,7 @@ describe('놀러 가기 왕복(L9)', () => {
   const pack = fileURLToPath(new URL('../fixtures/scene-pack', import.meta.url))
   const received: EngineEvent[] = []
   const supervisor = new ProcessSupervisor({
-    launch: () => engineLaunch({ python, source, dataDir: dir }, { kind: 'echo' }, '0.0.0-test', pack),
+    launch: () => engineLaunch({ python, source, dataDir: dir }, { kind: 'echo' }, '0.0.0-test', pack, readFeatures('all')),
   })
   const store = new Store(() => {})
   const hub = new EventHub(supervisor, store, { events: (events) => received.push(...events), delta: () => {} })

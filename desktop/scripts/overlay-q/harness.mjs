@@ -54,7 +54,7 @@ export async function launch({ pack, out, scale, extraEnv = {}, settings = {}, d
     executablePath: electron,
     args: [root, '--mute-audio', ...(scale ? [`--force-device-scale-factor=${scale}`] : [])],
     cwd: root,
-    env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
+    env: { ...process.env, COMPANION_FEATURES: 'all', COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
       COMPANION_PACK_DIR: resolve(pack), COMPANION_OPEN_WINDOWS: 'overlay', COMPANION_FAKE_CURSOR: '1', COMPANION_TEST_DISPLAY: display, ...extraEnv },
   })
   /** 메인 프로세스의 커서 공급원에 좌표를 넣는다(화면 좌표). 실제 커서는 움직이지 않는다. */

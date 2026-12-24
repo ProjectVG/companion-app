@@ -115,7 +115,7 @@ async function main(): Promise<void> {
   let responder = await chooseResponder()
 
   const supervisor = new ProcessSupervisor({
-    launch: () => engineLaunch(paths, responder, app.getVersion(), packDir()),
+    launch: () => engineLaunch(paths, responder, app.getVersion(), packDir(), config.features),
     onStderr: (line) => logger.engineStderr(line),
     onProcess: (info) => recordEngine(pidFile, info),
     onForcedStop: (path, pid) => logger.warn('engine.stop.forced', { path, pid }),
@@ -195,6 +195,7 @@ async function main(): Promise<void> {
     remember: (at) => settings.update({ notifiedAt: at }),
   })
 
+  store.replace('features', config.features)
   const seenAtStart = Date.parse(settings.current.notifiedAt) || Date.now()
   const hub: EventHub = new EventHub(supervisor, store, {
     events: (events) => {
@@ -202,7 +203,7 @@ async function main(): Promise<void> {
       overlay.onEvents(events)
       calls.onEvents(events)
       notifier.accept(events)
-      feed.accept(events)
+      if (config.features.feed) feed.accept(events)
     },
     delta: (delta) => windows.send(CONVERSATION, CHANNEL.convDelta, delta),
     watching,
@@ -358,6 +359,7 @@ async function main(): Promise<void> {
     window.destroy()
   }
   const calls: CallController = new CallController({
+    videoAllowed: config.features.video,
     control: (request, expected) => hub.control(request, expected),
     publish: (state) => store.replace('call', state),
     voice: () => voice.current,
@@ -518,7 +520,7 @@ async function main(): Promise<void> {
   registerHandlers({
     restartEngine: () => supervisor.start(),
     windows, store, hub, models, settings, study, visit, feed, seen: () => notifier.seen(), overlay, voice,
-    calls, callPrefs: saveCallPrefs,
+    features: config.features, calls, callPrefs: saveCallPrefs,
     engineSettingsChanged: () => void refreshEngineSettings(),
     overlayConfig: () => ({ modelUrl: pack?.modelUrl ?? null, avatarMap: pack?.avatarMap ?? null }),
     openApp: () => {
@@ -561,7 +563,8 @@ async function main(): Promise<void> {
     ['Control+Alt+H', () => (overlay.isOpen ? overlay.hide() : overlay.open({ greet: false }))],
     ['Control+Alt+Space', () => overlay.requestInput()],
   ]
-  for (const [accelerator, run] of shortcuts) {
+  // 같이 있기를 감추면 단축키도 잡지 않는다(다른 프로그램이 쓸 수 있게).
+  for (const [accelerator, run] of config.features.together ? shortcuts : []) {
     if (!globalShortcut.register(accelerator, run)) logger.warn('shortcut.taken', { accelerator })
   }
   app.on('will-quit', () => globalShortcut.unregisterAll())
@@ -600,7 +603,7 @@ async function main(): Promise<void> {
   tray = createTray(windows, icon, {
     appName: () => names().app,
     presence: () => presenceLine(store.current.presence.current),
-    toggleOverlay: () => overlay.toggle(),
+    ...(config.features.together ? { toggleOverlay: () => overlay.toggle() } : {}),
     voiceEnabled: () => settings.current.voiceEnabled,
     setVoice: (on) => {
       settings.update({ voiceEnabled: on })
@@ -619,7 +622,9 @@ async function main(): Promise<void> {
 
   windows.open('app') // 엔진 준비를 기다리지 않고 화면부터 연다.
   for (const name of config.openWindows) {
-    if (name === 'overlay') overlay.open({ greet: false })
+    if (name === 'overlay') {
+      if (config.features.together) overlay.open({ greet: false })
+    }
     else if ((ALL as string[]).includes(name)) windows.open(name as WindowKind)
   }
   supervisor.start()

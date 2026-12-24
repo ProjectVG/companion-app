@@ -23,7 +23,7 @@ import threading
 import time
 from pathlib import Path
 
-from .runtime import APP_VERSION, Companion, EchoResponder, UnconfiguredResponder
+from .runtime import APP_VERSION, FEATURES, Companion, EchoResponder, UnconfiguredResponder
 from .search_models import (BACKENDS, DEFAULT_BACKEND, build_search_models, missing_models,
                             resolve_backend)
 from .datadir import DataDirLocked, lock_data_dir
@@ -159,6 +159,8 @@ def main(argv=None):
                             f"0은 무제한, 기본 {DEFAULT_DAILY_CALL_LIMIT}")
     serve.add_argument("--tick-seconds", type=float, default=30.0)
     serve.add_argument("--pack", default=None, help="캐릭터 팩 폴더(장면 설명·사진 목록). 읽기만 한다")
+    serve.add_argument("--disable", nargs="*", default=[], choices=sorted(FEATURES),
+                       help="앱이 감춘 기능. 엔진도 그 기능의 일을 하지 않는다")
     serve.add_argument("--search-backend", choices=BACKENDS,
                        default=os.environ.get("COMPANION_SEARCH_BACKEND") or None,
                        help=f"검색 모델 실행 방식, 기본 {DEFAULT_BACKEND}(변환한 모델이 없으면 torch). "
@@ -254,7 +256,7 @@ def main(argv=None):
                               memory_factory=memory_factory, usage_meter=usage_meter,
                               app_version=args.app_version, first_meeting=args.managed,
                               planner=ModelPlanner(model) if model is not None else None,
-                              pack_dir=args.pack)
+                              pack_dir=args.pack, disabled=args.disable)
     except SchemaTooNew:
         data_lock.close()
         return _fatal(protocol, "schema_too_new")

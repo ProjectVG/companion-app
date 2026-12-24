@@ -5,7 +5,8 @@ export interface TrayActions {
   appName: () => string
   /** 캐릭터가 지금 하는 일. */
   presence: () => string
-  toggleOverlay: () => void
+  /** 없으면 같이 있기 항목을 두지 않는다. */
+  toggleOverlay?: () => void
   voiceEnabled: () => boolean
   setVoice: (on: boolean) => void
   dnd: () => boolean
@@ -17,7 +18,7 @@ export function createTray(windows: WindowManager, icon: string, actions: TrayAc
   const tray = new Tray(icon)
   const menu = () => Menu.buildFromTemplate([
     { label: '열기', click: () => windows.open('app') },
-    { label: '같이 있기', click: actions.toggleOverlay },
+    ...(actions.toggleOverlay ? [{ label: '같이 있기', click: actions.toggleOverlay }] : []),
     { label: '목소리', type: 'checkbox', checked: actions.voiceEnabled(), click: (item) => actions.setVoice(item.checked) },
     { label: '방해 금지', type: 'checkbox', checked: actions.dnd(), click: (item) => actions.setDnd(item.checked) },
     { type: 'separator' },
