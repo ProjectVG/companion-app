@@ -1,17 +1,19 @@
 """기본 캐릭터 정의(CHAR-01).
 
-기본 페르소나는 기존 프로토타입의 서하 v2.2를 사용한다. 아래 수치는 감정 계산의 초기 제안이다. 이름·말투·가치관·경계의
+기본 페르소나는 MIYOU의 리리아다(docs/desktop/design/miyou.md). 아래 수치는 감정 계산의 초기 제안이다. 이름·말투·가치관·경계의
 실제 내용은 제품 소유자가 확정한다(설계 문서 참고). 감정 평가는 values의 가중치를
 읽으므로, 내용을 바꿔도 키 이름은 유지한다.
 """
 
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import re
 import unicodedata
 
-PERSONA_PATH = Path(__file__).resolve().parents[2] / "characters" / "seoha.json"
+PERSONA_PATH = Path(__file__).resolve().parents[2] / "characters" / "liria.json"
+PERSONA_ENV = "COMPANION_CHARACTER"     # 다른 캐릭터 파일의 경로(개발·시험용). 앱(pack/character.ts)도 같은 값을 읽는다.
 
 # 이름 규칙(docs/desktop/design/names.md 3.1절). 이름이 프롬프트에 들어가므로 앱(shared/names.ts)과
 # 여기 양쪽에서 검사한다. 두 쪽은 같은 예제 표로 시험한다.
@@ -122,7 +124,8 @@ DEFAULT_CHARACTER = {
 def template_character():
     """페르소나 문장에 이름 표식이 남아 있는 기본 캐릭터. 이름을 바꿔 끼울 때의 원본이다."""
     character = deepcopy(DEFAULT_CHARACTER)
-    persona = json.loads(PERSONA_PATH.read_text(encoding="utf-8-sig"))
+    path = Path(os.environ.get(PERSONA_ENV) or PERSONA_PATH)
+    persona = json.loads(path.read_text(encoding="utf-8-sig"))
     character.update(name=persona["name"], version=persona["version"], persona=persona)
     return character
 

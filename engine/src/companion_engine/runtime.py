@@ -353,6 +353,10 @@ class Companion(VisitControls):
     def _settings(self, key):
         stored = self._storage.settings_get(key) or {}
         base = DEFAULT_SETTINGS if key == "proactive" else _SETTING_DEFAULTS[key]
+        if key == "world":      # 답장 속도의 기본값은 캐릭터가 정할 수 있다.
+            life = (self.character.get("persona") or {}).get("life") or {}
+            if life.get("reply_pace") in ("realistic", "fast"):
+                base = {**base, "reply_pace": life["reply_pace"]}
         merged = {**base, **stored}
         if key == "usage" and "daily_call_limit" not in stored:
             merged["daily_call_limit"] = getattr(self.usage_meter, "daily_call_limit",
@@ -893,7 +897,7 @@ class Companion(VisitControls):
     def _follow_up_call(self, now):
         """거절·부재중 뒤의 말. 먼저 말 걸기의 조용한 시간·횟수·간격을 지킨다."""
         events = self.engine.events()
-        due = calls.follow_up(now, events)
+        due = calls.follow_up(now, events, (self.character.get("persona") or {}).get("lines"))
         if due is None:
             return
         settings = self._settings("proactive")

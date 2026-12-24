@@ -4,6 +4,7 @@
 대로 돌려줄 뿐이다. 검증 대상은 그 결과를 엔진이 규칙대로 저장·적용·통제하는지다.
 """
 
+import os
 import shutil
 import sys
 import tempfile
@@ -12,6 +13,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+# 엔진 시험은 일과·가게·게시물이 모두 있는 시험용 캐릭터로 돈다. 기본 캐릭터는 test_default_character가 본다.
+os.environ["COMPANION_CHARACTER"] = str(
+    Path(__file__).resolve().parent / "fixtures" / "characters" / "seoha.json")
 
 from companion_engine.runtime import Companion, Reply  # noqa: E402
 
