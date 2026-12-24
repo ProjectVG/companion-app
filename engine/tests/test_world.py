@@ -64,7 +64,7 @@ class RoutineTest(unittest.TestCase):
         self.assertFalse(presence_at(self.routine, at(15, 3))["awake"])
 
     def test_persona_file_is_format_3(self):
-        path = Path(__file__).resolve().parents[1] / "characters" / "seoha.json"
+        path = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "characters" / "seoha.json"
         self.assertEqual(json.loads(path.read_text(encoding="utf-8-sig"))["format"], 3)
 
 

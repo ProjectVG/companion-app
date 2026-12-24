@@ -8,9 +8,10 @@ import { Player } from '../audio/player'
 import { AvatarFrame } from '../character/AvatarFrame'
 import { moodKey } from '../character/parts'
 import { useMainState } from '../shared/useCompanion'
-import { josa } from '../../shared/names'
+import { fillName, josa } from '../../shared/names'
+import type { CharacterLines } from '../../shared/lines'
 import { NamesContext } from '../shared/names'
-import { Closing, CLOSING_ASK, CLOSING_BYE } from './closing'
+import { Closing } from './closing'
 import { openMic, tone } from './sound'
 import { Talk } from './talk'
 import { Uplink } from './uplink'
@@ -37,6 +38,8 @@ function Live({ state }: { state: MainState }) {
   const prefs = call.prefs
   const latest = useRef(state)
   latest.current = state
+  const line = (key: Exclude<keyof CharacterLines, 'suggestions'>) =>
+    fillName(latest.current.app.lines[key], latest.current.app.characterName)
 
   const [ringing, setRinging] = useState(call.direction === 'out')
   const [subtitle, setSubtitle] = useState('')
@@ -144,7 +147,7 @@ function Live({ state }: { state: MainState }) {
   // 전화를 건 쪽이면 신호음 뒤에 받는다. 자고 있으면 더 늦게 받는다.
   useEffect(() => {
     if (call.direction === 'in') {
-      talk.current!.say('여보세요, 나야.')
+      talk.current!.say(line('call_incoming'))
       return
     }
     const presence = latest.current.presence.current
@@ -155,15 +158,15 @@ function Live({ state }: { state: MainState }) {
     const timer = setTimeout(() => {
       stop()
       setRinging(false)
-      if (!busy) return void talk.current!.say(asleep ? '으응… 여보세요?' : '여보세요?')
-      talk.current!.say('어, 잠깐만!')
+      if (!busy) return void talk.current!.say(line(asleep ? 'call_answer_asleep' : 'call_answer'))
+      talk.current!.say(line('call_hold'))
       flags.current.away = true
       setAway(true)
       back = setTimeout(() => {
         flags.current.away = false
         flags.current.quietAt = performance.now()
         setAway(false)
-        talk.current!.say(presence?.place === 'shop' ? '미안, 손님이 와서. 이제 됐어.' : '미안, 뭐 좀 하느라. 이제 됐어.')
+        talk.current!.say(line('call_hold_done'))
       }, 5000 + Math.random() * 4000)
     }, asleep ? 6000 + Math.random() * 2000 : 2000 + Math.random() * 2000)
     return () => {
@@ -177,7 +180,7 @@ function Live({ state }: { state: MainState }) {
   const closing = useRef(new Closing())
   const goodbye = () => {
     flags.current.ending = true
-    talk.current!.say(CLOSING_BYE)
+    talk.current!.say(line('call_bye'))
   }
 
   // 마이크와 듣기.
@@ -274,12 +277,12 @@ function Live({ state }: { state: MainState }) {
       const quiet = !now.ringing && !now.away && !now.userSpeaking && !talk.current!.busy
       const step = closing.current.tick(performance.now(), Date.now() - Date.parse(call.startedAt),
         latest.current.presence.current?.awake === false, quiet)
-      if (step === 'ask') return void talk.current!.say(CLOSING_ASK)
+      if (step === 'ask') return void talk.current!.say(line('call_closing'))
       if (step === 'bye') return goodbye()
       if (quiet && !closing.current.active && now.nudges < MAX_NUDGES
         && silent > SILENCE_MS * (now.nudges + 1)) {
         now.nudges += 1
-        talk.current!.say('듣고 있어?')
+        talk.current!.say(line('call_nudge'))
       }
     }, 1000)
     return () => clearInterval(timer)
@@ -372,7 +375,7 @@ function Character({ video, state, level }: { video: boolean; state: MainState; 
   const presence = state.presence.current
   return (
     <div className={video ? 'scene' : 'face'} ref={host} data-live={live}>
-      {!live && <span aria-hidden="true">서</span>}
+      {!live && <span aria-hidden="true">{Array.from(state.app.characterName)[0]}</span>}
       {model && (
         <div className="avatar">
           <AvatarFrame key={model.modelUrl} model={model} onReady={setLive}

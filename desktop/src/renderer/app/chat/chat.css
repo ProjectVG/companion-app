@@ -16,7 +16,7 @@
 .intro .suggest { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); margin-top: var(--s-4); }
 .intro .suggest button { border-radius: 999px; padding: var(--s-2) var(--s-4); background: var(--paper-raised); color: var(--ink);
   transition: background var(--d-fast), border-color var(--d-fast); }
-.intro .suggest button:hover:not(:disabled) { background: var(--sage-tint); border-color: var(--sage); }
+.intro .suggest button:hover:not(:disabled) { background: var(--accent-tint); border-color: var(--accent); }
 
 .date { align-self: center; margin: var(--s-5) 0 var(--s-2); font: var(--t-caption); color: var(--ink-soft); text-align: center; }
 .date > span { display: inline-flex; align-items: center; gap: var(--s-1); padding: 2px var(--s-3); border-radius: 999px;
@@ -31,7 +31,7 @@
 
 .bubble { max-width: min(68%, 520px); padding: var(--s-2) var(--s-3); border-radius: var(--r-bubble);
   white-space: pre-wrap; overflow-wrap: anywhere; animation: unfold var(--d-bubble) var(--ease-out); }
-.seoha .bubble { background: var(--sage-tint); font: var(--t-voice); border-top-left-radius: var(--r-tail);
+.seoha .bubble { background: var(--accent-tint); font: var(--t-voice); border-top-left-radius: var(--r-tail);
   transform-origin: top left; }
 /* 묶음 안의 말풍선은 모서리를 이어 붙여 한 덩어리로 읽힌다. */
 .seoha:not(.first) .bubble { border-top-left-radius: var(--r-tail); }
@@ -59,12 +59,12 @@
 .composer .box { width: 100%; display: flex; align-items: flex-end; gap: var(--s-2); max-width: 820px; margin: 0 auto;
   padding: var(--s-1) var(--s-1) var(--s-1) var(--s-4); background: var(--paper-raised); border: 1px solid var(--line);
   border-radius: 22px; transition: border-color var(--d-fast); }
-.composer .box:focus-within { border-color: var(--sage); }
+.composer .box:focus-within { border-color: var(--accent); }
 .composer textarea { flex: 1; resize: none; max-height: 144px; border: 0; background: none; padding: var(--s-2) 0; min-width: 0; outline: none; }
 .composer .send { flex: none; width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border-radius: 50%;
-  border: 0; background: var(--sage); color: var(--paper-raised); transition: transform var(--d-fast) var(--ease-out), background var(--d-base), opacity var(--d-base); }
+  border: 0; background: var(--accent-fill); color: var(--accent-ink); transition: transform var(--d-fast) var(--ease-out), background var(--d-base), opacity var(--d-base); }
 .composer .send:disabled { background: var(--paper-sunk); color: var(--ink-faint); opacity: 1; }
-.composer .send:hover:not(:disabled) { background: var(--sage); filter: brightness(1.08); }
+.composer .send:hover:not(:disabled) { background: var(--accent-fill); filter: brightness(1.08); }
 .composer .send:active:not(:disabled) { transform: scale(.92); }
 .composer .hint { max-width: 820px; margin: var(--s-1) auto 0; padding: 0 var(--s-4); font: var(--t-caption); color: var(--ink-faint);
   height: 0; overflow: hidden; opacity: 0; transition: opacity var(--d-base); text-align: right; }
@@ -94,10 +94,10 @@
 .menu button { text-align: left; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .bundle { display: flex; justify-content: center; padding: var(--s-2) 0; }
-.bundle button { font: var(--t-caption); color: var(--ink-soft); background: var(--sage-tint); border-radius: 999px;
+.bundle button { font: var(--t-caption); color: var(--ink-soft); background: var(--accent-tint); border-radius: 999px;
   padding: var(--s-1) var(--s-4); }
 
-.photo { padding: 0; border: 0; background: linear-gradient(135deg, var(--sage-tint), var(--paper-sunk)); border-radius: var(--r-bubble);
+.photo { padding: 0; border: 0; background: linear-gradient(135deg, var(--accent-tint), var(--paper-sunk)); border-radius: var(--r-bubble);
   overflow: hidden; width: min(360px, 72%); aspect-ratio: 4 / 3; flex: none; cursor: zoom-in; animation: unfold var(--d-bubble) var(--ease-out); }
 .seoha .photo { border-top-left-radius: var(--r-tail); }
 .photo .holder { width: 100%; height: 100%; display: grid; place-items: center; color: var(--ink-faint); }

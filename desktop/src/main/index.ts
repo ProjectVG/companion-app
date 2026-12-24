@@ -14,7 +14,7 @@ import { Logger } from './log/logger'
 import { ModelPreparer, modelsReady } from './models/prepare'
 import { Notifier } from './notify/notifier'
 import { loadPhotos } from './pack/photos'
-import { defaultCharacterName } from './pack/character'
+import { readCharacter } from './pack/character'
 import { presenceLine } from '../shared/engine-types'
 import { overlayMenu } from './overlay/menu'
 import { OverlayController } from './overlay/controller'
@@ -89,10 +89,10 @@ async function main(): Promise<void> {
   const settings = new SettingsStore(join(config.userData, 'app-settings.json'))
   const secrets = new SecretStore(join(config.userData, 'secrets.bin'), safeStorage)
 
-  const fallbackName = defaultCharacterName(config.engineSource)
+  const character = readCharacter(config.engineSource, process.env.COMPANION_CHARACTER)
   const names = () => ({
     app: settings.current.appName ?? DEFAULT_APP_NAME,
-    character: settings.current.characterName || fallbackName,
+    character: settings.current.characterName || character.name,
   })
 
   // 팩(읽기 전용). 서재에서 고른 폴더가 우선이고, 없으면 개발용 환경 변수.
@@ -410,7 +410,7 @@ async function main(): Promise<void> {
     syncShortcutName()
     nativeTheme.themeSource = current.theme
     store.replace('app', {
-      appName: names().app, characterName: names().character,
+      appName: names().app, characterName: names().character, lines: character.lines,
       onboarded: current.onboarded, hasKey: secrets.exists, model: current.model,
       notificationPreview: current.notificationPreview, doNotDisturb: current.doNotDisturb, theme: current.theme,
       version: app.getVersion(), openChat, feedNotification: current.feedNotification,

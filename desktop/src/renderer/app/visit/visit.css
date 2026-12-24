@@ -58,7 +58,7 @@
 .scene-bubbles li.you { align-self: flex-end; background: var(--you); color: var(--you-ink); font: var(--t-body); }
 .scene-bubbles li:nth-last-child(3) { opacity: .6; }
 .scene-bubbles li:nth-last-child(n + 4) { opacity: .35; }
-.scene-bubbles .who { margin-right: var(--s-2); font: var(--t-caption); color: var(--sage); }
+.scene-bubbles .who { margin-right: var(--s-2); font: var(--t-caption); color: var(--accent); }
 .scene-input { display: flex; gap: var(--s-2); }
 .scene-input input { flex: 1; padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-control);
   background: var(--paper-raised); color: var(--ink); font: var(--t-body); }

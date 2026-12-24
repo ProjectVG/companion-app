@@ -25,7 +25,7 @@ const app = await _electron.launch({
   env: {
     ...process.env,
     COMPANION_TEST_DISPLAY: process.env.COMPANION_TEST_DISPLAY ?? 'secondary',
-    COMPANION_FEATURES: 'all',
+    COMPANION_FEATURES: 'all', COMPANION_CHARACTER: fileURLToPath(new URL('../../../engine/tests/fixtures/characters/seoha.json', import.meta.url)),
     COMPANION_USER_DATA: join(out, 'data'),
     COMPANION_RESPONDER: 'echo',
     COMPANION_PACK_DIR: values.pack ?? '',

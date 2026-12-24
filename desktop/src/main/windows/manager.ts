@@ -107,7 +107,7 @@ function windowOptions(kind: WindowKind): BrowserWindowConstructorOptions {
       return { ...corner(420, 640), ...floating, transparent: true, hasShadow: false, skipTaskbar: true,
         backgroundColor: '#00000000' }
     case 'call':
-      return { width: 480, height: 720, backgroundColor: '#1b1a22', ...(quiet() ? { x: area.x + 20, y: area.y + 20 } : {}) }
+      return { width: 480, height: 720, backgroundColor: '#0B0C10', ...(quiet() ? { x: area.x + 20, y: area.y + 20 } : {}) }
     case 'ringing':
       return { ...corner(340, 150), ...floating, skipTaskbar: true }
   }

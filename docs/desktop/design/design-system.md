@@ -2,6 +2,8 @@
 
 2026-12-14 · Claude Opus 5.5. [컨셉](concept.md)을 화면 값으로 옮긴다. 구현은 `desktop/src/renderer/shared/tokens.css`(CSS 변수)와 `tokens.ts`(같은 값의 TS 상수) 두 파일이 원본이다. 화면 코드에 색·크기 숫자를 직접 쓰지 않는다.
 
+> 2026-12-24부터 색·글꼴은 [miyou.md](miyou.md) 4절이 우선한다(검정 바탕과 파랑, `--sage` → `--accent`).
+
 ## 1. 두 개의 결
 
 이 앱에는 성격이 다른 두 종류의 화면이 있다. 한 시스템 안에서 결만 바꾼다.

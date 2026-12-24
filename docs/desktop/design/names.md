@@ -4,7 +4,7 @@
 
 **소유자 결정(2026-12-23):** 앱 이름은 "서하"가 아닌 다른 것으로 한다. 사용자가 직접 정하고, 쓰는 중에도 바꿀 수 있어야 한다. 캐릭터(사람) 이름도 "서하"가 아닌 다른 것으로 한다. 2026-12-22의 "앱 이름 = 서하" 결정을 대신한다. 아이콘은 그대로다.
 
-**남은 결정:** 두 기본 이름. 정해지기 전에는 지금 값("서하")을 기본값 자리에 둔다. 기본값은 두 곳(4절 표)에만 있어 정해지면 그 두 값만 바꾼다.
+**2026-12-24 결정:** 기본 앱 이름은 `MIYOU`, 기본 캐릭터 이름은 `리리아`다([miyou.md](miyou.md)). 아래의 "서하"와 `seoha.json`은 설계 당시의 값이고, 지금은 `liria.json`이다.
 
 ## 1. 이름의 종류
 
@@ -115,7 +115,7 @@
 
 ## 5. 설치 이름과 바로가기
 
-- `electron-builder.yml`: `productName: Companion`, `appId: com.projectvg.companion`, `artifactName: Companion-Setup-${version}.exe`, `shortcutName`은 기본 앱 이름. `package.json`의 `name`은 `companion-desktop`. `index.ts`의 `setAppUserModelId`도 같이 바꾼다.
+- `electron-builder.yml`: `productName: Companion`, `appId: com.projectvg.companion`, `artifactName: MIYOU-Setup-${version}.exe`(2026-12-24부터), `shortcutName`은 기본 앱 이름. `package.json`의 `name`은 `companion-desktop`. `index.ts`의 `setAppUserModelId`도 같이 바꾼다.
 - 설치 폴더는 `Companion`이 아니라 `companion-desktop`이다. 사용자별 원클릭 설치는 `productName`이 아니라 `package.json`의 `name`을 따른다.
 - `nsis.guid`를 고정한다(새 UUID). 앱이 레지스트리 키 `HKCU\Software\<guid>`를 알아야 한다.
 - 데이터 폴더는 `%APPDATA%\ProjectVG Companion`, 로그는 `%LOCALAPPDATA%\ProjectVG Companion\logs`. 배포한 적이 없고 이 PC에도 기존 폴더가 없어(2026-12-23 확인) 옮기는 코드는 만들지 않는다. **배포한 뒤에는 바꿀 수 없으므로 이번에 한다.**
@@ -126,7 +126,7 @@
   4. 하나라도 바꾸지 못하면 되돌리고 레지스트리는 그대로 둔다. 모두 되면 `ShortcutName`을 쓴다.
 - 업데이트하면 설치 프로그램이 고정 이름으로 되돌리고, 다음 시작에서 앱이 다시 맞춘다.
 - Windows 예약 이름(CON, NUL, COM1 등)은 앱 이름에서 거부한다.
-- 작업 표시줄에 고정한 아이콘의 이름과 Windows 앱 목록의 이름은 바뀌지 않는다. 설정 화면에 "Windows 앱 목록에는 Companion으로 보여요."를 적는다.
+- 작업 표시줄에 고정한 아이콘의 이름과 Windows 앱 목록의 이름은 바뀌지 않는다. 설정 화면에 "Windows 앱 목록에는 MIYOU로 보여요."를 적는다.
 - **확인 필요:** 알림 위쪽의 앱 이름이 바꾼 바로가기 이름을 따르는지는 공식 문서로 확인하지 못했다. 설치본에서 본다. 따르지 않아도 알림 제목은 캐릭터 이름이라 기능에는 문제가 없다.
 - 트레이가 아직 임시 아이콘(파란 원)을 쓴다. 이번에 `icon.ico`로 바꾼다.
 

@@ -8,8 +8,8 @@
 .rail .nav .glyph { position: relative; width: 40px; height: 28px; display: grid; place-items: center; border-radius: 14px;
   transition: background var(--d-base) var(--ease-out); }
 .rail .nav .label { font: var(--t-caption); letter-spacing: -.01em; white-space: nowrap; }
-.rail .nav[aria-current='page'], .rail .nav[aria-pressed='true'] { color: var(--sage); font-weight: 600; }
-.rail .nav[aria-current='page'] .glyph, .rail .nav[aria-pressed='true'] .glyph { background: var(--sage-tint); }
+.rail .nav[aria-current='page'], .rail .nav[aria-pressed='true'] { color: var(--accent); font-weight: 600; }
+.rail .nav[aria-current='page'] .glyph, .rail .nav[aria-pressed='true'] .glyph { background: var(--accent-tint); }
 .rail .nav[aria-current='page'] .icon { stroke-width: 1.9; }
 .rail .nav:first-child { margin-top: 0; }
 .rail .nav.toggle { margin-top: auto; }
@@ -20,9 +20,9 @@
 .dot { position: absolute; top: -1px; right: 3px; width: 9px; height: 9px; border-radius: 50%; background: var(--amber);
   box-shadow: 0 0 0 2px var(--paper-sunk); }
 .avatar { flex: none; display: inline-grid; place-items: center; border-radius: 50%; overflow: hidden;
-  background: linear-gradient(150deg, color-mix(in srgb, var(--sage) 72%, #fff), var(--sage));
+  background: linear-gradient(150deg, #36A3FF, var(--accent-fill));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 28%, transparent);
-  color: var(--paper-raised); font-family: var(--font-voice); font-weight: 600; user-select: none; }
+  color: var(--accent-ink); font-family: var(--font-ui); font-weight: 600; user-select: none; }
 .avatar img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; display: block; }
 .icon { flex: none; display: block; }
 .app > main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0; }
@@ -35,7 +35,7 @@ header p { margin: 0; font: var(--t-body-s); color: var(--ink-soft); }
 header .call-buttons { margin: 0 0 0 auto; flex-wrap: nowrap; align-items: center; }
 header .call-buttons .iconbtn { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border-radius: 50%;
   color: var(--ink-soft); }
-header .call-buttons .iconbtn:hover:not(:disabled) { background: var(--sage-tint); color: var(--sage); }
+header .call-buttons .iconbtn:hover:not(:disabled) { background: var(--accent-tint); color: var(--accent); }
 .screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .screen[hidden] { display: none; }
 /* 서재(서재의 결): 조용하고 정돈된 관리 공간. 가운데 한 줄 칸에 카드 목록. */
@@ -63,12 +63,14 @@ header .call-buttons .iconbtn:hover:not(:disabled) { background: var(--sage-tint
 label { display: flex; flex-direction: column; gap: var(--s-1); margin-bottom: var(--s-3); font: var(--t-body-s); }
 label.check { flex-direction: row; align-items: center; gap: var(--s-2); }
 .row { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2); margin-bottom: var(--s-3); }
-.fields { margin-bottom: var(--s-4); }
+.fields { display: block; margin-bottom: var(--s-4); } /* 공통 form의 가로 배치를 푼다. */
 .name-field label { margin-bottom: 0; }
 .study section > .note.left { padding: 0; text-align: left; }
 progress { display: block; width: 100%; margin-bottom: var(--s-3); }
 .onboarding { width: 100%; max-width: 520px; margin: 0 auto; padding: var(--s-7) var(--s-5); overflow-y: auto; }
 .onboarding h1 { font: var(--t-display); margin-bottom: var(--s-4); }
+.onboarding .logo { display: block; margin-bottom: var(--s-5); }
+.onboarding .partner { margin-bottom: var(--s-5); color: var(--ink-soft); }
 .onboarding .note { margin-top: var(--s-5); }
 .loading { padding: var(--s-5); }
 
@@ -88,13 +90,13 @@ progress { display: block; width: 100%; margin-bottom: var(--s-3); }
 .call-group .entry time { font: var(--t-caption); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .call-group li[data-status='missed'] strong, .call-group li[data-status='missed'] .sub { color: var(--danger); }
 .call-group .redial { flex: none; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border-radius: 50%;
-  border: 0; background: none; color: var(--sage); }
-.call-group .redial:hover:not(:disabled) { background: var(--sage-tint); }
+  border: 0; background: none; color: var(--accent); }
+.call-group .redial:hover:not(:disabled) { background: var(--accent-tint); }
 .calls-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--s-2); padding: var(--s-7) 0; }
 .calls-empty .ring { position: relative; display: grid; place-items: center; padding: var(--s-3); border-radius: 50%;
-  background: var(--sage-tint); margin-bottom: var(--s-3); }
+  background: var(--accent-tint); margin-bottom: var(--s-3); }
 .calls-empty .badge-icon { position: absolute; right: 2px; bottom: 6px; width: 34px; height: 34px; display: grid; place-items: center;
-  border-radius: 50%; background: var(--sage); color: var(--paper-raised); box-shadow: 0 0 0 3px var(--paper); }
+  border-radius: 50%; background: var(--accent-fill); color: var(--accent-ink); box-shadow: 0 0 0 3px var(--paper); }
 .calls-empty h2 { font: var(--t-title); }
 .calls-empty p { margin: 0; font: var(--t-body-s); color: var(--ink-soft); }
 .calls-empty .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); margin-top: var(--s-4); }

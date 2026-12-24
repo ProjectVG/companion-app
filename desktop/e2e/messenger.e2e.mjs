@@ -154,10 +154,10 @@ try {
   await box.fill('퇴근하고 뭐 해?'); await box.press('Enter')
   await sleep(500); await shot('light', 'chat-typing')
   await sleep(3500); await shot('light', 'chat')
-  check('머리글이 사람 말 상태', presence && !/^\s*$/.test(presence) && !/_/.test(presence), presence)
+  check('머리글이 사람 말 상태', presence && !/^\s*$/.test(presence) && !/_/.test(presence) && !/가게/.test(presence), presence)
   // 시험 팩에는 프로필 사진이 없다: 글자 원(그라데이션)이어야 하고, 사이드바 맨 위에는 얼굴이 없다.
   check('사진이 없으면 글자 원', await page.locator('.who .avatar:not(:has(img))').count() === 1)
-  check('사이드바 맨 위에 서하 얼굴이 없다', await page.locator('.rail .avatar').count() === 0)
+  check('사이드바 맨 위에 캐릭터 얼굴이 없다', await page.locator('.rail .avatar').count() === 0)
 
   // 사진 메시지는 엔진이 먼저 보낼 때만 생긴다. 모양만 보려고 같은 마크업을 끼워 넣는다.
   const photoUrl = await page.evaluate(async () => Object.values((await window.companion.state.snapshot()).data.state.pack.photos)[0].url)
@@ -225,8 +225,8 @@ try {
     check(`${tag}: 창 제목`, await title() === '우리 집', await title())
   }
   await openSettings()
-  const refused = await rename('캐릭터 이름', '지은')
-  check('주변 사람 이름은 거부하고 되돌린다', refused !== '지은'
+  const refused = await rename('캐릭터 이름', '마르타')
+  check('주변 사람 이름은 거부하고 되돌린다', refused !== '마르타'
     && await page.getByText('주변 사람 이름과 같아요').count() === 1, refused)
   await rename('캐릭터 이름', '지호')
   await rename('앱 이름', '우리 집')

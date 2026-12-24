@@ -1,8 +1,9 @@
 /** 첫 실행: 환영 → API 키 → 검색 모델 → 연락 방식. 끝내면 메시지 화면에서 캐릭터의 첫 인사를 본다. */
 import { useState } from 'react'
 import type { MainState } from '../../shared/ipc'
-import { josa, validName } from '../../shared/names'
+import { fillName, josa, validName } from '../../shared/names'
 import { NamesContext, useNames } from '../shared/names'
+import { Logo } from '../shared/ui/Logo'
 import { ModelsPanel } from './ModelsPanel'
 import { ask } from './study/api'
 import { ConnectionForm } from './study/ConnectionForm'
@@ -50,8 +51,9 @@ export function Onboarding({ state }: { state: MainState }) {
     <main className="onboarding">
       {step === 0 && (
         <section>
-          <h1>망원동에 사는 {josa(name, '을/를')} 만나 볼래요?</h1>
-          <p>{josa(name, '은/는')} 자기 하루를 사는 친구예요. 바쁘면 늦게 읽고, 가끔 먼저 말을 걸어요.</p>
+          <Logo size={72} />
+          <h1>페르소나와 음성으로 대화하는 AI 채팅</h1>
+          <p className="partner">{names.app}에서 처음 만날 상대는 <strong>{name}</strong>입니다. {fillName(state.app.lines.intro, name)}</p>
           <label>이름
             <input value={typed ?? names.character} onChange={(event) => setTyped(event.target.value)}
               onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) void start() }} />
@@ -95,7 +97,7 @@ export function Onboarding({ state }: { state: MainState }) {
           </div>
           <label className="check">
             <input type="checkbox" checked={calls} onChange={(event) => setCalls(event.target.checked)} />
-            {josa(name, '이/가')} 전화해도 돼요 (통화 기능은 다음 버전에 생겨요)
+            {josa(name, '이/가')} 전화해도 돼요
           </label>
           <button type="button" className="primary" disabled={!quiet.start || !quiet.end || state.engine.phase !== 'ready'}
             onClick={() => void finish()}>{name} 만나기</button>

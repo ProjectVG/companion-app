@@ -3,7 +3,7 @@
  */
 
 /** 기본 앱 이름. 바꾸면 electron-builder.yml의 nsis.shortcutName도 같이 바꾼다(단위 시험이 확인한다). */
-export const DEFAULT_APP_NAME = '서하'
+export const DEFAULT_APP_NAME = 'MIYOU'
 export const CHARACTER_NAME_MAX = 12
 export const APP_NAME_MAX = 20
 

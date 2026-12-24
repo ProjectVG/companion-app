@@ -1,4 +1,5 @@
 /** main ↔ renderer 계약의 유일한 원본. 채널 이름은 `영역:동작`. */
+import type { CharacterLines } from './lines'
 import type { CallPrefs, CallState, Heard, CallEntry, ListenFlags, Spoken } from './call'
 import type { EngineDelta, EngineEvent, Presence, SearchHit } from './engine-types'
 import type { VisitApi } from './visit'
@@ -67,6 +68,8 @@ export interface AppInfo {
   /** 앱 이름과 캐릭터 이름(둘 다 채워진 값). */
   appName: string
   characterName: string
+  /** 앱이 바로 쓰는 캐릭터의 문장. 이름 표식은 화면에서 채운다. */
+  lines: CharacterLines
   onboarded: boolean
   hasKey: boolean
   model: string

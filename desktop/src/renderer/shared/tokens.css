@@ -1,33 +1,35 @@
 /* 디자인 토큰의 CSS 원본(design-system.md). 색은 tokens.ts와 같아야 하고 시험이 맞춰 본다. */
 :root {
   color-scheme: light;
-  --paper: #F3F1EC;
-  --paper-raised: #FBFAF7;
-  --paper-sunk: #E9E6DF;
-  --ink: #23292A;
-  --ink-soft: #5B6461;
-  --ink-faint: #8A918E;
-  --line: #D9D5CC;
-  --sage: #3F6B5E;
-  --sage-tint: #E1EAE5;
-  --amber: #B7792B;
-  --you: #2F4F6B;
-  --you-ink: #F6F7F8;
-  --danger: #A6402F;
-  --ok: #3F6B5E;
+  --paper: #F6F7FA;
+  --paper-raised: #FFFFFF;
+  --paper-sunk: #E9ECF2;
+  --ink: #12151C;
+  --ink-soft: #555D6E;
+  --ink-faint: #868EA0;
+  --line: #D8DDE7;
+  --accent: #1A56DB;
+  --accent-tint: #E3EBFD;
+  --accent-fill: #1D5BF0;
+  --accent-ink: #FFFFFF;
+  --amber: #A86A00;
+  --you: #1D4ED8;
+  --you-ink: #FFFFFF;
+  --danger: #C2362B;
+  --ok: #1E7F55;
 
   --font-ui: 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', sans-serif;
-  --font-voice: 'MaruBuri', 'Noto Serif KR', 'Batang', serif;
+  --font-voice: var(--font-ui);
   --t-caption: 400 12px/16px var(--font-ui);
   --t-body-s: 400 13px/20px var(--font-ui);
   --t-body: 400 15px/24px var(--font-ui);
-  --t-voice: 400 16px/27px var(--font-voice);
+  --t-voice: 400 15px/24px var(--font-voice);
   --t-title: 600 18px/26px var(--font-ui);
   --t-display: 600 24px/32px var(--font-ui);
 
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px;
   --r-control: 6px; --r-bubble: 14px; --r-tail: 4px; --r-photo: 10px;
-  --shadow-float: 0 6px 24px rgba(20, 30, 25, .18);
+  --shadow-float: 0 6px 24px rgba(4, 8, 20, .28);
   --ease-out: cubic-bezier(.2, .7, .2, 1);
   --ease-in-out: cubic-bezier(.45, 0, .25, 1);
   --d-fast: 120ms; --d-base: 220ms; --d-bubble: 320ms;
@@ -37,37 +39,41 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
-    --paper: #1C1F1D;
-    --paper-raised: #252927;
-    --paper-sunk: #161917;
-    --ink: #E6E4DE;
-    --ink-soft: #A6ADA9;
-    --ink-faint: #737A76;
-    --line: #343937;
-    --sage: #7FAE9F;
-    --sage-tint: #24332E;
-    --amber: #E0A65A;
-    --you: #3E5E7A;
-    --you-ink: #F2F4F6;
-    --danger: #E48A78;
-    --ok: #7FAE9F;
+    --paper: #0B0C10;
+    --paper-raised: #16181F;
+    --paper-sunk: #060709;
+    --ink: #F2F4F8;
+    --ink-soft: #A3A9B8;
+    --ink-faint: #6B7283;
+    --line: #252934;
+    --accent: #5AA2FF;
+    --accent-tint: #1A2030;
+    --accent-fill: #1D5BF0;
+    --accent-ink: #FFFFFF;
+    --amber: #F2B33D;
+    --you: #1B4FD8;
+    --you-ink: #FFFFFF;
+    --danger: #FF7F76;
+    --ok: #4CC38A;
   }
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --paper: #1C1F1D;
-  --paper-raised: #252927;
-  --paper-sunk: #161917;
-  --ink: #E6E4DE;
-  --ink-soft: #A6ADA9;
-  --ink-faint: #737A76;
-  --line: #343937;
-  --sage: #7FAE9F;
-  --sage-tint: #24332E;
-  --amber: #E0A65A;
-  --you: #3E5E7A;
-  --you-ink: #F2F4F6;
-  --danger: #E48A78;
-  --ok: #7FAE9F;
+  --paper: #0B0C10;
+  --paper-raised: #16181F;
+  --paper-sunk: #060709;
+  --ink: #F2F4F8;
+  --ink-soft: #A3A9B8;
+  --ink-faint: #6B7283;
+  --line: #252934;
+  --accent: #5AA2FF;
+  --accent-tint: #1A2030;
+  --accent-fill: #1D5BF0;
+  --accent-ink: #FFFFFF;
+  --amber: #F2B33D;
+  --you: #1B4FD8;
+  --you-ink: #FFFFFF;
+  --danger: #FF7F76;
+  --ok: #4CC38A;
 }

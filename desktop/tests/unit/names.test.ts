@@ -100,9 +100,9 @@ describe('화면 문구', () => {
     const root = resolve(__dirname, '../../src')
     const hits = readdirSync(root, { recursive: true, encoding: 'utf8' })
       .filter((name) => /\.(tsx?|html|css|js)$/.test(name))
-      .flatMap((name) => shownText(join(root, name)).filter((text) => text.includes('서하'))
+      .flatMap((name) => shownText(join(root, name)).filter((text) => /서하|리리아|MIYOU/.test(text))
         .map((text) => `${relative(root, join(root, name)).replaceAll('\\', '/')}: ${text.trim()}`))
-    // 허용하는 곳은 기본 앱 이름 하나다.
+    // 허용하는 곳은 기본 앱 이름 하나다. 캐릭터 이름과 대사는 캐릭터 파일에만 있다.
     expect(hits).toEqual([`shared/names.ts: ${DEFAULT_APP_NAME}`])
   })
 })

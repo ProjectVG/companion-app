@@ -14,7 +14,8 @@ RING_SECONDS = 30
 IDLE_MINUTES = 10
 CLOSENESS = 0.4
 _ANSWERS = ("call.started", "call.declined", "call.missed")
-# 서하의 전화를 거절하거나 놓치면 조금 뒤에 보내는 말(screens.md 3절, world-model.md 8절).
+# 캐릭터의 전화를 거절하거나 놓치면 조금 뒤에 보내는 말(screens.md 3절, world-model.md 8절).
+# 캐릭터 파일의 lines에 같은 말이 있으면 그것을 쓴다(call_declined, call_missed).
 FOLLOW_UP = {"call.declined": "바쁘구나. 나중에 얘기하자.", "call.missed": "바쁜가 보네. 시간 나면 말해 줘."}
 FOLLOW_UP_LIMIT = timedelta(minutes=30)     # 이보다 늦었으면 보내지 않는다(PC를 꺼 둔 경우).
 
@@ -74,7 +75,7 @@ def should_ring(now, settings, *, events, availability, routine, closeness):
     return bool(settings["video"]) and routine.slot(now)["activity"] == "evening"
 
 
-def follow_up(now, events):
+def follow_up(now, events, lines=None):
     """지금 보낼 거절·부재중 뒤의 말 (session_id, 글). 없으면 None."""
     last = next((e for e in reversed(events) if e["type"] in FOLLOW_UP), None)
     if last is None:
@@ -91,7 +92,8 @@ def follow_up(now, events):
             return None
         if event["type"] == "proactive.sent" and event["trigger"]["id"] == f"call:{session_id}":
             return None
-    return session_id, FOLLOW_UP[last["type"]]
+    text = (lines or {}).get(last["type"].replace(".", "_")) or FOLLOW_UP[last["type"]]
+    return session_id, text
 
 
 def records(events, limit):
