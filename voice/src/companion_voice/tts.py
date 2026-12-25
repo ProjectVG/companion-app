@@ -58,6 +58,10 @@ class QwenTts:
         progress("tts")
         self._model = FasterQwen3TTS.from_pretrained(
             self.model_dir, device="cuda", dtype=torch.bfloat16, attn_implementation="sdpa", max_seq_len=2048)
+        if not self.ref_audio:
+            # 음성 코덱의 encoder는 참조 음성을 토큰으로 바꿀 때만 쓴다. 화자 이름으로 말하면 내려 GPU 메모리를 돌려준다.
+            self._model.model.model.speech_tokenizer.model.encoder = None
+            torch.cuda.empty_cache()
         progress("warmup")
         self._model.warmup()
         for _ in self.stream("안녕."):
