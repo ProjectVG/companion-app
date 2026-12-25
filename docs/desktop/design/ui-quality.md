@@ -56,7 +56,7 @@ S2를 복사해 빌드한 화면에 가짜 다리(`window.companion`)로 상태�
 
 | # | 심각도 | 문제 | 고칠 방법 | 고침 |
 |---|---|---|---|---|
-| R1 | **상** | **방 메뉴의 다섯 항목이 모두 말풍선 목록에 덮여 마우스로 눌리지 않는다** ([그림](mockup/ui-quality/img/before-dark-chats-menu.png)). S2 세션에 알렸다 | 메뉴에 `--z-menu` | |
+| R1 | **상** | **방 메뉴의 다섯 항목이 모두 말풍선 목록에 덮여 마우스로 눌리지 않는다** ([그림](mockup/ui-quality/img/before-dark-chats-menu.png)). S2 `9c384b5`에서 고쳤다 | 메뉴에 `--z-menu` | 코드만 확인, 다시 찍기 전 |
 | R2 | 중 | 오류 띠의 두 버튼이 가운데와 오른쪽 끝에 흩어진다 ([그림](mockup/ui-quality/img/before-dark-chats-error.png)) | 아이콘, 글, 오른쪽에 모은 버튼. 해결하는 버튼이 주요 | |
 | R3 | 중 | 전화를 걸지 못하는 이유가 방 머리에 끼어들어 이름을 민다 ([그림](mockup/ui-quality/img/state-dial-problem.png)) | 머리 아래 띠로 | |
 | R4 | 중 | 보내지 못했다는 글과 "다시 보내기"가 시각과 같은 회색이고 작은 점만 빨개 지나치기 쉽다 ([그림](mockup/ui-quality/img/state-send-failed.png)) | 글을 위험색으로, "다시 보내기"는 버튼 모양으로 | |
@@ -69,7 +69,7 @@ S2를 복사해 빌드한 화면에 가짜 다리(`window.companion`)로 상태�
 |---|---|---|---|---|
 | P1 | **상** | 기억을 읽지 못했는데 개수가 0으로 보여 기억이 사라진 줄 안다 ([그림](mockup/ui-quality/img/state-drawer-error.png)) | 오류일 때 개수를 감추고 다시 시도를 둔다 | |
 | P2 | **상** | 엔진이 연결되지 않으면 프로필의 연락 설정이 말없이 사라진다 ([그림](mockup/ui-quality/img/state-disabled.png)) | 자리를 지키고 꺼 둔 뒤 이유를 적는다 | |
-| P3 | 중 | 친구 추가의 이름과 소개가 어긋난다. 채팅 첫 화면의 `.intro` 규칙이 섞였다 ([그림](mockup/ui-quality/img/state-friends-add.png)). S2 세션에 알렸다 | 목록 줄 부품으로 바꾼다 | |
+| P3 | 중 | 친구 추가의 이름과 소개가 어긋난다. 채팅 첫 화면의 `.intro` 규칙이 섞였다 ([그림](mockup/ui-quality/img/state-friends-add.png)). S2 `9c384b5`에서 고쳤다 | 목록 줄 부품으로 바꾼다 | 코드만 확인, 다시 찍기 전 |
 | P4 | 중 | 프로필의 버튼 네 개가 같은 무게다. 좁으면 하나만 다음 줄로 떨어진다 | 할 일(대화, 음성 통화)과 이동 줄(기억 서랍, 날짜별 기록)로 나눈다 | |
 | P5 | 중 | 서랍의 기억마다 둥근 카드와 버튼 네 개가 반복돼 기억보다 버튼이 먼저 보인다 ([그림](mockup/ui-quality/img/before-dark-drawer.png)) | 선으로 나누고 버튼은 ⋯ 하나로 | |
 | P6 | 중 | "알림 끄기"를 켜야 꺼진다 | "알림"으로 뒤집는다. 저장하는 값은 그대로 | |
@@ -222,7 +222,7 @@ S3의 만들기 화면은 `Group`, `SettingRow`, `Input`으로, S4의 단체방�
 
 ## 4. 적용 순서 (2단계)
 
-S2가 `main`에 병합되고 시작하라는 말을 들으면 `origin/main`에 맞춘 뒤 이 순서로 한다. 커밋은 단계마다 나누고 PR은 하나다.
+S2가 `main`에 병합되고 시작하라는 말을 들으면 `origin/main`에 맞춘 뒤(`9c384b5`가 들어 있는지 확인) 이 순서로 한다. 커밋은 단계마다 나누고 PR은 하나다.
 
 1. 토큰(`tokens.css`와 `tokens.ts`를 함께)과 공용 부품. 대비 시험에 새 짝을 더하고 `--ink-faint`를 읽는 글자에서 뺀다
 2. 설정과 첫 설정
