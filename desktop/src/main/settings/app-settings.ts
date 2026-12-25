@@ -33,6 +33,10 @@ const schema = z.object({
   /** 실제 응답에 쓰는 OpenAI 모델 ID. 비어 있으면 모델을 연결하지 않는다. */
   model: z.string().regex(/^[\w.:-]{0,100}$/).default('gpt-6.2-sol'),
   notificationPreview: z.boolean().default(false),
+  /** 친구를 추가하면 프로필 이미지를 AI로 만든다(요금이 청구된다). */
+  autoPortrait: z.boolean().default(true),
+  /** 자동 생성을 기다리는 캐릭터 id. */
+  portraitPending: z.array(z.string().max(40)).max(20).default([]).catch([]),
   doNotDisturb: z.boolean().default(false),
   theme: z.enum(['system', 'light', 'dark']).default('dark'),
   packDir: z.string().max(1000).nullable().default(null),

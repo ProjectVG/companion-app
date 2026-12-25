@@ -11,6 +11,8 @@ import {
 } from '../../shared/rooms'
 import { EngineClient } from '../clients/engine'
 import type { SseOptions } from '../clients/sse'
+import type { Subject } from '../portrait/openai'
+import type { Portraits } from '../portrait/portraits'
 import { EventHub, IDLE_AVAILABILITY, type Availability, type RoomSink } from '../hub/events'
 import type { SettingsStore } from '../settings/app-settings'
 import type { Store } from '../state/store'
@@ -48,6 +50,8 @@ export class Rooms {
     /** 명단을 읽기 전에 쓰는 대사(설치본의 캐릭터 파일). */
     private readonly fallback: (characterId: string) => CharacterLines = () => readLines(null),
     private readonly options: SseOptions = {},
+    /** 방마다 보일 얼굴. */
+    private readonly face: (characterId: string, outfit: string | null) => ReturnType<Portraits['view']> | null = () => null,
   ) {
     const saved = settings.current.rooms
     const ids = Object.keys(saved).length ? Object.keys(saved) : [PRIMARY_ROOM]
@@ -58,6 +62,7 @@ export class Rooms {
       rooms[id] = { ...blankRoom(characterId, prefs?.name || (characterId === PRIMARY_CHARACTER ? settings.current.characterName : '')),
         intro: prefs?.intro ?? '', lines: fallback(characterId), pinned: !!prefs?.pinned, muted: !!prefs?.muted }
     }
+    for (const id of ids) rooms[id] = this.dress(rooms[id]!)
     store.replace('rooms', rooms)
     store.replace('activeRoom', rooms[settings.current.activeRoom] ? settings.current.activeRoom : ids[0] ?? '')
     for (const id of ids) this.hub(id)
@@ -166,6 +171,7 @@ export class Rooms {
         last: newer(known.last, item.last), pinned: !!prefs?.pinned, muted: !!prefs?.muted }
       // 열 수 없는 방은 연결을 끊는다. 끊긴 연결의 늦은 값은 버려지므로 상태는 여기서 되돌린다.
       if (!item.ok) Object.assign(next[id], { conversation: IDLE_CONVERSATION, presence: null })
+      next[id] = this.dress(next[id]!)
       // 이름을 사본으로 두어 엔진이 뜨기 전에도 목록을 보인다.
       if (prefs?.name !== name || prefs?.intro !== next[id].intro) this.settings.room(id, { name, intro: next[id].intro })
     }
@@ -182,6 +188,22 @@ export class Rooms {
     }
     this.outbox.changed?.()
     return true
+  }
+
+  /** 얼굴이나 생성 상태가 바뀌었다. 안 주면 모든 방(팩을 바꿨을 때). */
+  redress(characterId?: string): void {
+    for (const id of characterId === undefined ? Object.keys(this.store.current.rooms) : [roomOf(characterId)]) this.patch(id, {})
+  }
+
+  /** 그림에 쓸 캐릭터 설정. 아직 읽을 수 없으면 null. */
+  async portraitSubject(characterId: string): Promise<Subject | 'gone' | null> {
+    if (!this.has(roomOf(characterId))) return this.roster ? 'gone' : null
+    const result = await this.ask({ type: 'roster.portrait', id: characterId }, 'roster.portrait')
+    return result.ok ? result.data.subject as Subject : null
+  }
+
+  private dress(room: Room): Room {
+    return { ...room, ...this.face(room.characterId, room.presence?.outfit ?? null) }
   }
 
   async templates(): Promise<Result<Template[]>> {
@@ -261,7 +283,7 @@ export class Rooms {
       const response = await this.roster.roster(request)
       if (response.type === expected) return { ok: true, data: response }
       return { ok: false, error: { code: 'engine_rejected', detail: String(response.code), retryable: false,
-        userMessage: REFUSED[String(response.code)] ?? '지금은 처리할 수 없어요.', action: 'none' } }
+        userMessage: REFUSED[String(response.code)] ?? '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.', action: 'none' } }
     } catch {
       return missing()
     }
@@ -269,7 +291,7 @@ export class Rooms {
 
   private patch(roomId: string, change: Partial<Room>): void {
     const room = this.room(roomId)
-    if (room) this.store.update('rooms', { [roomId]: { ...room, ...change } })
+    if (room) this.store.update('rooms', { [roomId]: this.dress({ ...room, ...change }) })
   }
 
   private sink(roomId: string, live: () => boolean): RoomSink {
@@ -292,9 +314,9 @@ export class Rooms {
 }
 
 const REFUSED: Record<string, string> = {
-  session_active: '통화를 끝낸 뒤에 할 수 있어요.',
-  roster_full: '친구는 20명까지예요.',
-  already_added: '이미 친구예요.',
+  session_active: '통화를 종료한 후 다시 시도해 주세요.',
+  roster_full: '친구는 최대 20명까지 추가할 수 있어요.',
+  already_added: '이미 추가된 친구예요.',
   invalid_value: '입력한 값을 확인해 주세요.',
 }
 
@@ -305,5 +327,5 @@ function newer(a: Room['last'], b: Room['last']): Room['last'] {
 
 function missing(): Promise<{ ok: false; error: AppError }> {
   return Promise.resolve({ ok: false, error: { code: 'engine_unavailable', retryable: true,
-    userMessage: '아직 준비 중이에요.', action: 'retry' } })
+    userMessage: '아직 준비 중이에요. 잠시 후 다시 시도해 주세요.', action: 'retry' } })
 }

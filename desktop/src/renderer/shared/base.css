@@ -1,10 +1,6 @@
-:root { color-scheme: light dark; font: 14px/1.5 'Pretendard', 'Malgun Gothic', sans-serif; }
+/* 모든 창이 함께 쓰는 바탕. 색과 크기는 tokens.css, 부품의 모양은 ui/ui.css에 있다. */
+:root { font: 14px/1.5 'Pretendard', 'Malgun Gothic', sans-serif; }
 body { margin: 0; }
-main { padding: 16px; }
-table { border-collapse: collapse; margin-bottom: 16px; }
-th, td { padding: 2px 12px 2px 0; text-align: left; vertical-align: top; }
-form { display: flex; gap: 8px; }
-input { flex: 1; padding: 6px 8px; }
 /* 사진이 없는 친구의 색(shared/rooms.ts toneOf). 0은 지금의 파랑. 흰 글자가 읽히는 진한 색만 쓴다. */
 [data-tone='1'] { --tone-a: #0F9D8A; --tone-b: #0B6E62; }
 [data-tone='2'] { --tone-a: #D9534F; --tone-b: #A8322F; }

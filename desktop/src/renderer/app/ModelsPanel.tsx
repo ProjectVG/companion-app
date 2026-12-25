@@ -1,23 +1,23 @@
-/** 검색 모델 준비: 상태, 진행, 실패 원인과 다시 시도. 첫 실행과 설정 화면에서도 쓴다. */
+/** 기억 검색 모델 준비: 상태, 진행, 실패 원인과 다시 시도. 첫 실행과 설정에서 같이 쓴다. */
 import type { ModelsState } from '../../shared/ipc'
-import { josa } from '../../shared/names'
-import { useNames } from '../shared/names'
+import { Button } from '../shared/ui/Button'
+import { Group, SettingRow, StateText } from '../shared/ui/Rows'
 
 const FAILURES: Record<string, string> = {
-  network: '내려받지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요. 받은 데까지는 남아 있어요.',
-  disk_full: '저장 공간이 부족해요. 데이터 드라이브에 11GB쯤 비워 주세요.',
+  network: '다운로드하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요. 이미 받은 파일은 유지돼요.',
+  disk_full: '저장 공간이 부족해요. 데이터 드라이브에 약 11GB의 여유 공간이 필요해요.',
   missing_packages: '모델 변환에 필요한 구성 요소가 없어요. 앱을 다시 설치해 주세요.',
-  spawn_failed: '준비 프로그램을 실행하지 못했어요. 앱을 다시 설치해 주세요.',
-  failed: '모델을 준비하지 못했어요. 다시 시도해 주세요.',
+  spawn_failed: '설치 프로그램을 실행하지 못했어요. 앱을 다시 설치해 주세요.',
+  failed: '모델을 설치하지 못했어요. 다시 시도해 주세요.',
 }
 
 export function progressText(models: ModelsState): string {
   if (models.stage === 'download' && models.total) {
     const percent = Math.floor(((models.done ?? 0) / models.total) * 100)
-    return `내려받는 중 ${percent}% (${gigabytes(models.done ?? 0)} / ${gigabytes(models.total)})`
+    return `다운로드 중 ${percent}% (${gigabytes(models.done ?? 0)} / ${gigabytes(models.total)})`
   }
-  if (models.stage === 'convert') return `변환하는 중 (${models.done}/${models.total}). 몇 분 걸려요.`
-  return '준비하는 중'
+  if (models.stage === 'convert') return `변환 중 (${models.done}/${models.total}). 몇 분 걸려요.`
+  return '설치 준비 중'
 }
 
 export function failureText(code: string | undefined): string {
@@ -27,31 +27,22 @@ export function failureText(code: string | undefined): string {
 const gigabytes = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)}GB`
 
 export function ModelsPanel({ models }: { models: ModelsState }) {
-  const { character } = useNames()
   const api = window.companion.models!
+  const loading = models.phase === 'preparing' && models.stage === 'download'
   return (
-    <section aria-labelledby="models-title">
-      <h2 id="models-title">검색 모델</h2>
-      {models.phase === 'ready' && <p data-testid="models">준비됐어요.</p>}
-      {models.phase === 'missing' && (
-        <>
-          <p data-testid="models">{josa(character, '이/가')} 기억을 찾으려면 검색 모델이 필요해요. 처음 한 번 약 4.6GB를 내려받아 변환해요.</p>
-          <button type="button" onClick={() => void api.prepare()}>검색 모델 받기</button>
-        </>
-      )}
-      {models.phase === 'preparing' && (
-        <>
-          <p data-testid="models" role="status">{progressText(models)}</p>
-          {models.stage === 'download' && <progress value={models.done} max={models.total} aria-label="내려받기 진행" />}
-          <button type="button" onClick={() => void api.cancel()}>중단</button>
-        </>
-      )}
-      {models.phase === 'failed' && (
-        <>
-          <p data-testid="models" role="alert">{failureText(models.code)}</p>
-          <button type="button" onClick={() => void api.prepare()}>다시 시도</button>
-        </>
-      )}
-    </section>
+    <Group title="기억">
+      <SettingRow name="기억 검색 모델" wide desc={<span data-testid="models">{
+        models.phase === 'missing' ? '이전 대화를 기억하는 데 필요해요. 처음 한 번 약 4.6GB를 다운로드해요.'
+          : models.phase === 'preparing' ? progressText(models)
+            : models.phase === 'failed' ? <span className="bad" role="alert">{failureText(models.code)}</span>
+              : '이전 대화를 기억하는 데 사용해요. 이 PC에서만 실행돼요.'
+      }</span>}>
+        {models.phase === 'ready' && <StateText tone="ok">설치됨</StateText>}
+        {models.phase === 'missing' && <Button onClick={() => void api.prepare()}>다운로드</Button>}
+        {models.phase === 'preparing' && <Button onClick={() => void api.cancel()}>취소</Button>}
+        {models.phase === 'failed' && <Button onClick={() => void api.prepare()}>다시 시도</Button>}
+      </SettingRow>
+      {loading && <div className="progress"><progress value={models.done} max={models.total} aria-label="다운로드 진행률" /></div>}
+    </Group>
   )
 }

@@ -103,7 +103,7 @@ jobs:
       - run: npm run build
       - run: npm run check-licenses
 
-  # 화면 시험 셋을 따로 동시에 돈다. desktop을 기다리지 않는다(각자 빌드한다).
+  # 화면 시험을 따로 동시에 돈다. desktop을 기다리지 않는다(각자 빌드한다).
   e2e:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -115,6 +115,8 @@ jobs:
         include:
           - name: messenger
             args: e2e/messenger.e2e.mjs
+          - name: portraits
+            args: e2e/portraits.e2e.mjs
           # overlay.e2e.mjs 전체는 Live2D 시험 모델(개인용)과 Cubism Core(라이선스상 저장소·CI에 못 넣음)가 필요해 CI에서 못 돈다.
           # --no-model로 모델 없이 성립하는 부분(창 위치, 앉기·따라가기·떨어지기, 구석, CPU)만 돈다.
           # fetch-cubism-core 스크립트는 CI에서 돌리지 않는다.

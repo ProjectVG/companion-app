@@ -1,82 +1,74 @@
 /** 방: 머리글(사진·이름·지금 하는 일, 전화, ⋯)과 대화. 방마다 하나씩 띄워 두고 보이는 방만 머리글을 그린다. */
 import { useState } from 'react'
 import type { MainState } from '../../../shared/ipc'
-import { PRIMARY_ROOM, toneOf, type Room } from '../../../shared/rooms'
+import { toneOf, type Room } from '../../../shared/rooms'
 import { NamesContext } from '../../shared/names'
 import { Avatar } from '../../shared/ui/Avatar'
-import { Icon } from '../../shared/ui/Icon'
-import { CallButtons, type Dial } from '../CallButtons'
+import { IconButton } from '../../shared/ui/Button'
+import { below, Menu, type MenuAt } from '../../shared/ui/Menu'
+import { CallButtons, DialProblem, type Dial } from '../CallButtons'
 import { ChatScreen } from '../chat/ChatScreen'
 import { presenceText } from '../profile'
+import type { SettingsPage } from '../study/SettingsScreen'
 import { Broken } from './Broken'
+import { prefItems } from './ChatList'
 import { EndDialog } from './EndDialog'
 
 export type Jump = { date: string } | { seq: number; at: string }
 
-export function RoomView({ state, room, active, face, jump, dial, onBack, onProfile, onHistory, onMemory, onSettings, onVoiceSettings, onRemoved }: {
+export function RoomView({ state, room, active, jump, dial, onBack, onProfile, onHistory, onMemory, onSettings, onRemoved }: {
   state: MainState
   room: Room
   active: boolean
-  face: string | null
   jump: Jump | null
   dial: Dial
   onBack: () => void
   onProfile: () => void
   onHistory: () => void
   onMemory: (seq: number) => void
-  onSettings: () => void
-  onVoiceSettings: () => void
+  onSettings: (page: SettingsPage) => void
   onRemoved: () => void
 }) {
-  const [menu, setMenu] = useState(false)
+  const [menu, setMenu] = useState<MenuAt | null>(null)
   const [find, setFind] = useState(0)
   const [removing, setRemoving] = useState(false)
-  const profile = room.id === PRIMARY_ROOM ? face : null
-  const prefs = (change: { pinned?: boolean; muted?: boolean }) =>
-    void window.companion.rooms!.request({ op: 'prefs', roomId: room.id, ...change })
-  const pick = (run: () => void) => () => { setMenu(false); run() }
+  const [error, setError] = useState('')
+  const profile = room.face
   return (
     <NamesContext value={{ character: room.name, app: state.app.appName, tone: toneOf(room.characterId) }}>
       {active && (
-        <header>
-          <button type="button" className="quiet iconbtn back" aria-label="목록으로" onClick={onBack}>
-            <Icon name="chevron-left" size={22} />
-          </button>
-          <div className="who">
-            <button type="button" className="quiet to-profile" aria-label={`${room.name} 프로필`} onClick={onProfile}>
-              <Avatar src={profile} size={36} />
-            </button>
-            <div>
-              <h1>{room.name}</h1>
-              <p className="presence" data-testid="presence">{presenceText(room.presence)}</p>
+        <header className="pane-head room-head">
+          <div>
+            <IconButton icon="chevron-left" label="목록으로" className="narrow-only" onClick={onBack} />
+            <div className="who">
+              <button type="button" className="to-profile" aria-label={`${room.name} 프로필`} title="프로필" onClick={onProfile}>
+                <Avatar src={profile} size={36} />
+              </button>
+              <div>
+                <h1>{room.name}</h1>
+                <p className="presence" data-testid="presence">{presenceText(room.presence)}</p>
+              </div>
             </div>
-          </div>
-          {room.ok && <CallButtons dial={dial} state={state} roomId={room.id} onSettings={onVoiceSettings} />}
-          <div className="more">
-            <button type="button" className="quiet iconbtn" aria-label="방 메뉴" aria-haspopup="menu" aria-expanded={menu}
-              onClick={() => setMenu(!menu)}><Icon name="ellipsis" size={20} /></button>
-            {menu && (
-              <>
-                <div className="menu-backdrop" onClick={() => setMenu(false)} />
-                <div className="menu below" role="menu" onKeyDown={(event) => { if (event.key === 'Escape') setMenu(false) }}>
-                  <button type="button" role="menuitem" className="quiet" autoFocus onClick={pick(() => setFind(find + 1))}>찾기</button>
-                  <button type="button" role="menuitem" className="quiet" onClick={pick(onHistory)}>날짜별 기록</button>
-                  <button type="button" role="menuitem" className="quiet" onClick={pick(() => prefs({ muted: !room.muted }))}>
-                    {room.muted ? '알림 켜기' : '알림 끄기'}</button>
-                  <button type="button" role="menuitem" className="quiet" onClick={pick(() => prefs({ pinned: !room.pinned }))}>
-                    {room.pinned ? '고정 풀기' : '고정'}</button>
-                  <button type="button" role="menuitem" className="quiet" onClick={pick(onProfile)}>프로필</button>
-                </div>
-              </>
-            )}
+            {room.ok && <CallButtons dial={dial} state={state} roomId={room.id} />}
+            <IconButton icon="ellipsis" label="채팅방 메뉴" aria-haspopup="menu" aria-expanded={!!menu}
+              onClick={(event) => setMenu(below(event.currentTarget))} />
+            {menu && <Menu at={menu} onClose={() => setMenu(null)} items={[
+              { label: '검색', icon: 'search', onSelect: () => setFind(find + 1) },
+              { label: '대화 기록', icon: 'calendar', onSelect: onHistory },
+              null,
+              ...prefItems(room),
+              null,
+              { label: '프로필', icon: 'user', onSelect: onProfile },
+            ]} />}
           </div>
         </header>
       )}
+      {active && <DialProblem dial={dial} state={state} roomId={room.id} onSettings={onSettings} />}
       {room.ok
         ? <ChatScreen state={state} room={room} active={active} find={find} profile={profile} jump={jump}
-            onCallBack={() => dial.call(room.id, false)} onMemory={onMemory} onSettings={onSettings} />
-        : <Broken room={room} onRemove={() => setRemoving(true)} />}
-      {removing && <EndDialog room={room} kind="remove" onClose={() => setRemoving(false)} onDone={onRemoved} onError={() => {}} />}
+            onCallBack={() => dial.call(room.id, false)} onMemory={onMemory} onSettings={() => onSettings('ai')} />
+        : <Broken room={room} error={error} onRemove={() => { setError(''); setRemoving(true) }} />}
+      {removing && <EndDialog room={room} kind="remove" onClose={() => setRemoving(false)} onDone={onRemoved} onError={setError} />}
     </NamesContext>
   )
 }

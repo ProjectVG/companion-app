@@ -1,5 +1,6 @@
 import { net, protocol } from 'electron'
 import { pathToFileURL } from 'node:url'
+import { FACE_HOST } from '../portrait/portraits'
 import { resolvePackFile } from './path'
 
 /** app ready 전에 불러야 한다. */
@@ -10,8 +11,15 @@ export function registerPackScheme(): void {
 }
 
 /** 설정에서 팩을 바꾸면 다음 요청부터 새 폴더를 쓴다. */
-export function handlePackProtocol(root: () => string | null): void {
+export function handlePackProtocol(root: () => string | null, face: (characterId: string) => Buffer | null): void {
   protocol.handle('pack', async (request) => {
+    // 캐릭터의 프로필 이미지: pack://face/<id>. 경로는 받지 않는다.
+    const url = new URL(request.url)
+    if (url.host === FACE_HOST) {
+      const image = face(url.pathname.slice(1))
+      return image ? new Response(new Uint8Array(image), { headers: { 'Content-Type': 'image/jpeg' } })
+        : new Response(null, { status: 404 })
+    }
     const current = root()
     const file = current ? resolvePackFile(current, request.url) : null
     if (!file) return new Response(null, { status: 400 })

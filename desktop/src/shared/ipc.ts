@@ -1,9 +1,10 @@
 /** main ↔ renderer 계약의 유일한 원본. 채널 이름은 `영역:동작`. */
 import type { CharacterLines } from './lines'
-import type { CallPrefs, CallState, Heard, CallEntry, ListenFlags, Spoken } from './call'
+import type { CallPrefs, CallState, Heard, CallList, ListenFlags, Spoken } from './call'
 import type { EngineDelta, EngineEvent, SearchHit } from './engine-types'
 import type { VisitApi } from './visit'
 import type { Room, RoomsRequest, RoomsResults } from './rooms'
+import type { PortraitRequest, PortraitResults } from './portrait'
 import type { Features } from './features'
 import type { FeedRequest, FeedResults } from './feed'
 import type { AvatarMap } from './pack-schema'
@@ -49,6 +50,7 @@ export const CHANNEL = {
   callPrefs: 'call:prefs',
   callList: 'call:list',
   voiceDictate: 'voice:dictate',
+  portrait: 'portrait:request',
 } as const
 
 export type WindowKind = 'app' | 'overlay' | 'call' | 'ringing'
@@ -76,6 +78,8 @@ export interface AppInfo {
   hasKey: boolean
   model: string
   notificationPreview: boolean
+  /** 친구를 추가하면 프로필 이미지를 AI로 만든다. */
+  autoPortrait: boolean
   doNotDisturb: boolean
   theme: 'system' | 'light' | 'dark'
   version: string
@@ -205,7 +209,7 @@ export type StudyRequest =
   | { op: 'engine.settings'; roomId: string }
   | { op: 'engine.update'; roomId: string; changes: Partial<{ [K in Exclude<keyof EngineSettings, 'character'>]: Partial<EngineSettings[K]> }
       & { character: { name: string | null } }> }
-  | { op: 'app.update'; changes: Partial<Pick<AppInfo, 'onboarded' | 'notificationPreview' | 'doNotDisturb' | 'theme' | 'model' | 'feedNotification'
+  | { op: 'app.update'; changes: Partial<Pick<AppInfo, 'onboarded' | 'autoPortrait' | 'notificationPreview' | 'doNotDisturb' | 'theme' | 'model' | 'feedNotification'
       | 'voiceEnabled' | 'voiceSpeaker' | 'sttEngine' | 'sttComputeType'> & { voiceVolume: number; voiceSpeed: number; overlayScale: number; overlayOnTop: boolean; overlayOutfit: string
       /** null이면 기본 이름 */
       appName: string | null }> }
@@ -344,6 +348,10 @@ export interface RoomsApi {
   request<R extends RoomsRequest>(request: R): Promise<Result<RoomsResults[R['op']]>>
 }
 
+export interface PortraitApi {
+  request<R extends PortraitRequest>(request: R): Promise<Result<PortraitResults[R['op']]>>
+}
+
 export interface ModelsApi {
   /** 시작에 실패한 엔진을 다시 띄운다. */
   restartEngine(): Promise<Result<null>>
@@ -406,8 +414,8 @@ export interface CallApi {
   prefs(change: Partial<CallPrefs>): Promise<Result<null>>
   /** 통화 창의 캐릭터. */
   config(): Promise<Result<OverlayConfig>>
-  /** 통화 탭의 목록(최근 것부터). */
-  list(): Promise<Result<CallEntry[]>>
+  /** 통화 탭의 목록. 하나도 읽지 못하면 실패다. */
+  list(): Promise<Result<CallList>>
 }
 
 export interface FeedApi {
@@ -419,6 +427,7 @@ export interface CompanionApi {
   state: StateApi
   conv?: ConvApi
   rooms?: RoomsApi
+  portrait?: PortraitApi
   models?: ModelsApi
   study?: StudyApi
   overlay?: OverlayApi

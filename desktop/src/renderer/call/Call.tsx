@@ -1,5 +1,5 @@
 /** 통화 창: 음성·영상, 듣기와 끼어들기, 자막, 마이크 선택(screens.md 3절). */
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AvatarModel } from '../../shared/avatar'
 import type { EngineEvent } from '../../shared/engine-types'
 import { HEARD_ERROR_TEXT, type Heard } from '../../shared/call'
@@ -12,6 +12,12 @@ import { fillName, josa } from '../../shared/names'
 import type { CharacterLines } from '../../shared/lines'
 import { blankRoom, characterOf, toneOf, type Room } from '../../shared/rooms'
 import { NamesContext } from '../shared/names'
+import { Avatar } from '../shared/ui/Avatar'
+import { Button } from '../shared/ui/Button'
+import { Select, Switch } from '../shared/ui/controls'
+import { Loading } from '../shared/ui/Pane'
+import { SettingRow } from '../shared/ui/Rows'
+import { Key } from './Key'
 import { Closing } from './closing'
 import { openMic, tone } from './sound'
 import { Talk } from './talk'
@@ -21,16 +27,31 @@ import { Uplink } from './uplink'
 const SILENCE_MS = 8000
 const MAX_NUDGES = 2
 
+const clockText = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
+
 export function Call() {
   const state = useMainState()
   const character = state?.app.characterName
   useEffect(() => { if (character) document.title = `${josa(character, '과/와')} 통화` }, [character])
-  if (!state) return <main className="call">연결하는 중…</main>
-  if (state.call.phase !== 'active') return <main className="call">통화가 끝났어요</main>
+  // 끝난 뒤에는 상태에 누구와의 통화였는지 남지 않아 마지막 값을 적어 둔다.
+  const last = useRef<{ room: Room; seconds: number } | null>(null)
+  const tick = useCallback((seconds: number) => { if (last.current) last.current.seconds = seconds }, [])
+  if (!state) return <main className="call"><Loading>연결 중…</Loading></main>
+  if (state.call.phase !== 'active') {
+    const ended = last.current
+    return (
+      <main className="call ended" role="status">
+        {ended && <Avatar src={ended.room.face} name={ended.room.name} tone={toneOf(ended.room.characterId)} size={96} />}
+        {ended && <h1>{ended.room.name}</h1>}
+        <p>통화가 끝났어요{ended && ended.seconds > 0 ? ` · ${clockText(ended.seconds)}` : ''}</p>
+      </main>
+    )
+  }
   const room = callRoom(state)
+  last.current = { room, seconds: last.current?.seconds ?? 0 }
   return (
     <NamesContext value={{ character: room.name, app: state.app.appName, tone: toneOf(room.characterId) }}>
-      <Live key={state.call.sessionId} state={state} />
+      <Live key={state.call.sessionId} state={state} onTick={tick} />
     </NamesContext>
   )
 }
@@ -39,7 +60,7 @@ export function Call() {
 const callRoom = (state: MainState): Room =>
   state.rooms[state.call.roomId] ?? blankRoom(characterOf(state.call.roomId))
 
-function Live({ state }: { state: MainState }) {
+function Live({ state, onTick }: { state: MainState; onTick: (seconds: number) => void }) {
   const call = state.call
   const prefs = call.prefs
   const latest = useRef(state)
@@ -51,6 +72,9 @@ function Live({ state }: { state: MainState }) {
   const [subtitle, setSubtitle] = useState('')
   const [muted, setMuted] = useState(false)
   const [holding, setHolding] = useState(false)
+  const [options, setOptions] = useState(false)
+  const optionsOpen = useRef(false)
+  optionsOpen.current = options
   const [micError, setMicError] = useState('')
   const [notice, setNotice] = useState('')
   const [away, setAway] = useState(false)
@@ -138,7 +162,7 @@ function Live({ state }: { state: MainState }) {
             event.messages?.map((message) => message.text) ?? [event.text ?? ''], true)
         } else if (event.type === 'turn.failed') {
           talk.current!.failed(event.turn_id!)
-          if (event.code !== 'interrupted') setNotice('답을 만들지 못했어요.')
+          if (event.code !== 'interrupted') setNotice('답장을 불러오지 못했어요.')
         }
       }
     }
@@ -218,7 +242,7 @@ function Live({ state }: { state: MainState }) {
       } else if (now.barged && !latest.current.call.prefs.headphones && ++now.emptyBarges >= 2) {
         // 스피커 소리에 자꾸 끊기면 캐릭터의 말이 끝난 뒤에 듣는다.
         now.halfDuplex = true
-        setNotice(`스피커 소리가 섞여서, ${callRoom(latest.current).name} 말이 끝나면 들을게요. 헤드폰이면 아래에서 켜 주세요.`)
+        setNotice(`스피커 소리가 섞여 상대의 말이 끝난 후 인식해요. 헤드폰을 쓰고 있다면 설정에서 헤드폰 사용을 켜 주세요.`)
       }
       now.barged = false
       if (event.error) setNotice(HEARD_ERROR_TEXT[event.error])
@@ -246,7 +270,7 @@ function Live({ state }: { state: MainState }) {
     }
   }, [prefs.micId])
 
-  // 누르고 말하기(스페이스), Esc 두 번으로 끊기.
+  // 눌러서 말하기(스페이스), Esc 두 번으로 끊기.
   const hold = (on: boolean) => {
     if (flags.current.holding === on) return
     flags.current.holding = on
@@ -257,8 +281,9 @@ function Live({ state }: { state: MainState }) {
     let escaped = 0
     const down = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (optionsOpen.current) return setOptions(false) // 설정 판부터 닫는다.
         if (performance.now() - escaped < 1500) void window.companion.call!.hangup()
-        else setNotice('한 번 더 누르면 끊어요')
+        else setNotice('한 번 더 누르면 통화가 종료돼요')
         escaped = performance.now()
       } else if (event.code === 'Space' && latest.current.call.prefs.talkMode === 'ptt') {
         event.preventDefault()
@@ -303,51 +328,54 @@ function Live({ state }: { state: MainState }) {
   const place = callRoom(state).presence?.place === 'shop' ? 'shop' : 'home'
   const hour = new Date().getHours()
   const light = hour >= 6 && hour < 17 ? 'day' : hour >= 17 && hour < 20 ? 'dusk' : 'night'
-  const clock = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`
-  const status = ringing ? '거는 중…' : away ? `${josa(callRoom(state).name, '이/가')} 잠깐 자리를 비웠어요` : micError ? '' : prefs.talkMode === 'ptt'
-    ? (holding ? '듣는 중' : '스페이스를 누르고 말하세요') : muted ? '음소거' : '듣는 중'
+  const clock = clockText(elapsed)
+  useEffect(() => onTick(elapsed), [elapsed, onTick])
+  const status = away ? `${josa(callRoom(state).name, '이/가')} 잠깐 자리를 비웠어요` : micError ? '' : prefs.talkMode === 'ptt'
+    ? (holding ? '듣는 중' : '스페이스바를 누르고 말하세요') : muted ? '음소거' : '듣는 중'
 
   return (
     <main className="call" data-video={call.video || undefined} data-place={place} data-light={light}>
       <header>
         <h1>{callRoom(state).name}</h1>
-        <p>{ringing ? status : clock}</p>
+        <p>{ringing ? '연결 중…' : [clock, status].filter(Boolean).join(' · ')}</p>
       </header>
       <Character video={call.video} state={state} level={() => player.current.level()} />
       <p className="subtitle" aria-live="polite">{prefs.subtitles ? subtitle : ''}</p>
-      {(micError || notice) && <p className="notice" role="status">{micError || notice}</p>}
-      {!ringing && <p className="mode">{status}</p>}
+      <p className="notice" role="status">{micError || notice}</p>
       <footer>
-        {prefs.talkMode === 'ptt' && (
-          <button type="button" className="talk" aria-pressed={holding} onPointerDown={() => hold(true)}
-            onPointerUp={() => hold(false)} onPointerLeave={() => hold(false)}>누르고 말하기</button>
+        {options && (
+          <div className="sheet" role="group" aria-label="통화 설정">
+            <SettingRow name="마이크">
+              <Select value={prefs.micId} onChange={(micId) => void window.companion.call!.prefs({ micId })} options={[
+                { value: '', label: 'Windows 기본 마이크' },
+                ...devices.filter((device) => device.deviceId !== 'default')
+                  .map((device) => ({ value: device.deviceId, label: device.label || '마이크' })),
+              ]} />
+            </SettingRow>
+            <SettingRow name="헤드폰 사용" desc="상대가 말하는 중에도 내 음성을 인식해요.">
+              <Switch checked={prefs.headphones} onChange={(headphones) => {
+                flags.current.halfDuplex = false
+                flags.current.emptyBarges = 0
+                void window.companion.call!.prefs({ headphones })
+              }} />
+            </SettingRow>
+            <SettingRow name="눌러서 말하기" desc="스페이스바를 누르는 동안만 음성을 인식해요.">
+              <Switch checked={prefs.talkMode === 'ptt'}
+                onChange={(ptt) => void window.companion.call!.prefs({ talkMode: ptt ? 'ptt' : 'open' })} />
+            </SettingRow>
+          </div>
         )}
-        <div className="buttons">
-          <button type="button" aria-pressed={muted} onClick={() => setMuted(!muted)}>음소거</button>
-          <button type="button" aria-pressed={prefs.subtitles}
-            onClick={() => void window.companion.call!.prefs({ subtitles: !prefs.subtitles })}>자막</button>
-          <button type="button" className="hangup" onClick={() => void window.companion.call!.hangup()}>끊기</button>
+        {prefs.talkMode === 'ptt' && (
+          <Button large className="talk" aria-pressed={holding} onPointerDown={() => hold(true)}
+            onPointerUp={() => hold(false)} onPointerLeave={() => hold(false)}>눌러서 말하기</Button>
+        )}
+        <div className="keys">
+          <Key icon={muted ? 'mic-off' : 'mic'} text={muted ? '음소거됨' : '음소거'} label="음소거" pressed={muted} onClick={() => setMuted(!muted)} />
+          <Key icon="captions" text="자막" pressed={prefs.subtitles}
+            onClick={() => void window.companion.call!.prefs({ subtitles: !prefs.subtitles })} />
+          <Key icon="settings" text="설정" expanded={options} onClick={() => setOptions(!options)} />
+          <Key icon="phone-off" text="통화 종료" kind="end" onClick={() => void window.companion.call!.hangup()} />
         </div>
-        <details>
-          <summary>통화 설정</summary>
-          <label>마이크
-            <select value={prefs.micId} onChange={(event) => void window.companion.call!.prefs({ micId: event.target.value })}>
-              <option value="">Windows 기본 마이크</option>
-              {devices.filter((device) => device.deviceId !== 'default').map((device) => (
-                <option key={device.deviceId} value={device.deviceId}>{device.label || '마이크'}</option>
-              ))}
-            </select>
-          </label>
-          <label><input type="checkbox" checked={prefs.headphones}
-            onChange={(event) => {
-              flags.current.halfDuplex = false
-              flags.current.emptyBarges = 0
-              void window.companion.call!.prefs({ headphones: event.target.checked })
-            }} />헤드폰을 쓰고 있어요</label>
-          <label><input type="checkbox" checked={prefs.talkMode === 'ptt'}
-            onChange={(event) => void window.companion.call!.prefs({ talkMode: event.target.checked ? 'ptt' : 'open' })} />
-            누르고 말하기</label>
-        </details>
       </footer>
     </main>
   )
@@ -384,8 +412,10 @@ function Character({ video, state, level }: { video: boolean; state: MainState; 
 
   const presence = callRoom(state).presence
   return (
-    <div className={video ? 'scene' : 'face'} ref={host} data-live={live}>
-      {!live && <span aria-hidden="true">{Array.from(callRoom(state).name)[0]}</span>}
+    <div className={video ? 'scene' : 'face'} ref={host} data-live={live} data-tone={toneOf(callRoom(state).characterId)}>
+      {!live && (callRoom(state).face
+        ? <img className="photo" src={callRoom(state).face!} alt="" draggable={false} />
+        : <span aria-hidden="true">{Array.from(callRoom(state).name)[0]}</span>)}
       {model && (
         <div className="avatar">
           <AvatarFrame key={model.modelUrl} model={model} onReady={setLive}

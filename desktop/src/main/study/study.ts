@@ -25,6 +25,8 @@ export interface StudyDeps {
   openReleases(): Promise<void>
   /** 열린 통화·방문·같이 있기를 끝낸다. 열려 있으면 엔진이 삭제를 거부한다. */
   endSessions?(): Promise<void>
+  /** 첫 설정을 마쳤다. */
+  onboarded?(): void
   /** 팩이 바뀌었다. */
   packChanged?(): void
   choosePath?(kind: 'file' | 'directory'): Promise<string | null>
@@ -40,7 +42,7 @@ export class Study {
     const { rooms, settings, secrets } = this.deps
     /** 방의 요청. 방이 없으면 부르지 않는다. */
     const control = (roomId: string, body: Record<string, unknown>, expected: string) =>
-      rooms.hub(roomId)?.control(body, expected) ?? Promise.resolve(failure('지금은 처리할 수 없어요.'))
+      rooms.hub(roomId)?.control(body, expected) ?? Promise.resolve(failure('요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.'))
     switch (request.op) {
       case 'memory.list':
         return pick(await control(request.roomId, { type: 'memory.list' }, 'memory.list'), 'memories')
@@ -66,8 +68,10 @@ export class Study {
         return control(request.roomId, { type: 'settings.update', changes: request.changes }, 'settings.state')
       case 'app.update': {
         const modelChanged = request.changes.model !== undefined && request.changes.model !== settings.current.model
+        const firstRun = request.changes.onboarded === true && !settings.current.onboarded
         settings.update(request.changes)
         this.deps.appChanged()
+        if (firstRun) this.deps.onboarded?.()
         if (modelChanged) this.deps.reconnect()
         return ok(null)
       }
@@ -75,7 +79,7 @@ export class Study {
         try {
           await secrets.save(request.key)
         } catch {
-          return failure('API 키를 저장하지 못했어요.')
+          return failure('API 키를 저장하지 못했어요. 다시 시도해 주세요.')
         }
         this.deps.appChanged()
         this.deps.reconnect()
@@ -126,7 +130,7 @@ export class Study {
         try {
           return ok(await this.deps.saveDiagnostics())
         } catch {
-          return failure('진단 파일을 만들지 못했어요.')
+          return failure('진단 정보를 내보내지 못했어요. 다시 시도해 주세요.')
         }
       case 'pack.choose': {
         const dir = await this.deps.choosePath?.('directory')

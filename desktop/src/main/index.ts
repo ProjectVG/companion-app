@@ -1,5 +1,5 @@
-import { app, dialog, globalShortcut, Menu, nativeTheme, net, Notification, powerMonitor, safeStorage, screen, session, shell } from 'electron'
-import { writeFileSync } from 'node:fs'
+import { app, dialog, globalShortcut, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, safeStorage, screen, session, shell } from 'electron'
+import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CHANNEL, type WindowKind } from '../shared/ipc'
 import { APP_ID, INSTALL_GUID } from '../shared/install'
@@ -9,8 +9,10 @@ import { CallController } from './call/controller'
 import { loadConfig } from './config/env'
 import { Feed } from './feed/feed'
 import { Rooms } from './rooms/rooms'
-import { PRIMARY_ROOM, primaryRoom } from '../shared/rooms'
-import type { CallEntry } from '../shared/call'
+import { Portraits } from './portrait/portraits'
+import { PORTRAIT_SIZE, profilePhoto } from '../shared/portrait'
+import { characterOf, PRIMARY_CHARACTER, PRIMARY_ROOM, primaryRoom } from '../shared/rooms'
+import { collectCalls } from './call/list'
 import { registerHandlers } from './ipc/handlers'
 import { Logger } from './log/logger'
 import { ModelPreparer, modelsReady } from './models/prepare'
@@ -103,7 +105,9 @@ async function main(): Promise<void> {
   // 팩(읽기 전용). 설정에서 고른 폴더가 우선이고, 없으면 개발용 환경 변수.
   let pack: LoadedPack | null = null
   const packDir = (): string | null => settings.current.packDir || config.packDir
-  handlePackProtocol(packDir)
+  /** 팩의 옷별 얼굴. 첫 캐릭터에게만 쓴다. */
+  let packFaces: Record<string, string> | undefined
+  handlePackProtocol(packDir, (characterId) => portraits.file(characterId))
 
   // 화면과 엔진을 띄우기 전에 지난번에 남은 엔진을 정리한다(데이터 폴더 잠금을 풀기 위해).
   const pidFile = join(config.userData, 'engine-process.json')
@@ -195,7 +199,8 @@ async function main(): Promise<void> {
   const notifier = new Notifier({
     show: (title, body, roomId) => {
       if (!Notification.isSupported()) return
-      const notification = new Notification({ title, body })
+      const image = roomId ? portraits.icon(characterOf(roomId), rooms.room(roomId)?.presence?.outfit ?? null) : null
+      const notification = new Notification({ title, body, ...(image ? { icon: nativeImage.createFromBuffer(image) } : {}) })
       notification.on('click', () => {
         logger.info('notify.clicked')
         // 설정을 보다 숨긴 창이어도 대화를 보여 준다.
@@ -219,6 +224,32 @@ async function main(): Promise<void> {
   })
 
   store.replace('features', config.features)
+  // 시험(시험 화면, echo·none 응답기)에서는 실제 OpenAI로 나가지 않는다. 시험은 가짜 응답을 넣는다.
+  const offline = !!testDisplay() || config.responder !== 'auto'
+  const portraits: Portraits = new Portraits({
+    home: () => join(paths.dataDir, 'characters'),
+    hasKey: () => secrets.exists,
+    loadKey: () => secrets.load(),
+    auto: () => settings.current.autoPortrait,
+    pending: () => settings.current.portraitPending,
+    setPending: (portraitPending) => settings.update({ portraitPending }),
+    describe: (characterId) => rooms.portraitSubject(characterId),
+    normalize: (bytes) => {
+      const image = nativeImage.createFromBuffer(bytes)
+      if (image.isEmpty()) return null
+      const { width, height } = image.getSize()
+      // 정사각형이 아니면 가운데를 쓴다.
+      const side = Math.min(width, height)
+      return image.crop({ x: Math.floor((width - side) / 2), y: Math.floor((height - side) / 2), width: side, height: side })
+        .resize({ width: PORTRAIT_SIZE, height: PORTRAIT_SIZE, quality: 'best' }).toJPEG(90)
+    },
+    packFace: (characterId, outfit) => (characterId === PRIMARY_CHARACTER ? profilePhoto(packFaces, outfit) : null),
+    changed: (characterId) => rooms.redress(characterId),
+    log: (event, detail) => logger[event === 'portrait.usage' ? 'info' : 'warn'](event, { ...detail }),
+    request: offline
+      ? (url, init) => (globalThis as { __imageFetch?: typeof fetch }).__imageFetch?.(url, init) ?? Promise.reject(new Error('offline'))
+      : (url, init) => fetch(url, init),
+  })
   const rooms: Rooms = new Rooms(supervisor, store, settings, {
     events: (roomId, events) => {
       windows.send(['app', 'call'], CHANNEL.convEvents, { roomId, events })
@@ -236,7 +267,7 @@ async function main(): Promise<void> {
     changed: () => {
       for (const roomId of Object.keys(settings.current.rooms)) if (!rooms.has(roomId)) notifier.seen(roomId)
     },
-  }, bundled)
+  }, bundled, {}, (characterId, outfit) => portraits.view(characterId, outfit))
 
   const feed: Feed = new Feed({
     hub: rooms.primary, settings, store, watching: () => watching(PRIMARY_ROOM),
@@ -264,6 +295,8 @@ async function main(): Promise<void> {
     const rev = store.current.pack.rev + 1
     const { photos, invalid } = loadPhotos(dir, names().character)
     if (invalid) logger.warn('pack.photos.invalid')
+    packFaces = loadScenes(dir, 'default', () => {}, names().character).faces
+    rooms.redress()
     if (!dir) {
       pack = null
       store.replace('pack', { status: 'none', dir: '', rev, photos })
@@ -368,17 +401,11 @@ async function main(): Promise<void> {
       feed.reloadPhotos()
     }
     await appChanged()
+    void portraits.drain()
   }
 
-  /** 통화 기록은 캐릭터마다 있어 모아서 최근 것부터 보인다. */
-  async function callList() {
-    const found: CallEntry[] = []
-    for (const room of Object.values(store.current.rooms)) {
-      const result = room.ok ? await rooms.hub(room.id)?.control({ type: 'call.list', limit: 100 }, 'call.list') : undefined
-      if (result?.ok) found.push(...(result.data.calls as CallEntry[]).map((call) => ({ ...call, roomId: room.id })))
-    }
-    return { ok: true as const, data: found.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 100) }
-  }
+  const callList = () => collectCalls(Object.values(store.current.rooms),
+    (roomId, limit) => rooms.hub(roomId)?.control({ type: 'call.list', limit }, 'call.list'))
 
   const callPrefs = (): CallPrefs => {
     const current = settings.current
@@ -458,7 +485,7 @@ async function main(): Promise<void> {
     nativeTheme.themeSource = current.theme
     store.replace('app', {
       appName: names().app, characterName: names().character, lines: character.lines,
-      onboarded: current.onboarded, hasKey: secrets.exists, model: current.model, openRoom,
+      onboarded: current.onboarded, autoPortrait: current.autoPortrait, hasKey: secrets.exists, model: current.model, openRoom,
       notificationPreview: current.notificationPreview, doNotDisturb: current.doNotDisturb, theme: current.theme,
       version: app.getVersion(), openChat, feedNotification: current.feedNotification,
       voiceEnabled: current.voiceEnabled, voicePython: current.voicePython, voiceExtraPath: current.voiceExtraPath,
@@ -508,11 +535,13 @@ async function main(): Promise<void> {
     rooms, settings, secrets,
     roomIds: () => Object.keys(store.current.rooms),
     appChanged: () => void appChanged(),
+    onboarded: () => void portraits.added(PRIMARY_CHARACTER),
     wiped: () => {
       notifier.seen()
       feed.reset()
     },
     endSessions: async () => {
+      portraits.reset()
       await calls.hangup()
       if (overlay.isOpen) overlay.hide()
       await overlay.end()
@@ -566,6 +595,14 @@ async function main(): Promise<void> {
   }), () => names().character)
 
   registerHandlers({
+    portraits,
+    pickImage: async () => {
+      const options = { properties: ['openFile' as const], filters: [{ name: '이미지', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] }
+      const window = windows.get('app')
+      const result = await (window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options))
+      const path = result.canceled ? undefined : result.filePaths[0]
+      return path ? { size: statSync(path).size, read: () => readFileSync(path) } : null
+    },
     restartEngine: () => supervisor.start(),
     windows, store, rooms, models, settings, study, visit, feed, overlay, voice, callList,
     view: (roomId) => {

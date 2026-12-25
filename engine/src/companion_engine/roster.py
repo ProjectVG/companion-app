@@ -407,6 +407,7 @@ class Roster:
         "roster.list": (set(), set()), "roster.templates": (set(), set()),
         "roster.add": (set(), {"template", "profile"}), "roster.get": ({"id"}, set()),
         "roster.update": ({"id", "changes"}, set()), "roster.revert": ({"id"}, set()),
+        "roster.portrait": ({"id"}, set()),
         "roster.remove": ({"id", "confirm"}, set()), "shared.get": (set(), set()),
         "shared.update": ({"changes"}, set()), "shared.wipe": ({"confirm"}, set()),
     }
@@ -444,7 +445,7 @@ class Roster:
         found = []
         for entry in self._entries.values():
             item = {"id": entry.id, "ok": entry.companion is not None, "name": None, "intro": "", "lines": {},
-                    "has_photo": (entry.folder / "photo.webp").is_file(), "last": None}
+                    "has_photo": (entry.folder / "photo.jpg").is_file(), "last": None}
             companion = entry.companion
             if companion is not None:
                 persona = companion.character.get("persona") or {}
@@ -482,8 +483,19 @@ class Roster:
                           "memories": len(companion.memory.list())}
         return {"type": "roster.character", "id": entry.id, "name": companion.character["name"],
                 "profile": stored.get("profile") or {}, "counts": counts,
-                "has_photo": (entry.folder / "photo.webp").is_file(),
+                "has_photo": (entry.folder / "photo.jpg").is_file(),
                 "history": len(list((entry.folder / "history").glob("*.json")))}
+
+    def _r_roster_portrait(self, request):
+        """프로필 이미지를 만들 때 쓰는 캐릭터 설정. 이름·호칭·대화·기억은 넣지 않는다."""
+        entry = self._find(request)
+        stored, _ = read_character(entry.id, entry.folder)
+        persona = entry.companion.character.get("persona") or {}
+        traits = [item.get("trait", "") if isinstance(item, dict) else item for item in persona.get("personality") or []]
+        intro = (persona.get("lines") or {}).get("intro", "")
+        return {"type": "roster.portrait", "id": entry.id, "subject": {
+            "appearance": str(persona.get("appearance") or ""), "age": (stored.get("profile") or {}).get("age"),
+            "personality": [str(trait) for trait in traits if trait], "intro": intro.replace("{name}", "")}}
 
     def _r_roster_update(self, request):
         entry = self._find(request)

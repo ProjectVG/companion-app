@@ -1,11 +1,14 @@
-/* 통화 창은 테마와 상관없이 어둡다. 색은 tokens.css의 어두운 값과 같다. */
-body { background: #0B0C10; color: #F2F4F8; font: 400 15px/24px 'Pretendard', 'Malgun Gothic', sans-serif; }
-.call { box-sizing: border-box; height: 100vh; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; overflow: hidden; }
-.call h1 { margin: 0; font-size: 22px; }
-.call header p { margin: 0; opacity: 0.7; }
-.call .face { position: relative; width: 260px; height: 260px; margin: 40px 0 24px; border-radius: 50%; overflow: hidden; background: #16181F;
-  box-shadow: 0 0 0 calc(3px + var(--level, 0) * 5px) #1D5BF0, 0 0 calc(24px + var(--level, 0) * 70px) calc(4px + var(--level, 0) * 18px) rgb(54 163 255 / 45%); }
-.call .scene { position: relative; width: 100%; flex: 1; min-height: 0; border-radius: 16px; overflow: hidden; }
+/* 통화 창(480×720). 테마와 상관없이 어두운 토큰을 쓴다(main.tsx). */
+.call { height: 100vh; padding: var(--s-5); display: flex; flex-direction: column; align-items: center; text-align: center; overflow: hidden; }
+.call h1 { font: 600 20px/28px var(--font-ui); }
+.call header p, .call.ended p { margin: 0; font: var(--t-body-s); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.call.ended { justify-content: center; gap: var(--s-1); }
+.call.ended .avatar { margin-bottom: var(--s-3); }
+.call .face { position: relative; flex: 0 1 208px; aspect-ratio: 1; min-height: 96px; margin: auto; border-radius: 50%; overflow: hidden;
+  background: linear-gradient(150deg, var(--tone-a, #36A3FF), var(--tone-b, var(--accent-fill)));
+  box-shadow: 0 0 0 6px var(--paper), 0 0 0 calc(9px + var(--level, 0) * 10px) var(--accent); }
+.call .face[data-live='true'] { background: var(--paper-raised); }
+.call .scene { position: relative; width: 100%; flex: 1; min-height: 0; margin: var(--s-3) 0; border-radius: var(--r-bubble); overflow: hidden; }
 /* 장소 배경: 방과 가게 계산대. 위에 시간대의 빛을 덮는다. */
 .call[data-place='home'] .scene { background: linear-gradient(#d9c6b0 0 70%, #8d6f57 70%); }
 .call[data-place='shop'] .scene { background: linear-gradient(#b9c9b4 0 68%, #7a5b3f 68% 74%, #5d4430 74%); }
@@ -13,19 +16,18 @@ body { background: #0B0C10; color: #F2F4F8; font: 400 15px/24px 'Pretendard', 'M
 .call[data-light='dusk'] .scene::after { background: rgb(255 140 60 / 18%); }
 .call[data-light='night'] .scene::after { background: rgb(20 24 70 / 38%); }
 /* 아바타 틀은 모델 전체를 담으므로, 틀을 크게 두고 위쪽만 보이게 한다. */
-.call .avatar { position: absolute; left: 0; width: 100%; pointer-events: none; }
+.call .face .avatar, .call .scene .avatar { position: absolute; left: 0; width: 100%; border-radius: 0; background: none; pointer-events: none; display: block; }
 .call .face .avatar { top: 4%; height: 270%; }
 .call .scene .avatar { top: 6%; height: 190%; }
-.call .face span, .call .scene span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 96px; opacity: 0.8; }
-.call .subtitle { min-height: 3em; margin: 0; font-size: 18px; }
-.call .notice { margin: 0; color: #F2B33D; }
-.call .mode { margin: 0; opacity: 0.6; }
-.call footer { margin-top: auto; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.call .buttons { display: flex; gap: 12px; }
-.call button { padding: 10px 18px; border: 0; border-radius: 24px; background: #252934; color: inherit; cursor: pointer; }
-.call button[aria-pressed='true'] { background: #F2F4F8; color: #0B0C10; }
-.call .hangup { background: #D63C35; }
-.call .talk { width: 100%; }
-.call details { font-size: 13px; }
-.call details label { display: flex; align-items: center; gap: 6px; justify-content: center; margin-top: 4px; }
-.call select { max-width: 260px; }
+.call .face > .photo, .call .scene > .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; }
+.call .face > span, .call .scene > span { position: absolute; inset: 0; display: grid; place-items: center; font: 600 83px/1 var(--font-ui); color: var(--accent-ink); }
+/* 자막과 알림은 자리를 비워 두어, 글이 나타나도 아래 버튼이 움직이지 않는다. */
+.call .subtitle { flex: none; width: 100%; max-width: 400px; min-height: 78px; margin: 0; display: grid; align-content: center; font: 400 17px/26px var(--font-ui); overflow-wrap: anywhere; }
+.call .notice { flex: none; min-height: 40px; max-width: 400px; margin: 0 0 var(--s-3); font: var(--t-body-s); color: var(--amber); }
+.call footer { position: relative; flex: none; width: 100%; display: flex; flex-direction: column; gap: var(--s-4); }
+.call .talk { width: 100%; height: 44px; }
+.call .talk[aria-pressed='true'] { background-color: var(--ink); color: var(--paper); }
+.sheet { position: absolute; z-index: var(--z-menu); left: 0; right: 0; bottom: calc(100% + var(--s-3)); text-align: left; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--paper-raised); box-shadow: var(--shadow-float); animation: fade var(--d-fast); }
+.sheet > * + * { border-top: 1px solid var(--line); }
+.sheet .select { width: 220px; }
