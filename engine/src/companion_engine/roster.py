@@ -443,13 +443,14 @@ class Roster:
     def _r_roster_list(self, _):
         found = []
         for entry in self._entries.values():
-            item = {"id": entry.id, "ok": entry.companion is not None, "name": None, "intro": "",
+            item = {"id": entry.id, "ok": entry.companion is not None, "name": None, "intro": "", "lines": {},
                     "has_photo": (entry.folder / "photo.webp").is_file(), "last": None}
             companion = entry.companion
             if companion is not None:
                 persona = companion.character.get("persona") or {}
                 item["name"] = companion.character["name"]
-                item["intro"] = (persona.get("lines") or {}).get("intro", "")
+                item["lines"] = persona.get("lines") or {}       # 앱이 모델 없이 바로 말하는 문장
+                item["intro"] = item["lines"].get("intro", "")
                 with companion.gate.lock:
                     last = next((e for e in reversed(companion.engine.events())
                                  if e["type"] in _MESSAGE_TYPES and e.get("text")), None)
