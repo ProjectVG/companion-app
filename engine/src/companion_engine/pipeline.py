@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from . import affect as affect_model
+from . import images as photos
 from .affect import AffectRuleError, DefaultEmotion, DefaultRelationship
 from .memory import MemoryRuleError
 from .memory_errors import StaleMemoryWork
@@ -42,6 +43,7 @@ _DETAIL_CODES = {
     "quota_exceeded": "quota_exceeded", "subscription_limit_reached": "quota_exceeded",
     "evaluation_budget_exhausted": "quota_exceeded",
     "daily_call_limit_reached": "daily_call_limit_reached",
+    "image_unsupported": "image_unsupported", "image_rejected": "image_rejected",
     "storage_full": "storage_full", "output_truncated": "output_truncated",
     "model_not_found": "model_not_found", "provider_unreachable": "network",
 }
@@ -70,9 +72,9 @@ def utc_iso(moment):
     return moment.astimezone(timezone.utc).isoformat()
 
 
-def needs_postprocess(analyzer, memory):
-    """후처리 큐가 필요한가: 분석기가 있거나 백엔드가 스스로 추출할 때."""
-    return analyzer is not None or memory.extracts
+def needs_postprocess(analyzer, memory, describer=None):
+    """후처리 큐가 필요한가: 분석기나 사진 설명이 있거나 백엔드가 스스로 추출할 때."""
+    return analyzer is not None or describer is not None or memory.extracts
 
 
 # ---------------------------------------------------------------- 턴 시작
@@ -178,7 +180,7 @@ def mask_transcript(transcript, reasons):
         if reason is None:
             result.append(event)
         elif reason == "corrected":
-            masked = {k: v for k, v in event.items() if k != "messages"}
+            masked = {k: v for k, v in event.items() if k not in ("messages", "images")}
             result.append({**masked, "text": CORRECTED_NOTE})
     return result
 
@@ -186,8 +188,8 @@ def mask_transcript(transcript, reasons):
 def _mask_inputs(inputs, reasons):
     """답해야 할 입력은 목록에서 빼지 않고 원문만 바꾼다."""
     notes = {"corrected": CORRECTED_NOTE, "deleted": DELETED_NOTE}
-    return {name: [{**e, "text": notes[reasons[e["seq"]]]}
-                   if e["seq"] in reasons and e.get("text") else e for e in items]
+    return {name: [{**{k: v for k, v in e.items() if k != "images"}, "text": notes[reasons[e["seq"]]]}
+                   if e["seq"] in reasons and (e.get("text") or e.get("images")) else e for e in items]
             for name, items in inputs.items()}
 
 
@@ -212,6 +214,7 @@ class ContextDeps:
     now: object             # () -> datetime
     read_pool: object       # ThreadPoolExecutor
     proactive_settings: object = None   # () -> 먼저 말 걸기 설정 dict
+    photos: object = None               # images.PhotoFiles
 
 
 @dataclass(frozen=True)
@@ -232,6 +235,7 @@ class ContextFacts:
     instructions: list
     seconds_since_previous: float | None
     capabilities: dict = field(default_factory=dict)
+    photos: dict = field(default_factory=dict)      # 이번 답에 넣을 사진 {id: 파일 경로}
 
 
 class DefaultAssembler:
@@ -251,7 +255,8 @@ class DefaultAssembler:
                 "recent_affect_changes": facts.recent_affect_changes,
                 "scene": facts.scene, "resumable_scene": facts.resumable_scene,
                 "open_promises": facts.open_promises, "safety": facts.safety,
-                "instructions": facts.instructions, "capabilities": facts.capabilities}
+                "instructions": facts.instructions, "capabilities": facts.capabilities,
+                **({"photos": facts.photos} if facts.photos else {})}
 
 
 @dataclass(frozen=True)
@@ -265,7 +270,7 @@ class Algorithms:
 DEFAULT_ALGORITHMS = Algorithms()
 
 # 사용자 단계가 바꿀 수 없는 필드. 단계가 끝나면 원래 값으로 덮어쓴다.
-GUARDED_FIELDS = ("safety", "mode", "turn", "session_epoch", "capabilities")
+GUARDED_FIELDS = ("safety", "mode", "turn", "session_epoch", "capabilities", "photos")
 
 
 def pin_snapshot(context):
@@ -377,6 +382,13 @@ def prepare_context(deps, turn, *, details=None, algorithms=None):
     gap = ((now - datetime.fromisoformat(earlier[-1]["at"])).total_seconds()
            if earlier else None)
     reasons = invalidated_events(invalidated, events)
+    attached = {}
+    if deps.photos is not None:
+        kept = [e for e in events if e["seq"] not in reasons]
+        for image_id in photos.attachable(kept, inputs, turn["turn_id"]):
+            path = deps.photos.path(image_id)
+            if path is not None:
+                attached[image_id] = str(path)
     facts = ContextFacts(
         now=now, character=deps.character,
         turn={"turn_id": turn["turn_id"], "attempt": turn["attempt"]},
@@ -387,13 +399,14 @@ def prepare_context(deps, turn, *, details=None, algorithms=None):
         affect={k: state[k] for k in ("character_mood", "relationship", "user_mood")},
         recent_affect_changes=state["history"][-5:], open_promises=promises,
         safety=safety, instructions=instructions, seconds_since_previous=gap,
-        capabilities=capabilities)
+        capabilities=capabilities, photos=attached)
     assembler = algorithms.assembler
     if type(assembler) is DefaultAssembler:
         return assembler.assemble(facts)
     # 교체된 조립기: 사본을 주고, 결과가 안전 값을 바꾸거나 지우지 못하게 다시 고정한다.
     pinned = {"safety": deepcopy(safety), "mode": "reply", "turn": dict(facts.turn),
-              "capabilities": deepcopy(capabilities), "instructions": list(instructions)}
+              "capabilities": deepcopy(capabilities), "instructions": list(instructions),
+              **({"photos": dict(attached)} if attached else {})}
     try:
         assembled = assembler.assemble(deepcopy(facts))
     except Exception:  # noqa: BLE001 - 원문·예외 본문을 남기지 않는다.
@@ -680,6 +693,8 @@ class PostprocessDeps:
     telemetry: object
     character: dict
     now: object             # () -> datetime
+    describer: object | None = None     # images.PhotoDescriber
+    photos: object = None               # images.PhotoFiles
 
 
 class PostprocessState:
@@ -729,7 +744,7 @@ def claim_postprocess(deps, state):
                            "turn": {"turn_id": turn_id, "attempt": attempt}}
             # 정정·삭제 후 큐에 남은 원문 사본을 다시 사용하지 않는다.
             inputs = deps.engine.turn_inputs(turn_id)
-            context["inputs"] = {name: [e for e in values if e.get("text")]
+            context["inputs"] = {name: [e for e in values if e.get("text") or e.get("images")]
                                  for name, values in inputs.items()}
         except BaseException:
             deps.storage.jobs_requeue(key)
@@ -742,6 +757,7 @@ def run_postprocess(job, deps, state, algorithms=None):
     """분석기 → 기억 정리 → 상태 반영을 실행하고 작업 상태를 확정한다."""
     started = time.perf_counter()
     key = job.key
+    describe_photos(job, deps)          # 기억 추출이 설명을 읽을 수 있게 먼저 한다.
     try:
         analysis = apply_analysis(deps, job.context, job.reply_text,
                                   revision=job.revision, through_seq=job.seq,
@@ -779,6 +795,33 @@ def run_postprocess(job, deps, state, algorithms=None):
         return {"status": status, "analysis": analysis}
 
 
+def describe_photos(job, deps):
+    """이 턴이 받은 사진에 설명을 붙인다. 실패하면 설명 없이 둔다(다음 답에 사진을 한 번 더 넣는다)."""
+    if deps.describer is None or deps.photos is None:
+        return
+    try:
+        with deps.gate.lock:
+            if job.epoch != deps.gate.epoch:
+                return
+            inputs = deps.engine.turn_inputs(job.turn_id)
+            targets = []
+            for event in inputs["carried_over"] + inputs["reply_to"]:
+                found = [(item["id"], deps.photos.path(item["id"])) for item in event.get("images") or []
+                         if not item.get("description")]
+                found = [(image_id, path) for image_id, path in found if path is not None]
+                if found:
+                    targets.append((event["seq"], found))
+        for seq, found in targets:
+            descriptions = deps.describer.describe([path for _, path in found])
+            with deps.gate.lock:
+                if job.epoch != deps.gate.epoch:
+                    return
+                deps.engine.describe_images(seq, [{"id": image_id, "description": text}
+                                                  for (image_id, _), text in zip(found, descriptions)])
+    except Exception as error:  # noqa: BLE001 - 원문·예외 본문은 남기지 않는다.
+        log.warning("photo description failed (%s)", type(error).__name__)
+
+
 def _affect_changes(before, after):
     """관측용: 관계·감정이 눈에 띄게 바뀐 항목 이름. 모양이 틀리면 KeyError/TypeError."""
     changes = []
@@ -801,7 +844,11 @@ def apply_analysis(deps, context, reply_text, *, revision, through_seq, algorith
     # 근거 원문이 모두 지워졌으면 분석기를 부르지 않는다(삭제 후 재추출 방지).
     has_text = any(e.get("text") for values in context["inputs"].values() for e in values)
     try:
-        analysis = ((deps.analyzer.analyze(context, reply_text) or {})
+        # 분석기는 사용자의 말만 본다. 사진의 id와 설명은 주지 않는다.
+        said = {**context, "inputs": {name: [{k: v for k, v in e.items() if k != "images"}
+                                             for e in values if e.get("text")]
+                                      for name, values in context["inputs"].items()}}
+        analysis = ((deps.analyzer.analyze(said, reply_text) or {})
                     if deps.analyzer and has_text else {})
     except Exception:  # noqa: BLE001
         log.warning("analyzer raised")
@@ -809,7 +856,10 @@ def apply_analysis(deps, context, reply_text, *, revision, through_seq, algorith
         analysis_errors.append("analyzer_error")
     stages = {"analyzer": round((time.perf_counter() - started) * 1000, 3)}
     with gate.lock:
-        events_snapshot = deps.engine.events()[:through_seq]
+        events = deps.engine.events()
+        inputs = {e["seq"] for values in context["inputs"].values() for e in values if "seq" in e}
+        events_snapshot = events[:through_seq] + [
+            e for e in events[through_seq:] if e["type"] == "image.described" and e["target_seq"] in inputs]
     started = time.perf_counter()
     with gate.memory_lock:
         if context["session_epoch"] != gate.epoch:

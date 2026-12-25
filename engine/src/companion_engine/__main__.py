@@ -39,6 +39,7 @@ from .openai_api import OpenAIModel, load_prices
 from .usage import DEFAULT_DAILY_CALL_LIMIT, DailyUsageMeter
 from .response import PersonaResponder
 from .analysis import EventAnalyzer
+from .images import PhotoDescriber
 
 
 _FILE_TYPE_PIPE = 3
@@ -250,12 +251,13 @@ def main(argv=None):
                          "python -m companion_engine fetch-models로 먼저 만드세요")
         shared_embedder, reranker, warmup = shared_search_models(backend, models_dir)
     analyzer = EventAnalyzer(model) if model is not None else None
+    describer = PhotoDescriber(model) if getattr(model, "supports_images", False) else None
     planner = ModelPlanner(model) if model is not None else None
 
     def options(character_id, folder, character):
         """캐릭터마다 다른 것: 기억 파일과 검색 캐시. 감춰 둔 기능은 첫 캐릭터에만 둔다."""
         first = character_id == FIRST_ID
-        extra = {"responder": responder, "analyzer": analyzer, "planner": planner,
+        extra = {"responder": responder, "analyzer": analyzer, "planner": planner, "describer": describer,
                  "pack_dir": args.pack if first else None,
                  "disabled": args.disable if first else FEATURES}
         if model is not None:

@@ -261,7 +261,8 @@ class MemlabMemory:
         # 이미 기록한 메시지는 다시 넘기지 않는다. 잘린 로그를 다시 sync해도 최신 장면이
         # 유지되고, 이미 지워진 원문도 되살아나지 않는다. 전체 스캔은 정합성을 위해 유지한다.
         for event in events:
-            if event["type"] not in ("input.accepted", "reply.completed", "proactive.sent"):
+            if event["type"] not in ("input.accepted", "reply.completed", "proactive.sent",
+                                     "image.described"):
                 continue
             message_id = f"event-{event['seq']}"
             existing = self.store.message(message_id)
@@ -275,6 +276,8 @@ class MemlabMemory:
                 "character_id": self.character_id, "ts": event["at"],
                 "speaker": "user" if event["type"] == "input.accepted" else "character",
                 "text": event["text"],
+                # 사진 설명은 누구의 말도 아니다(vendor/memlab/PATCHES.md).
+                **({"device": "photo"} if event["type"] == "image.described" else {}),
             })
 
     @staticmethod

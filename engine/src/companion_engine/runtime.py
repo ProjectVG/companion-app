@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from . import affect as affect_model
+from . import images as photo_files
 from . import defaults, history, modelgate, pipeline
 from .character import fill_pack, FORMER_MAX, named, template_character, valid_name
 from .conversation import ConversationEngine, _rejected, _response, truncate_messages
@@ -109,6 +110,8 @@ class EchoResponder:
     def generate(self, context):
         if context["mode"] == "proactive":
             return Reply(f"[모의 응답] 먼저 말 걸기 계기: {context['trigger']['kind']}")
+        if any(e.get("images") for e in context["inputs"]["reply_to"]):
+            raise ResponderError("image_unsupported", retryable=False)
         texts = [e["text"] for e in context["inputs"]["carried_over"]
                  + context["inputs"]["reply_to"]]
         return Reply("[모의 응답] 받은 말: " + " / ".join(texts), {"cost": 0})
@@ -129,7 +132,7 @@ class Companion(VisitControls):
                  proactive_policy=None, context_assembler=None, turn_stages=(), reply_stages=(),
                  first_meeting=False, rng=None, planner=None, pack_dir=None, disabled=(),
                  shared=None, outreach=None, outreach_id=None, warmup=None, on_wipe=None,
-                 on_forget=None):
+                 on_forget=None, describer=None):
         """memory_factory(clock) -> MemoryBackend, storage_factory(db_path) -> CompanionStorage.
 
         둘 다 주지 않으면 SQLite 파일 하나에 기본 기억(NativeMemory)을 둔다.
@@ -162,6 +165,8 @@ class Companion(VisitControls):
         self._reply_stages = tuple(reply_stages)
         self.responder = responder or UnconfiguredResponder()
         self.analyzer = analyzer
+        self.describer = describer
+        self.chat_photos = photo_files.PhotoFiles.beside(db_path)
         # 이름을 바꿔 끼울 원본. self.character는 고치지 않고 새 dict로 바꿔 낀다.
         self._base_character = character or template_character()
         self.character = named(self._base_character)
@@ -219,6 +224,7 @@ class Companion(VisitControls):
             store=self._storage.events, clock=self._utc,
             proactive_enabled=self._settings("proactive")["enabled"])
         self._apply_usage_settings()
+        self.chat_photos.sweep({i for e in self.engine.events() for i in photo_files.ids_of(e)})
         if self.outreach is not None:
             self.outreach.seed(self.outreach_id, self.engine.events())
         # 앱이 죽어 남은 세션은 마지막 활동 시각으로 닫는다(L9).
@@ -420,7 +426,8 @@ class Companion(VisitControls):
             last_text = next((e for e in reversed(self.engine.events())
                               if e["type"] in ("input.accepted", "proactive.sent",
                                                "reply.completed")), None)
-            response = self.engine.handle(request)
+            refused = self._refuse_images(request)
+            response = _rejected(refused) if refused else self.engine.handle(request)
             if response.get("type") == "input.receipt" and response["status"] == "accepted":
                 if self.outreach is not None:
                     self.outreach.note_input(self.outreach_id, self._now())
@@ -431,6 +438,27 @@ class Companion(VisitControls):
             if response.get("type") == "retry.receipt" and response["status"] == "accepted":
                 self.telemetry.record("turn.retried", day=self._day())
             return response
+
+    # 받은 사진(images.md 5절)
+
+    @property
+    def accepts_images(self):
+        return self.chat_photos.root is not None and bool(getattr(self.responder, "supports_images", False))
+
+    def _refuse_images(self, request):
+        """사진이 든 새 입력을 받을 수 없으면 거절 코드. 받지 못할 사진은 로그에 남기지 않는다."""
+        images = request.get("images") if isinstance(request, dict) else None
+        if images is None or request.get("type") != "input.submit" or not photo_files.valid_ids(images):
+            return None         # 모양 검사는 대화 계약이 한다.
+        events = self.engine.events()
+        if any(e["type"] == "input.accepted" and e["message_id"] == request.get("message_id") for e in events):
+            return None         # 다시 보낸 것. 중복·충돌은 대화 계약이 판정한다.
+        if not self.accepts_images:
+            return "image_unsupported"
+        used = {i for e in events for i in photo_files.ids_of(e)}
+        if any(item["id"] in used or self.chat_photos.path(item["id"]) is None for item in images):
+            return "invalid_image"
+        return None
 
     # 사람 속도(L5)
 
@@ -564,7 +592,7 @@ class Companion(VisitControls):
             epoch = self.gate.epoch
         warmup = ("ready" if self._memory_ready
                   else "failed" if self._warmup_done.is_set() else "loading")
-        return {"ok": True, "config_version": self.config_version,
+        return {"ok": True, "config_version": self.config_version, "images": self.accepts_images,
                 "memory_ready": self._memory_ready, "warmup": warmup, "session_epoch": epoch}
 
     def wait_ready(self, timeout=None):
@@ -638,14 +666,16 @@ class Companion(VisitControls):
                            affect=self.affect, schedule=self.schedule,
                            character=self.character, now=self._now,
                            read_pool=self._read_pool,
-                           proactive_settings=lambda: self._settings("proactive"))
+                           proactive_settings=lambda: self._settings("proactive"),
+                           photos=self.chat_photos)
 
     def _postprocess_deps(self):
         return PostprocessDeps(gate=self.gate, storage=self._storage, engine=self.engine,
                                memory=self.memory, analyzer=self.analyzer,
                                affect=self.affect, schedule=self.schedule,
                                scenes=self.scenes, telemetry=self.telemetry,
-                               character=self.character, now=self._now)
+                               character=self.character, now=self._now,
+                               describer=self.describer, photos=self.chat_photos)
 
     def process_next_turn(self):
         """답변 확정까지만 처리한다. 후처리는 영속 큐의 별도 작업자가 맡는다."""
@@ -669,7 +699,7 @@ class Companion(VisitControls):
                     started.revision = gate.revision
         turn, epoch = started.turn, started.epoch
         overdue = self._overdue(turn)
-        postprocess = pipeline.needs_postprocess(self.analyzer, memory)
+        postprocess = pipeline.needs_postprocess(self.analyzer, memory, self.describer)
         details = {}
         context = None
         post_context = None
@@ -814,7 +844,7 @@ class Companion(VisitControls):
                 outcome = pipeline.Generation(failure=("interrupted", False))
             pipeline.commit_turn(
                 storage, engine, turn, outcome, truncated=True,
-                postprocess=pipeline.needs_postprocess(self.analyzer, self.memory))
+                postprocess=pipeline.needs_postprocess(self.analyzer, self.memory, self.describer))
             return receipt("cancelled")
 
     def _history_page(self, request):
@@ -1254,6 +1284,7 @@ class Companion(VisitControls):
     def _c_memory_delete(self, request):
         if type(request["redact_sources"]) is not bool:
             return _rejected("invalid_request")
+        gone = []
         try:
             with self._storage.atomic():
                 before = {m["id"] for m in self.memory.list()}
@@ -1264,12 +1295,15 @@ class Companion(VisitControls):
                     derived = pipeline.derived_seqs(
                         self.engine.events(), sources, self.schedule.list(), removed)
                     for seq in sorted(set(sources) | derived):
+                        ids = photo_files.ids_of(self.engine.events()[seq - 1])
                         if self.engine.redact(seq):
                             redacted.append(seq)
+                            gone += ids
         except BaseException:
             # 롤백됐으면 인메모리 로그도 저장소 기준으로 되돌린다.
             self.engine.reload()
             raise
+        self.chat_photos.discard(gone)
         self._storage.compact()
         if redacted:
             # 원문 redaction을 기억 백엔드에도 즉시 반영한다(다음 턴을 기다리지 않는다).
@@ -1318,8 +1352,18 @@ class Companion(VisitControls):
                 type(s) is int and 1 <= s <= len(events)
                 and events[s - 1]["type"] in history.PAGE_TYPES for s in seqs)):
             return _rejected("invalid_request")
+        # 사진이 든 메시지면 그 사진에서 나온 기억(그 말이나 설명이 근거)도 지운다.
+        with_photos = {s: photo_files.ids_of(events[s - 1]) for s in seqs if events[s - 1].get("images")}
+        if with_photos:
+            seen = set(with_photos) | {e["seq"] for e in events
+                                       if e["type"] == "image.described" and e["target_seq"] in with_photos}
         try:
             with self._storage.atomic():
+                if with_photos:
+                    for item in list(self.memory.list()):
+                        if (seen.intersection(item["source_seqs"])
+                                and any(m["id"] == item["id"] for m in self.memory.list())):
+                            self.memory.delete(item["id"])
                 redacted = [seq for seq in sorted(set(seqs)) if self.engine.redact(seq)]
                 self.schedule.forget_sources(set(redacted))
                 if not self.memory.extracts:
@@ -1332,6 +1376,7 @@ class Companion(VisitControls):
         except BaseException:
             self.engine.reload()
             raise
+        self.chat_photos.discard(i for ids in with_photos.values() for i in ids)
         self._storage.compact()
         try:
             self.memory.prepare(self.engine.events())
@@ -1515,6 +1560,7 @@ class Companion(VisitControls):
         self.memory.close()
         self._storage.close()
         self._storage.destroy()
+        self.chat_photos.clear()
         self._pp.clear()
         self._drafts.clear()
         # 캐릭터가 여럿이면 사용 기록은 공용이라 남긴다. 모두 지우기(shared.wipe)가 지운다.

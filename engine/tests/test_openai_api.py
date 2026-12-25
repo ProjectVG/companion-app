@@ -73,6 +73,28 @@ class OpenAICase(unittest.TestCase):
         return caught.exception
 
 
+class ImageTest(OpenAICase):
+    def chat(self):
+        path = self.tmp / "photo.jpg"
+        path.write_bytes(b"\xff\xd8\xffsynthetic")
+        return [{"role": "user", "text": "[사진]", "images": [str(path), str(self.tmp / "gone.jpg")]}]
+
+    def test_photos_go_as_base64_input_images(self):
+        transport = Transport()
+        list(self.model(transport).stream(self.chat(), "지시"))
+        text, image = transport.calls[0][2]["input"][0]["content"]
+        self.assertEqual(text, {"type": "input_text", "text": "[사진]"})
+        self.assertEqual((image["type"], image["detail"]), ("input_image", "high"))
+        self.assertTrue(image["image_url"].startswith("data:image/jpeg;base64,/9j/"))
+        self.assertFalse(transport.calls[0][2]["store"])
+
+    def test_bad_request_with_a_photo_is_reported_as_the_photo(self):
+        with self.assertRaises(ResponderError) as caught:
+            list(self.model(Transport(status=400)).stream(self.chat(), "지시"))
+        self.assertEqual((caught.exception.code, caught.exception.retryable), ("image_rejected", False))
+        self.assertEqual(self.failure(Transport(status=400)).code, "http_error")
+
+
 class StreamTest(OpenAICase):
     def test_d1_deltas_in_order_then_final_text(self):
         transport = Transport()
