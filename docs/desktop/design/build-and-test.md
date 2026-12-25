@@ -76,19 +76,115 @@ electron-builder `extraResources`: `build/python → python/`, `engine/src → e
 
 ## 7. CI (GitHub Actions)
 
-`.github/workflows/ci.yml`. feat/m2-desktop·main 대상 PR과 두 브랜치 push에서 돈다. 비밀값과 실제 모델 호출은 없다.
+`.github/workflows/ci.yml`. main 대상 PR과 main push에서 돈다. 비밀값과 실제 모델 호출은 없다.
 
 | 작업 | 내용 |
 |---|---|
-| engine | uv + Python 3.12, `engine/ci-requirements.txt`(torch 없는 최소 의존성), `pytest engine/tests`. 큰 모델이 필요한 시험은 `unittest.skipUnless`로 이미 건너뛴다(별도 마커 불필요). uv 캐시 사용 |
-| desktop | `npm ci`, typecheck, vitest, build, check-licenses. npm 캐시 사용 |
-| e2e (desktop 뒤) | `messenger.e2e.mjs`를 `COMPANION_TEST_DISPLAY=hidden`, echo 응답기, 가짜 음성, 엔진 시험 팩(`engine/tests/fixtures/pack`)으로 실행. 그 뒤 `overlay.e2e.mjs --no-model`, `visit.e2e.mjs`(시험 장면 팩 `desktop/tests/fixtures/scene-pack`)를 같은 hidden 모드로 실행한다. 실패해도 캡처(png)와 결과 json을 artifact `e2e-out`으로 올린다 |
+| changes | PR에서 바뀐 파일이 `docs/**`와 `*.md`뿐이면 아래 시험을 건너뛴다. main push는 언제나 전부 돈다 |
+| engine | uv + Python 3.12, `engine/ci-requirements.txt`(torch 없는 최소 의존성), `pytest engine/tests -n auto`. 큰 모델이 필요한 시험은 `unittest.skipUnless`로 건너뛴다 |
+| desktop | `npm ci`, typecheck, vitest, build, check-licenses |
+| e2e × 3 | `messenger`, `overlay --no-model`, `visit`(시험 장면 팩)을 작업 셋으로 동시에. `COMPANION_TEST_DISPLAY=hidden`, echo 응답기, 가짜 음성. 실패해도 캡처와 결과 json을 artifact `e2e-out-<이름>`으로 올린다 |
+| ci-ok | 위 결과를 모은다. 실패·취소, 그리고 "문서만 바뀜"이 아닌데 건너뛴 작업이 있으면 실패 |
+
+**필수 검사(제안, 아직 걸지 않음).** 2026-12-25 기준 main에는 branch protection도 ruleset도 없다. 건다면 main에 "PR 필수"와 필수 검사 `ci-ok` 하나만 건다. 작업 이름 하나만 걸면 matrix를 늘리거나 작업 이름을 바꿔도 설정을 고치지 않는다. `release`의 작업은 걸지 않는다(경로가 맞지 않는 PR에서는 아예 돌지 않아 "대기"로 남는다).
 
 ### CI에서 뺀 것
 
 - **overlay.e2e.mjs 전체와 visit.e2e의 Live2D 확인**: Live2D 시험 모델(개인용)과 Cubism Core가 필요하다. 둘 다 저장소에 없고 라이선스상 CI에 넣을 수 없다. `fetch-cubism-core`는 CI에서 실행하지 않는다. CI는 이 부분을 skip으로 남긴다(visit: 서하가 서는지·발밑 그림자 / overlay: 시선·표정·말풍선·프레임·퇴장).
-- **설치본 빌드(`npm run dist`)**: 이번 범위 밖. 나중에 태그(`v*`) 릴리스 작업으로 추가할 수 있다(fetch-python → install-engine → check-licenses → electron-builder → check-bundle, 산출물은 release artifact). 코드 서명은 소유자 결정 사항이다.
+- **설치본 빌드**: `ci.yml`이 아니라 `release.yml`이 한다(8절).
 
 ### overlay E2E 중 모델 없이 도는 부분(구현됨)
 
 `node e2e/overlay.e2e.mjs --no-model --display hidden`: 창 위치, 창 위에 앉기·따라가기·닫으면 떨어지기, 구석 숨기기·내밀기, CPU(한 코어의 25% 이하. 러너 변동이 커서 모델 있을 때의 5%보다 넉넉히), 렌더러 오류 없음. 시선·표정·말풍선·프레임 수·퇴장은 캐릭터를 그려야 해 skip(결과 json의 `skipped`). `--display hidden`은 창을 화면에 띄우지 않고(메인이 `show`를 막음) 위치만 받아 주므로 보조 모니터가 없는 CI에서 돈다. 모델 없이 오버레이는 "캐릭터 팩이 없어요" 안내만 띄운다.
+
+### CI 설계 결정 (2026-12-25)
+
+조사 전에 낸 안을 공식 문서와 비교해 정했다.
+
+| 주제 | 고른 것 | 다른 안과 비교 |
+|---|---|---|
+| E2E 시간 | 셋을 matrix로 동시에, `needs: desktop` 제거 | 기능 플래그로 감춘 화면(`visit`·`overlay`)은 관련 파일이 바뀔 때만 도는 안: 동시에 돌면 전체 시간은 가장 긴 것 하나라 이득이 작고, 화면 코드와 파일의 대응표가 틀리면 조용히 놓친다. 공개 저장소라 러너 시간 요금도 없다 |
+| 문서만 바뀐 PR | 작업의 `if:`로 건너뜀 | workflow의 `paths-ignore`: 건너뛴 workflow의 필수 검사는 계속 "대기"로 남는다[^required]. 경로 판별용 외부 action: `git diff` 세 줄이면 돼서 공급망을 늘리지 않는다 |
+| 결과 모으기 | `ci-ok`(`if: always()`) | 작업마다 필수 검사: `if:`로 건너뛴 작업은 "성공"으로 보고되고, 앞 작업이 실패해 건너뛴 작업은 병합을 막지 않을 수 있다[^required] |
+| `pytest` | `pytest-xdist -n auto`, 임시 폴더는 D: | 시험마다 임시 폴더와 빈 포트를 쓴다. 로컬에서 4개 병렬 6번, 8개 병렬 3번 모두 505개 통과, 4개 병렬이 1개의 2배 이상 빨랐다 |
+| 캐시 | uv는 main만 저장(`save-cache`)[^uv], npm은 `setup-node` 기본 그대로 | PR은 원래 main(대상 브랜치)의 캐시를 읽는다[^cache]. PR마다 쌓인 캐시는 잠금 파일이 main과 달랐던 때의 것이었다. `setup-node`에는 읽기만 하는 선택지가 없고[^node], `actions/cache`로 직접 짜면 단계가 늘어 그대로 둔다 |
+| main 연속 병합 | main은 커밋마다 따로 묶어 취소하지 않음 | 취소하지 않기만 하면 대기 중인 앞 실행은 여전히 새 실행으로 바뀐다(`queue: max`로 줄 세울 수는 있다)[^concurrency]. 릴리즈 검사가 태그 커밋의 CI 성공을 보므로 커밋마다 결과가 있어야 한다 |
+| 안전 | 최소 `permissions`, `persist-credentials: false`, action은 커밋 SHA 고정, `pull_request_target` 안 씀[^secure] | 태그(`@v4`) 고정은 태그가 옮겨질 수 있다[^secure] |
+| 고정한 action 갱신 | Dependabot 월 1회, 묶음 PR, 7일 지난 판만[^dependabot] | 손으로 갱신: 잊기 쉽다. SHA 고정에서도 옆의 버전 주석까지 고쳐 준다 |
+
+### 시간 (GitHub `windows-latest`)
+
+| 작업(단계) | 전 | 후 |
+|---|---|---|
+| **전체(시작 → 끝)** | **8분 9초** | **4분 48초** |
+| engine | 2분 55초 (pytest 152초) | 48초 (pytest 24초) |
+| desktop | 1분 1초 | 1분 5초 |
+| e2e | 6분 54초 (desktop 뒤, 셋을 차례로) | 아래 셋을 동시에 |
+| e2e messenger | 133초 (단계) | 3분 20초 (단계 135초) |
+| e2e overlay | 45초 (단계) | 2분 2초 (단계 50초) |
+| e2e visit | 188초 (단계) | 4분 25초 (단계 194초) |
+| changes, ci-ok | - | 4초, 3초 |
+
+전은 실행 51771294823, 후는 51775279526. 이제 가장 긴 것은 visit E2E다. 더 줄이려면 e2e 스크립트 안을 고쳐야 한다.
+
+`pytest`를 병렬로 돌리기만 했을 때는 151초 그대로였고 시험 하나가 26초까지 걸렸다. 임시 폴더를 D:(`RUNNER_TEMP`)로 옮기자 24초가 됐다. 러너의 C: 디스크가 병목이었다.
+
+릴리즈 시험 빌드(51775279489): 전체 5분 46초, build 작업 5분 31초(`npm run dist` 4분 48초). 설치 파일 419.9MiB(약 440MB), `check-bundle` 통과(첫 실행 51774434222에서 31,361개 중 금지 파일 0개, build 작업 4분 35초).
+
+## 8. 릴리즈 (`.github/workflows/release.yml`)
+
+| 작업 | 러너·권한 | 하는 일 |
+|---|---|---|
+| guard | ubuntu, 읽기 | (태그일 때) 태그 = `v` + `desktop/package.json` 버전, 태그 커밋이 main에 있음, 그 커밋의 main push CI 성공 |
+| build | windows, 읽기 | `npm ci` → `npm run dist`(fetch-python → install-engine → check-licenses → build → electron-builder → check-bundle) → SHA256 → artifact `installer`(3일) |
+| draft | ubuntu, `contents: write` | 태그 push일 때만. SHA256을 다시 확인하고 `.github/release-notes.md`로 **초안**을 만든다. 병합한 PR 목록이 뒤에 붙는다 |
+
+시험 빌드는 태그 없이 한다: Actions → release → Run workflow, 또는 설치본 설정(`release.yml`, `electron-builder.yml`, `scripts/*.mjs`, `package*.json`, 잠금 파일 등)을 바꾸는 PR. 시험은 artifact만 남기고 릴리즈를 만들지 않는다.
+
+### 첫 릴리즈를 내는 순서
+
+1. `desktop/package.json`과 `package-lock.json`의 버전을 올리는 PR을 만들어 main에 병합한다(`cd desktop; npm version <버전> --no-git-tag-version`). 지금 버전(0.3.0) 그대로 첫 릴리즈를 내면 이 단계는 건너뛴다.
+2. 병합 커밋의 main CI(`ci`)가 통과할 때까지 기다린다.
+3. 그 커밋에 태그를 달아 올린다.
+
+   ```powershell
+   git fetch origin
+   git tag v<버전> origin/main
+   git push origin v<버전>
+   ```
+
+4. Actions의 `release`가 끝나면 Releases의 초안을 연다. "바뀐 점"을 쉬운 말로 적고, 설치 파일과 `.sha256`이 있는지 본다. 가능하면 설치 파일을 받아 설치해 본다(CI는 설치 파일을 실행하지 않는다).
+5. **Publish release**를 누른다. 누르기 전에는 아무에게도 보이지 않는다.
+
+실패하면: 검사에서 멈췄으면 원인을 고치고 "Re-run jobs"(태그가 틀렸으면 태그를 지우고 다시). 초안이 이미 있으면 덮어쓰지 않으므로 초안을 지우고 다시 돌린다.
+
+### 설치본에 개인 자료가 들어가지 않는 이유
+
+- CI는 저장소를 새로 받은 상태에서 만든다. 커밋하지 않는 파일(`.env`, `vendor/`의 Cubism Core와 모델, 개인 캐릭터 팩)은 처음부터 없다.
+- build 작업에는 secret이 없고 `fetch-cubism-core`를 부르지 않는다.
+- `check-bundle`이 Live2D 모델·Cubism Core·모델 가중치·음성·Warfarin 파일을 막는다.
+- `engine/characters`는 통째로 담긴다. 여기에 커밋한 것은 공개 설치본에 들어간다.
+
+### 릴리즈 설계 결정 (2026-12-25)
+
+| 주제 | 고른 것 | 다른 안과 비교 |
+|---|---|---|
+| CI 통과 확인 | 태그 커밋의 `ci.yml` main push 성공 기록을 API로 확인 | release에서 시험을 다시 돌림: 8분쯤 더 걸리고 같은 시험이 두 군데가 된다. 대신 태그는 CI가 돈 커밋(main의 push 끝 커밋)에만 달 수 있다 |
+| 초안 만들기 | `gh release create --draft --verify-tag`[^gh] | 외부 release action: 쓰기 권한을 남의 코드에 준다. electron-builder의 publish: build 작업에 쓰기 권한이 필요해진다(`--publish never` 유지[^eb]) |
+| 권한 | 만드는 작업과 올리는 작업을 나눔 | 한 작업: npm·pip 패키지의 코드가 쓰기 토큰이 있는 작업에서 돈다[^secure] |
+| 캐시 | 릴리즈 빌드는 읽지 않음 | `build/python` 캐시: 첫 시험 빌드에서 `install-engine`은 약 40초, NSIS 압축이 약 2분 50초였다. 캐시로 아낄 수 있는 것은 많아야 40초이고 torch를 담은 큰 폴더를 되살리는 시간이 든다. 해시를 확인하지 않는 파일이 설치본에 들어가므로 넣지 않는다 |
+
+### 나중에 붙일 것
+
+- **코드 서명**: build 작업의 `npm run dist`에 인증서를 secret으로 넘긴다. 그 작업은 태그에서만 secret을 받게 GitHub environment로 묶는다.
+- **자동 업데이트**(electron-updater, 서명 뒤): `electron-builder.yml`에 `publish`를 넣고 draft 작업이 `latest.yml`과 `.blockmap`을 함께 올린다.
+
+[^required]: <https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks>
+[^uv]: <https://github.com/astral-sh/setup-uv/blob/v10.4.2/action.yml>
+[^cache]: <https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching>
+[^node]: <https://github.com/actions/setup-node/blob/v7.2.0/README.md>
+[^concurrency]: <https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency>
+[^secure]: <https://docs.github.com/en/actions/reference/security/secure-use>
+[^dependabot]: <https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference>
+[^gh]: <https://cli.github.com/manual/gh_release_create>
+[^eb]: <https://github.com/electron-userland/electron-builder/blob/master/website/docs/publish.md>
