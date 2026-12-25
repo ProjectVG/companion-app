@@ -86,6 +86,7 @@ export interface AppInfo {
   voiceExtraPath: string
   voiceModelDir: string
   voiceSpeaker: string
+  sttEngine: 'openai' | 'local'
   sttModelDir: string
   sttComputeType: 'int8_float16' | 'float16'
 }
@@ -196,7 +197,7 @@ export type StudyRequest =
   | { op: 'engine.update'; changes: Partial<{ [K in Exclude<keyof EngineSettings, 'character'>]: Partial<EngineSettings[K]> }
       & { character: { name: string | null } }> }
   | { op: 'app.update'; changes: Partial<Pick<AppInfo, 'onboarded' | 'notificationPreview' | 'doNotDisturb' | 'theme' | 'model' | 'feedNotification'
-      | 'voiceEnabled' | 'voiceSpeaker' | 'sttComputeType'> & { voiceVolume: number; voiceSpeed: number; overlayScale: number; overlayOnTop: boolean; overlayOutfit: string
+      | 'voiceEnabled' | 'voiceSpeaker' | 'sttEngine' | 'sttComputeType'> & { voiceVolume: number; voiceSpeed: number; overlayScale: number; overlayOnTop: boolean; overlayOutfit: string
       /** null이면 기본 이름 */
       appName: string | null }> }
   | { op: 'key.save'; key: string }

@@ -56,7 +56,7 @@ export function CallButtons({ dial, state, onSettings }: { dial: Dial; state: Ma
       {dial.problem && dial.problem !== 'vram' && (
         <span className="note" role="status">
           {CALL_BLOCK_TEXT[dial.problem]}
-          {(dial.problem === 'voice_off' || dial.problem === 'stt_missing') && (
+          {(dial.problem === 'voice_off' || dial.problem === 'stt_missing' || dial.problem === 'key_missing') && (
             <button type="button" className="quiet" onClick={() => { dial.dismiss(); onSettings() }}>설정 열기</button>
           )}
         </span>

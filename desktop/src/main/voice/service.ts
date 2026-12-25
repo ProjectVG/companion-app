@@ -11,9 +11,11 @@ export const VOICE_PROGRESS_TIMEOUT_MS = 240_000
 export const VOICE_TOTAL_TIMEOUT_MS = 600_000
 const IDLE_STOP_MS = 30 * 60_000
 
+type Launch = { spec: LaunchSpec } | { missing: 'disabled' | 'not_configured' }
+
 export interface VoiceDeps {
   /** null이면 켜지 않는다(꺼 둠 또는 설정 부족). */
-  launch(): { spec: LaunchSpec } | { missing: 'disabled' | 'not_configured' }
+  launch(): Launch | Promise<Launch>
   publish(state: VoiceState): void
   /** 오버레이가 떠 있으면 내리지 않는다. */
   keepAlive(): boolean
@@ -46,7 +48,7 @@ export class VoiceService {
   }
 
   private async apply(): Promise<void> {
-    const launch = this.deps.launch()
+    const launch = await this.deps.launch()
     if ('missing' in launch) {
       await this.down()
       this.set(launch.missing === 'disabled' ? { phase: 'off' } : { phase: 'unconfigured' })

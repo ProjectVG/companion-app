@@ -29,7 +29,9 @@ const schema = z.object({
   voiceSpeaker: z.string().max(100).default(''),
   voiceVolume: z.number().min(0).max(1).default(0.8),
   voiceSpeed: z.number().min(0.9).max(1.1).default(1),
-  /** faster-whisper 모델 폴더. 비어 있으면 통화를 쓸 수 없다. */
+  /** 통화의 듣기를 돌리는 곳. openai면 말한 녹음이 OpenAI로 간다. */
+  sttEngine: z.enum(['openai', 'local']).default('openai').catch('openai'),
+  /** 내 PC 듣기의 faster-whisper 모델 폴더. 비어 있으면 그 방식으로는 통화할 수 없다. */
   sttModelDir: z.string().max(1000).default(''),
   sttComputeType: z.enum(['int8_float16', 'float16']).default('int8_float16'),
   callMicId: z.string().max(300).default(''),

@@ -113,17 +113,26 @@ function Voice({ app, change, run }: {
         <button type="button" onClick={() => run('voice.chooseExtra')}>추가 코드 폴더</button>
         <span className="note">{app.voiceExtraPath || '없음'}</span>
       </div>
-      <div className="row">
-        <button type="button" onClick={() => run('voice.chooseStt')}>듣기 모델 폴더(통화)</button>
-        <span className="note">{app.sttModelDir || '고르지 않음'}</span>
-      </div>
-      <label>듣기 계산 방식
-        <select value={app.sttComputeType} onChange={(event) =>
-          change({ sttComputeType: event.target.value as 'int8_float16' | 'float16' })}>
-          <option value="int8_float16">int8_float16 (기본)</option>
-          <option value="float16">float16 (그래픽 메모리를 더 써요)</option>
+      <label>듣기 방식(통화)
+        <select value={app.sttEngine} onChange={(event) => change({ sttEngine: event.target.value as 'openai' | 'local' })}>
+          <option value="openai">OpenAI</option>
+          <option value="local">내 PC</option>
         </select>
       </label>
+      {app.sttEngine === 'openai' && <p className="note">통화 중 말한 녹음이 OpenAI로 전송되고 요금이 나가요.</p>}
+      {app.sttEngine === 'local' && <>
+        <div className="row">
+          <button type="button" onClick={() => run('voice.chooseStt')}>듣기 모델 폴더</button>
+          <span className="note">{app.sttModelDir || '고르지 않음'}</span>
+        </div>
+        <label>듣기 계산 방식
+          <select value={app.sttComputeType} onChange={(event) =>
+            change({ sttComputeType: event.target.value as 'int8_float16' | 'float16' })}>
+            <option value="int8_float16">int8_float16 (기본)</option>
+            <option value="float16">float16 (그래픽 메모리를 더 써요)</option>
+          </select>
+        </label>
+      </>}
       <div className="row">
         <button type="button" onClick={() => run('voice.chooseModel')}>모델 폴더(팩에 없을 때)</button>
         <span className="note">{app.voiceModelDir || '팩 사용'}</span>

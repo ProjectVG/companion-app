@@ -250,7 +250,7 @@ async function main(): Promise<void> {
   }
 
   const voice = new VoiceService({
-    launch: () => {
+    launch: async () => {
       const current = settings.current
       const fake = config.voice.engine === 'fake'
       if (!fake && !current.voiceEnabled) return { missing: 'disabled' }
@@ -259,9 +259,11 @@ async function main(): Promise<void> {
       const speaker = pack?.voice?.speaker || current.voiceSpeaker || undefined
       const refAudio = pack?.voice?.refAudio
       if (!python || (!fake && (!modelDir || (!speaker && !refAudio)))) return { missing: 'not_configured' }
+      const openaiKey = current.sttEngine === 'openai' ? await secrets.load() : null
       return { spec: voiceLaunch({ python, source: config.voice.source,
         extraPath: config.voice.extraPath || current.voiceExtraPath, engine: config.voice.engine, modelDir, speaker,
         language: pack?.voice?.language, refAudio, refText: pack?.voice?.ref_text,
+        sttEngine: current.sttEngine, openaiKey,
         sttModelDir: config.voice.sttModelDir || current.sttModelDir, sttComputeType: current.sttComputeType }) }
     },
     publish: (state) => {
@@ -363,6 +365,7 @@ async function main(): Promise<void> {
     control: (request, expected) => hub.control(request, expected),
     publish: (state) => store.replace('call', state),
     voice: () => voice.current,
+    sttKeyMissing: () => settings.current.sttEngine === 'openai' && !secrets.exists,
     ensureVoice: () => void voice.ensure(),
     stopVoice: (sessionId) => {
       void voice.cancel()
@@ -416,7 +419,7 @@ async function main(): Promise<void> {
       version: app.getVersion(), openChat, feedNotification: current.feedNotification,
       voiceEnabled: current.voiceEnabled, voicePython: current.voicePython, voiceExtraPath: current.voiceExtraPath,
       voiceModelDir: current.voiceModelDir, voiceSpeaker: current.voiceSpeaker,
-      sttModelDir: current.sttModelDir, sttComputeType: current.sttComputeType,
+      sttEngine: current.sttEngine, sttModelDir: current.sttModelDir, sttComputeType: current.sttComputeType,
     })
     overlay.applySettings()
     syncOverlay()
