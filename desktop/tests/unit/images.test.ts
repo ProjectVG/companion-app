@@ -35,6 +35,11 @@ describe('용도별 조합', () => {
     expect(recipe(purpose, all).prompt).not.toMatch(/circle|circular/i)
   })
 
+  it('얼굴 그림체는 사람이 나오는 용도에만 붙는다', () => {
+    for (const purpose of ['portrait', 'selfie'] as const) expect(recipe(purpose, all).prompt).toContain('Faces: ')
+    for (const purpose of ['item', 'scene'] as const) expect(recipe(purpose, all).prompt).not.toContain('Faces: ')
+  })
+
   it('프로필은 그림 없이 정체성과 변화만', () => {
     const order = recipe('portrait', all)
     expect(order.refs).toEqual([])

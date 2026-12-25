@@ -41,7 +41,7 @@ export const VARIATIONS: Record<Category, readonly string[]> = {
   expression: ['옅은 미소', '환한 웃음', '장난스러운 웃음', '차분한 표정', '반가워하는 밝은 표정', '살짝 수줍은 미소'],
   angle: ['정면', '살짝 왼쪽을 향한 반측면', '살짝 오른쪽을 향한 반측면', '고개를 조금 기울임', '약간 위에서 본 구도'],
   light: ['부드러운 아침빛', '따뜻한 노을빛', '맑은 한낮의 빛', '차분한 실내조명', '머리카락 가장자리를 비추는 은은한 역광'],
-  background: ['연한 하늘색 단색', '살구색 단색', '차분한 남색 단색', '연두색 단색', '크림색 단색', '연보라색 단색'],
+  background: ['하늘색 바탕에 흰 점무늬', '살구색 바탕에 둥근 도형', '남색 바탕에 작은 별 무늬', '연두색 바탕에 굵은 사선 무늬', '노란색 바탕에 흰 도형', '연보라색 단색'],
   prop: ['없음', '작은 머리핀', '작은 귀걸이', '가느다란 목걸이', '머리에 내려앉은 꽃잎 한 장'],
 }
 
@@ -71,7 +71,11 @@ export function pickVariation(categories: readonly Category[], mood: Subject['mo
   }))
 }
 
-const STYLE = 'Style: Japanese subculture anime and game illustration. Crisp linework, cel shading, finely detailed luminous eyes and hair highlights, vivid but cohesive colors.'
+/** 소유자가 고른 "팝 일러스트풍"(docs/desktop/design/portraits.md 3절). 표정은 캐릭터마다 다르므로 여기 적지 않는다. */
+const STYLE = 'Style: Japanese otaku pop illustration. Thick confident outlines, flat cel shading, bright high-saturation accent colors. No painterly rendering, no hazy glow.'
+
+/** 사람이 나오는 용도에만 붙는다. */
+const FACE_STYLE = 'Faces: bishoujo otaku-culture look like a streamer avatar key visual. Soft rounded face, large sparkling eyes with colorful accents, tiny nose, glossy hair with bold highlight shapes. Not a romance-fantasy webtoon or otome illustration: no semi-realistic face, no long sharp nose, no heavy lashes.'
 
 /** 모든 용도에 들어간다. */
 export const SAFETY = [
@@ -123,7 +127,7 @@ export function recipe(purpose: Purpose, materials: Materials): ImageOrder {
   const plan = PURPOSES[purpose]
   const given = plan.refs.filter((role) => materials[role])
   if (plan.refs.includes('face') && !materials.face) throw new Error('reference face missing')
-  const lines = [plan.framing, STYLE, SAFETY]
+  const lines = [plan.framing, plan.identity ? `${STYLE}\n${FACE_STYLE}` : STYLE, SAFETY]
   lines.push(...given.map((role, index) => `Image ${index + 1} ${ROLES[role]}`))
   if (plan.identity && materials.subject) lines.push(`Character:\n${identity(materials.subject, materials.looks).slice(0, 1000)}`)
   const chosen = plan.vary.flatMap((category) => {
