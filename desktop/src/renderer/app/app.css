@@ -71,7 +71,7 @@ header .call-buttons + .more { margin-left: 0; }
 .roomlist .count { flex: none; min-width: 18px; height: 18px; display: grid; place-items: center; border-radius: 9px; padding: 0 5px;
   background: var(--amber); color: var(--paper-raised); font: 600 11px/1 var(--font-ui); }
 .roomlist .addrow { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2); }
-.roomlist .intro { font: var(--t-caption); color: var(--ink-soft); }
+.roomlist .about { font: var(--t-caption); color: var(--ink-soft); }
 .friends h2 { padding: var(--s-3) var(--s-4) var(--s-1); font: var(--t-body-s); font-weight: 600; color: var(--ink-soft); }
 .friends .me { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-4); }
 .friends .me input { min-width: 0; flex: 1; }

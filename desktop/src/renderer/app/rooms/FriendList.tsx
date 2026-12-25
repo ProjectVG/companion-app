@@ -97,7 +97,7 @@ export function FriendList({ rooms, current, face, ready, onOpen, onAdded }: {
                 <Avatar name={template.name} tone={toneOf(template.id)} size={44} />
                 <span className="text">
                   <span className="top"><strong>{template.name}</strong></span>
-                  <span className="intro">{template.intro}</span>
+                  <span className="about">{template.intro}</span>
                 </span>
                 <button type="button" disabled={!!adding} aria-label={`${template.name} 추가`}
                   onClick={() => void add(template.id)}>{adding === template.id ? '추가하는 중…' : '추가'}</button>

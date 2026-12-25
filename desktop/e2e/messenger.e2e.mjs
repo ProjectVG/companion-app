@@ -280,6 +280,13 @@ try {
   const room = (id) => page.locator(`.stack.room[data-room="c:${id}"]`)
   const active = () => page.locator('.stack.room[data-active="true"]')
   await go('친구'); await sleep(500)
+  const addrow = page.locator('.addrow', { hasText: '지우' })
+  await addrow.waitFor({ timeout: 60_000 })
+  // 대화 시작 카드(.intro)의 여백과 가운데 정렬이 섞이면 안 된다.
+  check('친구 추가 줄의 소개는 이름 아래 왼쪽에 붙는다', await addrow.locator('.text > span').nth(1).evaluate((el) => {
+    const style = getComputedStyle(el)
+    return style.textAlign !== 'center' && style.paddingTop === '0px' && style.marginBottom === '0px'
+  }))
   await page.getByRole('button', { name: '지우 추가' }).click({ timeout: 60_000 })
   await room('jiwoo').and(page.locator('[data-active="true"]')).waitFor({ timeout: 60_000 })
   await room('jiwoo').locator('.line.seoha .bubble:not(.typing)').first().waitFor({ timeout: 60_000 })
@@ -298,6 +305,17 @@ try {
   await page.keyboard.press('Enter'); await sleep(400)
   check('목록에서 Enter로 연다', await page.locator('.who h1').textContent() === '지호')
   check('목록의 화면 낭독기 이름', /지우/.test(await page.locator('.roomrow[data-room="c:jiwoo"]').getAttribute('aria-label') ?? ''))
+  // 말이 있는 방에서 메뉴가 말풍선에 가리지 않고 눌린다.
+  const covered = () => page.locator('.menu [role="menuitem"], .menu button').evaluateAll((items) => items.filter((item) => {
+    const box = item.getBoundingClientRect()
+    return !item.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+  }).map((item) => item.textContent))
+  await active().getByRole('button', { name: '방 메뉴' }).click()
+  check('방 메뉴의 항목이 가려지지 않는다', (await covered()).length === 0)
+  await page.keyboard.press('Escape')
+  await page.locator('.roomrow[data-room="c:jiwoo"]').click({ button: 'right' })
+  check('채팅 목록의 오른쪽 클릭 메뉴가 가려지지 않는다', (await covered()).length === 0)
+  await page.locator('.menu-backdrop').click({ position: { x: 5, y: 5 } })
   // 보낸 직후 방을 옮기면 답은 그 방에 온다.
   await page.locator('.roomrow[data-room="c:jiwoo"]').click()
   await active().getByLabel('메시지 입력').fill('지우만 받는 말')
