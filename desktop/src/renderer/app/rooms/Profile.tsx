@@ -10,6 +10,7 @@ import { NumberInput, Segmented, Switch, TimeRange } from '../../shared/ui/contr
 import { Group, LinkRow, SettingRow } from '../../shared/ui/Rows'
 import { presenceText } from '../profile'
 import { useLoaded } from '../study/api'
+import { ExportRow } from '../study/ExportRow'
 import { NameField, nameError } from '../study/NameField'
 import { Broken } from './Broken'
 import { EndDialog, type Ending } from './EndDialog'
@@ -68,7 +69,7 @@ export function Profile({ room, face, features, onChat, onCall, onDrawer, onHist
       </Group>
       <Settings room={room} video={features.video} />
       <Group title="데이터 관리">
-        <Export room={room} />
+        <ExportRow name="내보내기" desc="대화와 기억을 파일로 저장해요." request={{ op: 'data.export', roomId: room.id }} />
         <SettingRow name="대화 초기화" desc={<Ended result={ended?.kind === 'reset' ? ended : null}>대화와 기억이 모두 삭제되고 복구할 수 없어요. 친구는 목록에 남아요.</Ended>}>
           <Button kind="danger" aria-label="대화 초기화" onClick={() => open('reset')}>초기화…</Button>
         </SettingRow>
@@ -84,21 +85,6 @@ export function Profile({ room, face, features, onChat, onCall, onDrawer, onHist
 function Ended({ result, children }: { result: { error: string } | null; children: string }) {
   if (!result) return children
   return result.error ? <span className="bad" role="alert">{result.error}</span> : <span role="status">초기화했어요.</span>
-}
-
-function Export({ room }: { room: Room }) {
-  const [status, setStatus] = useState('')
-  async function run() {
-    const result = await window.companion.study!.request({ op: 'data.export', roomId: room.id })
-    if (!result.ok) setStatus(result.error.userMessage)
-    else if (result.data) setStatus('내보냈어요.')
-  }
-  return (
-    <SettingRow name="내보내기" desc="대화와 기억을 파일로 저장해요.">
-      <span className="unit" role="status">{status}</span>
-      <Button aria-label="내보내기" onClick={() => void run()}>내보내기</Button>
-    </SettingRow>
-  )
 }
 
 /** 캐릭터마다 다른 설정. 조용한 시간과 호출 상한은 앱 설정에 있다. 엔진과 이어지지 않았으면 꺼 두고 이유를 적는다. */

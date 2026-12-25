@@ -32,7 +32,7 @@ button:active:not(:disabled) { --over: var(--press); }
 .btn.fill-danger { background-color: var(--danger-fill); }
 .icon-btn { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; flex: none; border: 0; color: var(--ink-soft);
   background-color: transparent; }
-.icon-btn[aria-disabled='true'] { opacity: .45; }
+:is(.btn, .icon-btn)[aria-disabled='true'] { opacity: .45; cursor: default; }
 .icon-btn[aria-expanded='true'] { --over: var(--press); color: var(--ink); }
 
 /* 입력칸 */

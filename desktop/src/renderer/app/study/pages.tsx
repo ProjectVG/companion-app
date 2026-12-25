@@ -10,6 +10,7 @@ import { Fold, Group, SettingRow, StateText } from '../../shared/ui/Rows'
 import { ModelsPanel } from '../ModelsPanel'
 import { attempt } from './api'
 import { ConnectionForm } from './ConnectionForm'
+import { ExportRow } from './ExportRow'
 import { NameField, nameError } from './NameField'
 
 type AppChanges = Extract<StudyRequest, { op: 'app.update' }>['changes']
@@ -25,13 +26,6 @@ export interface Shared {
 
 const change = (changes: AppChanges) => attempt({ op: 'app.update', changes })
 const waiting = (shared: Shared) => shared.error || '연결된 후 변경할 수 있어요.'
-
-/** 저장할 곳을 고르는 창을 닫으면 "저장됨"을 보이지 않는다. */
-async function exported(op: 'data.export' | 'diagnostics.export', done: (text: string) => void): Promise<void> {
-  const result = await window.companion.study!.request({ op })
-  if (!result.ok) done(result.error.userMessage)
-  else if (result.data) done('내보냈어요.')
-}
 
 // ---- 일반 ----
 
@@ -257,24 +251,18 @@ export function AiPage({ state, shared }: { state: MainState; shared: Shared }) 
 const WIPE_PHRASE = '모든 데이터 삭제'
 
 export function DataPage() {
-  const [data, setData] = useState('')
-  const [diagnostics, setDiagnostics] = useState('')
   const [wiping, setWiping] = useState(false)
   const [error, setError] = useState('')
   return (
     <>
       <Group title="데이터">
-        <SettingRow name="데이터 내보내기" desc="모든 친구의 대화와 기억을 파일로 저장해요.">
-          <span className="unit" role="status">{data}</span>
-          <Button aria-label="데이터 내보내기" onClick={() => void exported('data.export', setData)}>내보내기</Button>
-        </SettingRow>
+        <ExportRow name="데이터 내보내기" request={{ op: 'data.export' }}
+          desc="모든 친구의 대화와 기억을 파일로 저장해요." />
         <SettingRow name="데이터 폴더">
           {(save) => <Button aria-label="데이터 폴더 열기" onClick={() => void save(attempt({ op: 'folder.open' }), true)}>폴더 열기</Button>}
         </SettingRow>
-        <SettingRow name="진단 정보 내보내기" desc="문제 신고에 사용해요. 로그, 설정, 버전, 사용량 요약만 포함되고 대화와 API 키는 포함되지 않아요.">
-          <span className="unit" role="status">{diagnostics}</span>
-          <Button aria-label="진단 정보 내보내기" onClick={() => void exported('diagnostics.export', setDiagnostics)}>내보내기</Button>
-        </SettingRow>
+        <ExportRow name="진단 정보 내보내기" request={{ op: 'diagnostics.export' }}
+          desc="문제 신고에 사용해요. 로그, 설정, 버전, 사용량 요약만 포함되고 대화와 API 키는 포함되지 않아요." />
       </Group>
       <Group title="데이터 삭제">
         <SettingRow name="모든 데이터 삭제" desc={error ? <span className="bad" role="alert">{error}</span> : '모든 대화와 기억, 설정이 삭제되고 복구할 수 없어요.'}>
