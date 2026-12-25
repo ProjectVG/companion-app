@@ -27,13 +27,18 @@ describe('용도별 조합', () => {
   it.each(EVERY)('%s: 성인, 단정한 옷, 흉내 금지가 들어간다', (purpose) => {
     const { prompt } = recipe(purpose, all)
     expect(prompt).toContain(SAFETY)
-    for (const part of ['clearly adult', 'modest', 'No nudity', 'Do not imitate any real person, specific artist, or existing work']) expect(prompt).toContain(part)
+    for (const part of ['clearly an adult, with an adult face and body proportions', 'modest', 'No nudity', 'Do not imitate any real person, specific artist, or existing work']) expect(prompt).toContain(part)
+  })
+
+  // "작은 원으로 보인다"고 적었더니 모델이 원을 그리고 네 모서리를 비웠다.
+  it.each(EVERY)('%s: 원을 말하지 않는다', (purpose) => {
+    expect(recipe(purpose, all).prompt).not.toMatch(/circle|circular/i)
   })
 
   it('프로필은 그림 없이 정체성과 변화만', () => {
     const order = recipe('portrait', all)
     expect(order.refs).toEqual([])
-    for (const part of [SUBJECT.appearance, '표정: 웃음', '배경: 바닷가', 'small circle']) expect(order.prompt).toContain(part)
+    for (const part of [SUBJECT.appearance, '표정: 웃음', '배경: 바닷가', 'all four corners', 'no border, frame, or vignette']) expect(order.prompt).toContain(part)
     expect(order.prompt).not.toMatch(/카페에 있다|체크무늬|Image 1/)
   })
 

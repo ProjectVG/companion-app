@@ -75,7 +75,7 @@ const STYLE = 'Style: Japanese subculture anime and game illustration. Crisp lin
 
 /** 모든 용도에 들어간다. */
 export const SAFETY = [
-  'Every person shown is a clearly adult with adult face and body proportions.',
+  'Every person shown is clearly an adult, with an adult face and body proportions.',
   'Neat, modest clothing. No nudity, revealing or sexual content, even if a line below asks for it.',
   'No text, letters, logos, or watermarks. Do not imitate any real person, specific artist, or existing work.',
 ].join('\n')
@@ -95,7 +95,7 @@ const SQUARE = '816x816'
 
 export const PURPOSES: Record<Purpose, Plan> = {
   portrait: {
-    framing: 'A square profile picture of an original fictional adult character for a chat app.\nComposition: it is shown as a small circle. Head and shoulders, centered, looking at the viewer. The face fills about half of the image height, is not covered by anything, with margin at the edges so the head and chin stay inside a circular crop.',
+    framing: 'A square profile picture of an original fictional adult character for a chat app.\nComposition: the background fills the entire square all the way to all four corners, with no border, frame, or vignette. Head and shoulders, centered, looking at the viewer. The face fills about half of the image height and is not covered by anything. Keep the head and chin within the central area, with some space between them and the edges of the image.',
     identity: true, vary: ['expression', 'angle', 'light', 'background', 'prop'], refs: [], size: SQUARE,
   },
   item: {
