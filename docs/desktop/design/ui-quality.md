@@ -4,6 +4,8 @@
 
 **설계(1단계)와 적용(2단계)을 마쳤다.** 동작은 그대로 두고 모습과 배치만 바꿨다. 예외는 6절의 둘이다.
 
+**화면의 말은 [화면 용어](wording.md)가 앞선다.** 이 문서와 시안에는 바꾸기 전 이름(기억 서랍, 날짜별 기록, 조용한 시간 등)이 남아 있다. 적용한 그림은 새 용어다.
+
 - 전후 비교: [mockup/ui-quality/index.html](mockup/ui-quality/index.html) · 눌러 보는 시안: [after.html](mockup/ui-quality/after.html)
 - 기준: S2 `c4bee43`(친구마다 방이 있는 메신저, PR [#39](https://github.com/ProjectVG/companion-app/pull/39))
 - 색과 분위기는 [MIYOU 계승](miyou.md)을 따른다. 토큰은 [디자인 시스템](design-system.md)에 더한다.
@@ -177,11 +179,11 @@ S2를 복사해 빌드한 화면에 가짜 다리(`window.companion`)로 상태�
 **쓰는 법.** 모두 `desktop/src/renderer/shared/ui/`에 있고 모양은 `ui.css` 하나다. 화면마다 새 CSS를 쓰기 전에 여기서 고른다.
 
 ```tsx
-<Group title="알림 받기" foot="한 친구의 알림만 끄려면 그 친구의 프로필에서 바꿔요.">
-  <SettingRow name="방해 금지" desc="켜 두면 알림도 전화벨도 울리지 않아요.">
+<Group title="알림 설정" foot="친구별 알림은 프로필에서 설정할 수 있어요.">
+  <SettingRow name="방해 금지" desc="메시지 알림과 전화 벨소리를 모두 꺼요.">
     {(save) => <Switch checked={app.doNotDisturb} onChange={(doNotDisturb) => void save(change({ doNotDisturb }))} />}
   </SettingRow>
-  <LinkRow name="기억 서랍" onClick={open} />
+  <LinkRow name="기억" onClick={open} />
 </Group>
 ```
 
@@ -281,7 +283,7 @@ node docs/desktop/design/mockup/ui-quality/tools/gen.mjs
 - 시간 칸은 72px이 아니라 98px이다. Windows의 시간 입력이 "오후 11:00"으로 나온다.
 - 저장 실패 이유는 컨트롤 왼쪽이 아니라 이름 아래에 남긴다. 글이 길면 컨트롤을 밀기 때문이다.
 - 라이선스는 이동 줄이 아니라 접는 줄이다. 갈 곳이 따로 없다.
-- 내 이름의 설명은 "이 앱의 화면에만 보여요"다. 캐릭터에게는 주지 않는다([여러 캐릭터](characters.md) 1절).
+- 내 이름의 설명은 "이 앱에서만 표시돼요"다. 캐릭터에게는 주지 않는다([여러 캐릭터](characters.md) 1절).
 
 **확인한 것:** 단위 시험, 대비 시험, 가짜 엔진을 붙인 실제 앱 E2E(옮김 표의 저장, 1100·720·719·420px과 200%의 넘침, 이름 없는 컨트롤, 키보드).
 
