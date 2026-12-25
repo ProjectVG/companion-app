@@ -235,6 +235,11 @@ export function AiPage({ state, shared }: { state: MainState; shared: Shared }) 
   return (
     <>
       <ConnectionForm app={state.app} />
+      <Group title="프로필 이미지">
+        <SettingRow name="자동 생성" desc="친구를 추가하면 AI로 한 번 만들어요. OpenAI 요금이 청구돼요.">
+          {(save) => <Switch checked={state.app.autoPortrait} onChange={(autoPortrait) => void save(change({ autoPortrait }))} />}
+        </SettingRow>
+      </Group>
       <Group title="사용량">
         <SettingRow name="일일 AI 요청 한도" desc={usage ? '한도에 도달하면 다음 날까지 답장이 오지 않아요.' : waiting(shared)} off={!usage}>
           {(save) => <NumberInput min={0} max={100_000} unit="회" value={usage?.daily_call_limit ?? null} disabled={!usage} save={save}

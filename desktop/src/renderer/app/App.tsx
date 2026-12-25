@@ -4,14 +4,13 @@
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Features } from '../../shared/features'
-import { PRIMARY_ROOM, primaryRoom, toneOf } from '../../shared/rooms'
+import { primaryRoom, toneOf } from '../../shared/rooms'
 import type { Scene, Scenes } from '../../shared/visit'
 import { useMainState } from '../shared/useCompanion'
 import { NamesContext } from '../shared/names'
 import { Icon } from '../shared/ui/Icon'
 import type { IconName } from '../shared/ui/icons'
 import { Empty, Loading, PaneHead } from '../shared/ui/Pane'
-import { profilePhoto } from './profile'
 import { DialProblem, SleepConfirm, useDial } from './CallButtons'
 import { CallsScreen } from './calls/CallsScreen'
 import { useCalls } from './calls/useCalls'
@@ -172,7 +171,6 @@ export function App() {
   const names = { character: primary.name || state.app.characterName, app: state.app.appName }
   if (!state.app.onboarded) return <NamesContext value={names}><Onboarding state={state} /></NamesContext>
   const unread = Object.values(rooms).reduce((sum, room) => sum + room.conversation.unread, 0)
-  const face = profilePhoto(scenes?.faces, primary.presence?.outfit)
   const openSettings = (page: SettingsPage) => { go('settings'); setSettingsPage(page); setSettingsOpen(true) }
   const removed = () => show('friends', null)
   const room = detail ? rooms[detail.roomId]! : null
@@ -214,10 +212,10 @@ export function App() {
             <PaneHead title={TITLES[split ?? 'chats']} />
             <div className="list-scroll">
               {split === 'friends' ? (
-                <FriendList rooms={rooms} current={detail?.roomId ?? ''} face={face} ready={state.engine.phase === 'ready' || !!connected}
+                <FriendList rooms={rooms} current={detail?.roomId ?? ''} charges={state.app.autoPortrait} ready={state.engine.phase === 'ready' || !!connected}
                   onOpen={(roomId) => show('friends', { kind: 'profile', roomId })} onAdded={openRoom} />
               ) : (
-                <ChatList rooms={rooms} current={detail?.roomId ?? ''} face={face} onOpen={openRoom} />
+                <ChatList rooms={rooms} current={detail?.roomId ?? ''} onOpen={openRoom} />
               )}
             </div>
           </aside>
@@ -232,7 +230,7 @@ export function App() {
                 <DialProblem dial={dial} state={state} roomId={room.id} onSettings={openSettings} />
                 <div className={room.ok || detail.kind !== 'profile' ? 'scroll' : 'fill'} key={`${detail.kind}:${room.id}`}>
                   {detail.kind === 'profile' && (
-                    <Profile room={room} face={room.id === PRIMARY_ROOM ? face : null} features={state.features}
+                    <Profile room={room} hasKey={state.app.hasKey} features={state.features}
                       onChat={() => openRoom(room.id)} onCall={(video) => dial.call(room.id, video)}
                       onDrawer={() => panel('drawer', room.id)} onHistory={() => panel('history', room.id)} onRemoved={removed} />
                   )}
@@ -256,7 +254,7 @@ export function App() {
             )}
             {opened.filter((id) => rooms[id]).map((id) => (
               <div key={id} className="stack room" data-active={shown === id} data-room={id}>
-                <RoomView state={state} room={rooms[id]!} active={shown === id} face={face}
+                <RoomView state={state} room={rooms[id]!} active={shown === id}
                   jump={jump?.roomId === id ? jump.to : null} dial={dial}
                   onBack={() => show('chats', null)} onProfile={() => panel('profile', id)} onHistory={() => panel('history', id)}
                   onMemory={(seq) => panel('drawer', id, seq)} onSettings={openSettings} onRemoved={removed} />
@@ -274,7 +272,7 @@ export function App() {
             {screen === 'calls' && (
               <>
                 <DialProblem dial={dial} state={state} onSettings={openSettings} />
-                <CallsScreen history={history} waiting={state.engine.phase !== 'failed'} rooms={rooms} profile={face}
+                <CallsScreen history={history} waiting={state.engine.phase !== 'failed'} rooms={rooms}
                   video={state.features.video} onCallBack={(roomId, video) => dial.call(roomId, video)}
                   onFriends={() => show('friends', null)}
                   onOpen={(call) => {
@@ -284,7 +282,7 @@ export function App() {
                   }} />
               </>
             )}
-            {screen === 'feed' && <FeedScreen state={state} profile={face} />}
+            {screen === 'feed' && <FeedScreen state={state} profile={primary.face} />}
             {screen === 'settings' && (
               <SettingsScreen state={state} page={settingsPage} open={settingsOpen} onBack={() => setSettingsOpen(false)}
                 onPage={(page) => { finishTyping(); setSettingsPage(page); setSettingsOpen(true) }} />

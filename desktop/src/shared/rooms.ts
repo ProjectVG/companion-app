@@ -4,6 +4,7 @@
  */
 import { EMPTY_LINES, type CharacterLines } from './lines'
 import type { Presence } from './engine-types'
+import { NO_PORTRAIT, type Portrait } from './portrait'
 
 /** 감춰 둔 기능(같이 있기·놀러 가기·피드)과 팩(사진·모델)이 붙는 첫 캐릭터. */
 export const PRIMARY_CHARACTER = 'liria'
@@ -38,6 +39,9 @@ export interface Room {
   muted: boolean
   /** 가장 최근에 보낸 말이 엔진에 닿지 못했다. */
   sendFailed: boolean
+  /** 보일 프로필 이미지의 주소. null이면 색 바탕과 첫 글자. */
+  face: string | null
+  portrait: Portrait
 }
 
 export const IDLE_CONVERSATION: RoomConversation = { lastSeq: 0, connected: false, typing: false, unread: 0, sessionEpoch: null }
@@ -45,6 +49,7 @@ export const IDLE_CONVERSATION: RoomConversation = { lastSeq: 0, connected: fals
 export const blankRoom = (characterId: string, name = ''): Room => ({
   id: roomOf(characterId), characterId, name, intro: '', ok: true, lines: EMPTY_LINES, last: null,
   conversation: IDLE_CONVERSATION, presence: null, pinned: false, muted: false, sendFailed: false,
+  face: null, portrait: NO_PORTRAIT,
 })
 
 /** 첫 캐릭터의 방. 지웠으면 빈 방(연결 안 됨)이다. */

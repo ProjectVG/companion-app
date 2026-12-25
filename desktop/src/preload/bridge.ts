@@ -1,5 +1,5 @@
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
-import { CHANNEL, type CallApi, type ConvApi, type FeedApi, type ModelsApi, type OverlayApi, type RoomsApi, type StateApi, type StudyApi, type VoiceApi } from '../shared/ipc'
+import { CHANNEL, type CallApi, type ConvApi, type FeedApi, type ModelsApi, type OverlayApi, type PortraitApi, type RoomsApi, type StateApi, type StudyApi, type VoiceApi } from '../shared/ipc'
 import type { VisitApi } from '../shared/visit'
 import type { EngineDelta, EngineEvent } from '../shared/engine-types'
 
@@ -32,6 +32,10 @@ export const conv: ConvApi = {
 
 export const rooms: RoomsApi = {
   request: (request) => ipcRenderer.invoke(CHANNEL.rooms, request),
+}
+
+export const portrait: PortraitApi = {
+  request: (request) => ipcRenderer.invoke(CHANNEL.portrait, request),
 }
 
 export const models: ModelsApi = {

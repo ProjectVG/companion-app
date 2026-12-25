@@ -1,6 +1,7 @@
 /** 친구: 맨 위 내 이름(화면에만 쓴다), 캐릭터 목록, 준비된 캐릭터 추가. */
 import { useEffect, useState } from 'react'
-import { MY_NAME_MAX, PRIMARY_ROOM, toneOf, type Room, type Template } from '../../../shared/rooms'
+import { PORTRAIT_NOTICE } from '../../../shared/portrait'
+import { MY_NAME_MAX, toneOf, type Room, type Template } from '../../../shared/rooms'
 import { statusText } from '../profile'
 import { Avatar } from '../../shared/ui/Avatar'
 import { Button } from '../../shared/ui/Button'
@@ -8,10 +9,11 @@ import { ListItem } from '../../shared/ui/ListItem'
 import { Strip } from '../../shared/ui/Pane'
 import { arrowFocus } from './arrowFocus'
 
-export function FriendList({ rooms, current, face, ready, onOpen, onAdded }: {
+export function FriendList({ rooms, current, charges, ready, onOpen, onAdded }: {
   rooms: Record<string, Room>
   current: string
-  face: string | null
+  /** 추가하면 프로필 이미지를 만든다(요금). */
+  charges: boolean
   /** 엔진이 준비됐다. */
   ready: boolean
   onOpen: (roomId: string) => void
@@ -78,7 +80,7 @@ export function FriendList({ rooms, current, face, ready, onOpen, onAdded }: {
         {list.map((room) => (
           <li key={room.id}>
             <ListItem data-friend={room.id} current={room.id === current} onClick={() => onOpen(room.id)}
-              media={<Avatar src={room.id === PRIMARY_ROOM ? face : null} name={room.name} tone={toneOf(room.characterId)} size={44} />}
+              media={<Avatar src={room.face} name={room.name} tone={toneOf(room.characterId)} size={44} />}
               title={room.name} sub={room.ok ? statusText(room.presence) || room.intro : '데이터를 열 수 없어요'} subTone={room.ok ? undefined : 'bad'} />
           </li>
         ))}
@@ -86,6 +88,7 @@ export function FriendList({ rooms, current, face, ready, onOpen, onAdded }: {
       {addable.length > 0 && (
         <section aria-label="친구 추가">
           <h2 className="list-title">친구 추가</h2>
+          {charges && <p className="list-note">{PORTRAIT_NOTICE}</p>}
           <ul className="items">
             {addable.map((template) => (
               <li key={template.id}>

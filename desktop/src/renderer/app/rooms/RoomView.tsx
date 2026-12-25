@@ -1,7 +1,7 @@
 /** 방: 머리글(사진·이름·지금 하는 일, 전화, ⋯)과 대화. 방마다 하나씩 띄워 두고 보이는 방만 머리글을 그린다. */
 import { useState } from 'react'
 import type { MainState } from '../../../shared/ipc'
-import { PRIMARY_ROOM, toneOf, type Room } from '../../../shared/rooms'
+import { toneOf, type Room } from '../../../shared/rooms'
 import { NamesContext } from '../../shared/names'
 import { Avatar } from '../../shared/ui/Avatar'
 import { IconButton } from '../../shared/ui/Button'
@@ -16,11 +16,10 @@ import { EndDialog } from './EndDialog'
 
 export type Jump = { date: string } | { seq: number; at: string }
 
-export function RoomView({ state, room, active, face, jump, dial, onBack, onProfile, onHistory, onMemory, onSettings, onRemoved }: {
+export function RoomView({ state, room, active, jump, dial, onBack, onProfile, onHistory, onMemory, onSettings, onRemoved }: {
   state: MainState
   room: Room
   active: boolean
-  face: string | null
   jump: Jump | null
   dial: Dial
   onBack: () => void
@@ -34,7 +33,7 @@ export function RoomView({ state, room, active, face, jump, dial, onBack, onProf
   const [find, setFind] = useState(0)
   const [removing, setRemoving] = useState(false)
   const [error, setError] = useState('')
-  const profile = room.id === PRIMARY_ROOM ? face : null
+  const profile = room.face
   return (
     <NamesContext value={{ character: room.name, app: state.app.appName, tone: toneOf(room.characterId) }}>
       {active && (

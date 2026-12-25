@@ -14,14 +14,15 @@ import { ExportRow } from '../study/ExportRow'
 import { NameField, nameError } from '../study/NameField'
 import { Broken } from './Broken'
 import { EndDialog, type Ending } from './EndDialog'
+import { PortraitGroup } from './PortraitGroup'
 
 type Changes = Extract<StudyRequest, { op: 'engine.update' }>['changes']
 
 const PACES = [{ value: 'realistic', label: '현실적' }, { value: 'fast', label: '빠름' }] as const
 
-export function Profile({ room, face, features, onChat, onCall, onDrawer, onHistory, onRemoved }: {
+export function Profile({ room, hasKey, features, onChat, onCall, onDrawer, onHistory, onRemoved }: {
   room: Room
-  face: string | null
+  hasKey: boolean
   features: Features
   onChat: () => void
   onCall: (video: boolean) => void
@@ -39,7 +40,7 @@ export function Profile({ room, face, features, onChat, onCall, onDrawer, onHist
   )
   const who = (
     <div className="person">
-      <Avatar src={face} size={80} />
+      <Avatar src={room.face} size={80} />
       <div>
         <h2>{room.name}</h2>
         <p>{room.intro}</p>
@@ -67,6 +68,7 @@ export function Profile({ room, face, features, onChat, onCall, onDrawer, onHist
         <LinkRow name="기억" onClick={onDrawer} />
         <LinkRow name="대화 기록" onClick={onHistory} />
       </Group>
+      <PortraitGroup key={room.id} room={room} hasKey={hasKey} />
       <Settings room={room} video={features.video} />
       <Group title="데이터 관리">
         <ExportRow name="내보내기" desc="대화와 기억을 파일로 저장해요." request={{ op: 'data.export', roomId: room.id }} />

@@ -1,6 +1,6 @@
 /** 채팅 목록: 마지막 말, 시각, 안 읽은 수, 입력 중, 보내지 못함, 고정, 방별 알림 끄기. */
 import { useRef, useState } from 'react'
-import { PRIMARY_ROOM, toneOf, type Room } from '../../../shared/rooms'
+import { toneOf, type Room } from '../../../shared/rooms'
 import { Avatar } from '../../shared/ui/Avatar'
 import { Icon } from '../../shared/ui/Icon'
 import { ListItem } from '../../shared/ui/ListItem'
@@ -19,12 +19,11 @@ export function prefItems(room: Room): MenuItem[] {
   ]
 }
 
-export function ChatList({ rooms, current, face, onOpen }: {
+export function ChatList({ rooms, current, onOpen }: {
   rooms: Record<string, Room>
   /** 지금 보고 있는 방. */
   current: string
   /** 첫 캐릭터의 팩 사진. */
-  face: string | null
   onOpen: (roomId: string) => void
 }) {
   const [hovering, setHovering] = useState(false)
@@ -45,7 +44,7 @@ export function ChatList({ rooms, current, face, onOpen }: {
           return (
             <li key={room.id}>
               <ListItem data-room={room.id} current={room.id === current}
-                media={<Avatar src={room.id === PRIMARY_ROOM ? face : null} name={room.name} tone={toneOf(room.characterId)} size={44} />}
+                media={<Avatar src={room.face} name={room.name} tone={toneOf(room.characterId)} size={44} />}
                 title={room.name} sub={preview} subTone={typing ? 'accent' : room.sendFailed ? 'bad' : undefined}
                 marks={<>{room.pinned && <Icon name="pin" size={14} />}{room.muted && <Icon name="bell-off" size={14} />}</>}
                 time={room.last && <time dateTime={room.last.at}>{listTime(room.last.at)}</time>}

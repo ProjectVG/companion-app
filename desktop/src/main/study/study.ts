@@ -25,6 +25,8 @@ export interface StudyDeps {
   openReleases(): Promise<void>
   /** 열린 통화·방문·같이 있기를 끝낸다. 열려 있으면 엔진이 삭제를 거부한다. */
   endSessions?(): Promise<void>
+  /** 첫 설정을 마쳤다. */
+  onboarded?(): void
   /** 팩이 바뀌었다. */
   packChanged?(): void
   choosePath?(kind: 'file' | 'directory'): Promise<string | null>
@@ -66,8 +68,10 @@ export class Study {
         return control(request.roomId, { type: 'settings.update', changes: request.changes }, 'settings.state')
       case 'app.update': {
         const modelChanged = request.changes.model !== undefined && request.changes.model !== settings.current.model
+        const firstRun = request.changes.onboarded === true && !settings.current.onboarded
         settings.update(request.changes)
         this.deps.appChanged()
+        if (firstRun) this.deps.onboarded?.()
         if (modelChanged) this.deps.reconnect()
         return ok(null)
       }

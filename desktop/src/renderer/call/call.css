@@ -19,6 +19,7 @@
 .call .face .avatar, .call .scene .avatar { position: absolute; left: 0; width: 100%; border-radius: 0; background: none; pointer-events: none; display: block; }
 .call .face .avatar { top: 4%; height: 270%; }
 .call .scene .avatar { top: 6%; height: 190%; }
+.call .face > .photo, .call .scene > .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; }
 .call .face > span, .call .scene > span { position: absolute; inset: 0; display: grid; place-items: center; font: 600 83px/1 var(--font-ui); color: var(--accent-ink); }
 /* 자막과 알림은 자리를 비워 두어, 글이 나타나도 아래 버튼이 움직이지 않는다. */
 .call .subtitle { flex: none; width: 100%; max-width: 400px; min-height: 78px; margin: 0; display: grid; align-content: center; font: 400 17px/26px var(--font-ui); overflow-wrap: anywhere; }
