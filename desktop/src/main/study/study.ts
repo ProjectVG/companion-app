@@ -89,7 +89,7 @@ export class Study {
       }
       case 'data.wipe': {
         await this.deps.endSessions?.()
-        const result = await hub.control({ type: 'data.wipe', confirm: 'DELETE_ALL' }, 'data.wiped')
+        const result = await hub.wipeAll()
         if (!result.ok) return result
         this.deps.wiped()
         // 엔진의 캐릭터 이름은 기본값으로 돌아간다. 앱 이름은 처음부터 시작할 때만 되돌린다.

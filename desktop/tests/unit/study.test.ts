@@ -16,6 +16,7 @@ describe('서재 요청과 모델 연결', () => {
   let secrets: SecretStore
   let deps: StudyDeps
   const control = vi.fn()
+  const wipeAll = vi.fn()
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'study-'))
@@ -25,8 +26,9 @@ describe('서재 요청과 모델 연결', () => {
       encryptStringAsync: async (text) => Buffer.from(text).reverse(),
       decryptStringAsync: async (data) => ({ result: Buffer.from(data).reverse().toString(), shouldReEncrypt: false }),
     })
-    control.mockReset().mockResolvedValue({ ok: true, data: { type: 'data.wiped' } })
-    deps = { hub: { control } as unknown as EventHub, settings, secrets, appChanged: vi.fn(), wiped: vi.fn(), reconnect: vi.fn(),
+    control.mockReset()
+    wipeAll.mockReset().mockResolvedValue({ ok: true, data: { type: 'shared.wiped' } })
+    deps = { hub: { control, wipeAll } as unknown as EventHub, settings, secrets, appChanged: vi.fn(), wiped: vi.fn(), reconnect: vi.fn(),
       saveJson: vi.fn(), saveDiagnostics: vi.fn(), openDataFolder: vi.fn(), openReleases: vi.fn() }
   })
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
@@ -38,18 +40,18 @@ describe('서재 요청과 모델 연결', () => {
     expect(await secrets.load()).toBe('sk-test-not-real')
   })
 
-  it('전체 삭제는 확인 문자열로 부르고, 고르면 키와 첫 실행도 지운다', async () => {
+  it('전체 삭제는 모두 지우기를 부르고, 고르면 키와 첫 실행도 지운다', async () => {
     await secrets.save('sk-test-not-real')
     settings.update({ onboarded: true, draft: '쓰던 말' })
     await new Study(deps).handle({ op: 'data.wipe', clearKey: true })
-    expect(control).toHaveBeenCalledWith({ type: 'data.wipe', confirm: 'DELETE_ALL' }, 'data.wiped')
+    expect(wipeAll).toHaveBeenCalled()
     expect(deps.wiped).toHaveBeenCalled()
     expect(secrets.exists).toBe(false)
     expect(settings.current).toMatchObject({ onboarded: false, draft: '' })
   })
 
   it('전체 삭제가 실패하면 미뤄 둔 알림을 그대로 둔다', async () => {
-    control.mockResolvedValue({ ok: false, error: { code: 'engine_unavailable' } })
+    wipeAll.mockResolvedValue({ ok: false, error: { code: 'engine_unavailable' } })
     await new Study(deps).handle({ op: 'data.wipe', clearKey: false })
     expect(deps.wiped).not.toHaveBeenCalled()
   })

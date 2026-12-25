@@ -63,6 +63,19 @@ describe('엔진 관리 실행과 SSE', () => {
     expect(found.ok && found.data.length).toBeGreaterThan(0)
   })
 
+  it('모두 지우기 뒤에도 reset하고 새 epoch의 리리아와 대화한다', async () => {
+    const before = store.current.engine.sessionEpoch
+    expect((await hub.wipeAll()).ok).toBe(true)
+    await vi.waitFor(() => {
+      // 새로 만든 리리아는 첫 인사 뒤에 오늘 일과도 남긴다. 지난 대화는 없다.
+      expect(recent().filter((event) => !event.type.startsWith('life.')).map((event) => [event.seq, event.type]))
+        .toEqual([[1, 'proactive.sent']])
+      expect(store.current.engine.sessionEpoch).not.toBe(before)
+      expect(store.current.conversation.connected).toBe(true)
+    }, wait)
+    expect((await hub.send('다시 안녕', 'after-wipe')).ok).toBe(true)
+  })
+
   it('wipe 뒤에는 reset하고 새 epoch를 쓴다', async () => {
     const before = store.current.engine.sessionEpoch
     await client().control({ type: 'data.wipe', confirm: 'DELETE_ALL' })
