@@ -223,7 +223,7 @@
 | `roster.templates` | | `roster.templates{templates:[{id, name, intro, added}]}` |
 | `roster.add` | `template` 또는 `profile` 하나만 | `roster.added{id}` |
 | `roster.get` | `id` | `roster.character{id, name, profile, counts:{messages, memories}, has_photo, history}` |
-| `roster.portrait` | `id` | `roster.portrait{id, subject:{appearance, age, personality, intro}}`. 프로필 이미지를 만들 때 쓰는 캐릭터 설정만([portraits.md](portraits.md)) |
+| `roster.portrait` | `id` | `roster.portrait{id, subject:{appearance, age, personality, intro, mood}}`. 프로필 이미지를 만들 때 쓰는 캐릭터 설정만([portraits.md](portraits.md)) |
 | `roster.update` | `id`, `changes`(항목, 비우려면 null) | `roster.updated{id}` |
 | `roster.revert` | `id` | `roster.updated{id}`. `profile`만 되돌린다(바탕과 이름은 그대로) |
 | `roster.remove` | `id`, `confirm:"DELETE"` | `roster.removed{id}` |

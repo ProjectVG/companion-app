@@ -9,7 +9,8 @@ import { CallController } from './call/controller'
 import { loadConfig } from './config/env'
 import { Feed } from './feed/feed'
 import { Rooms } from './rooms/rooms'
-import { Portraits } from './portrait/portraits'
+import { Portraits } from './images/portraits'
+import { UsageLedger } from './images/jobs'
 import { PORTRAIT_SIZE, profilePhoto } from '../shared/portrait'
 import { characterOf, PRIMARY_CHARACTER, PRIMARY_ROOM, primaryRoom } from '../shared/rooms'
 import { collectCalls } from './call/list'
@@ -226,6 +227,7 @@ async function main(): Promise<void> {
   store.replace('features', config.features)
   // 시험(시험 화면, echo·none 응답기)에서는 실제 OpenAI로 나가지 않는다. 시험은 가짜 응답을 넣는다.
   const offline = !!testDisplay() || config.responder !== 'auto'
+  const imageUsage = new UsageLedger(join(config.userData, 'image-usage.json'))
   const portraits: Portraits = new Portraits({
     home: () => join(paths.dataDir, 'characters'),
     hasKey: () => secrets.exists,
@@ -245,7 +247,11 @@ async function main(): Promise<void> {
     },
     packFace: (characterId, outfit) => (characterId === PRIMARY_CHARACTER ? profilePhoto(packFaces, outfit) : null),
     changed: (characterId) => rooms.redress(characterId),
-    log: (event, detail) => logger[event === 'portrait.usage' ? 'info' : 'warn'](event, { ...detail }),
+    used: (usage) => {
+      imageUsage.add(usage)
+      store.update('app', { imageUsage: imageUsage.summary() })
+    },
+    log: (event, detail) => logger[event === 'image.usage' ? 'info' : 'warn'](event, { ...detail }),
     request: offline
       ? (url, init) => (globalThis as { __imageFetch?: typeof fetch }).__imageFetch?.(url, init) ?? Promise.reject(new Error('offline'))
       : (url, init) => fetch(url, init),
@@ -485,7 +491,7 @@ async function main(): Promise<void> {
     nativeTheme.themeSource = current.theme
     store.replace('app', {
       appName: names().app, characterName: names().character, lines: character.lines,
-      onboarded: current.onboarded, autoPortrait: current.autoPortrait, hasKey: secrets.exists, model: current.model, openRoom,
+      onboarded: current.onboarded, autoPortrait: current.autoPortrait, imageUsage: imageUsage.summary(), hasKey: secrets.exists, model: current.model, openRoom,
       notificationPreview: current.notificationPreview, doNotDisturb: current.doNotDisturb, theme: current.theme,
       version: app.getVersion(), openChat, feedNotification: current.feedNotification,
       voiceEnabled: current.voiceEnabled, voicePython: current.voicePython, voiceExtraPath: current.voiceExtraPath,
@@ -537,6 +543,7 @@ async function main(): Promise<void> {
     appChanged: () => void appChanged(),
     onboarded: () => void portraits.added(PRIMARY_CHARACTER),
     wiped: () => {
+      imageUsage.clear()
       notifier.seen()
       feed.reset()
     },

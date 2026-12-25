@@ -25,6 +25,16 @@ export const PORTRAIT_ERRORS: Record<PortraitError, string> = {
   failed: '이미지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.',
 }
 
+/** 이번 달에 만든 이미지. usd는 응답의 토큰 수로 계산한 어림값이고, 토큰 수를 받지 못했으면 null. */
+export interface ImageUsage { images: number; usd: number | null }
+
+/** 어림 환율(docs/desktop/design/images.md 6절). */
+const KRW_PER_USD = 1350
+
+export function imageUsageText({ images, usd }: ImageUsage): string {
+  return usd === null ? `${images}장` : `${images}장 · 약 $${usd.toFixed(3)} (${Math.round(usd * KRW_PER_USD)}원)`
+}
+
 /** 요금이 청구된다는 안내. 첫 설정과 친구 추가 자리에 쓴다. */
 export const PORTRAIT_NOTICE = '프로필 이미지 생성에 OpenAI 요금이 청구돼요.'
 

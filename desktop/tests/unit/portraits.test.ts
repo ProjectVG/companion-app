@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { requests } from '../../src/main/ipc/contract'
-import { IMAGE_MODEL, IMAGE_URL, portraitPrompt, type ImageRequest, type Subject } from '../../src/main/portrait/openai'
-import { Portraits, type PortraitDeps } from '../../src/main/portrait/portraits'
+import { Portraits, type PortraitDeps } from '../../src/main/images/portraits'
+import { IMAGE_MODEL, IMAGES_URL, type ImageRequest } from '../../src/main/images/provider'
+import type { Subject } from '../../src/main/images/recipe'
 import { CHANNEL } from '../../src/shared/ipc'
 import { cropRect, imageType } from '../../src/shared/portrait'
 
@@ -39,6 +40,7 @@ function setup(options: { respond?: (init: RequestInit) => Response | Promise<Re
     normalize: (bytes) => (bytes.length ? Buffer.from(`jpeg:${bytes}`) : null),
     packFace: (id) => (id === 'liria' ? state.pack : null),
     changed: () => {},
+    used: () => {},
     log: (...args) => { logs.push(args) },
     request,
   }
@@ -207,10 +209,10 @@ describe('보내는 내용', () => {
     const { portraits, calls, logs } = setup()
     await portraits.added('jiwoo')
     const [{ url, init, body }] = calls as [(typeof calls)[number]]
-    expect(url).toBe(IMAGE_URL)
+    expect(url).toBe(`${IMAGES_URL}/generations`)
     expect(init.headers).toEqual({ Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' })
     expect(body).toEqual({ model: IMAGE_MODEL.id, quality: 'medium', size: '816x816', n: 1,
-      output_format: 'png', background: 'opaque', prompt: portraitPrompt(SUBJECT) })
+      output_format: 'png', background: 'opaque', prompt: expect.any(String) })
     expect(body.prompt).toContain(SUBJECT.appearance)
     expect(body.prompt).not.toContain(SUBJECT.intro)
     expect(logs).toEqual([])
@@ -221,17 +223,14 @@ describe('보내는 내용', () => {
       data: [{ b64_json: Buffer.from('raw').toString('base64') }],
       usage: { input_tokens: 210, output_tokens: 300, total_tokens: 510 } })) })
     await portraits.generate('jiwoo')
-    expect(logs).toEqual([['portrait.usage', { inputTokens: 210, outputTokens: 300 }]])
+    expect(logs).toEqual([['image.usage', { purpose: 'portrait', size: '816x816', textTokens: 210, imageTokens: 0, outputTokens: 300 }]])
   })
 
-  it('외모가 있으면 표정과 배경을 외모 문장에 맡긴다', () => {
-    expect(portraitPrompt(SUBJECT)).not.toMatch(/background|expression/)
-    expect(portraitPrompt({ ...SUBJECT, appearance: '' })).toMatch(/expression that fits the personality.*background/)
-  })
-
-  it('외모가 없으면 나이, 성격, 소개로 만든다', () => {
-    const prompt = portraitPrompt({ appearance: '', age: 31, personality: ['다정함', '꼼꼼함'], intro: '카페 사장' })
-    for (const part of ['31세', '다정함, 꼼꼼함', '카페 사장', 'adult']) expect(prompt).toContain(part)
+  it('외모가 없으면 나이, 정한 외모, 성격, 소개로 만든다', async () => {
+    const { portraits, state, calls } = setup()
+    state.subject = { appearance: '', age: 31, personality: ['다정함', '꼼꼼함'], intro: '카페 사장' }
+    await portraits.generate('jiwoo')
+    for (const part of ['31세', '외모: ', '다정함, 꼼꼼함', '카페 사장', 'adult']) expect(calls[0]!.body.prompt).toContain(part)
   })
 
   it.each([
@@ -249,7 +248,7 @@ describe('보내는 내용', () => {
     const { portraits, view, logs } = setup({ respond: () => refused(status, error) })
     await portraits.generate('jiwoo')
     expect(view('jiwoo').portrait.error).toBe(kind)
-    expect(logs).toEqual([['portrait.failed', { kind, status }]])
+    expect(logs).toEqual([['image.failed', { purpose: 'portrait', kind, status }]])
   })
 
   it('연결이 끊기면 network, 빈 응답이면 failed', async () => {

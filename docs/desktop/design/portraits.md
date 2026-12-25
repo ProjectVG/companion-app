@@ -13,7 +13,7 @@
 
 ## 2. 모델과 요금
 
-`desktop/src/main/portrait/openai.ts`의 `IMAGE_MODEL` 한 곳에 있다. 2026-12-25에 [이미지 생성 가이드](https://developers.openai.com/api/docs/guides/image-generation), [요청 형식](https://developers.openai.com/api/reference/resources/images/methods/generate), [요금](https://developers.openai.com/api/docs/pricing), [오류 코드](https://developers.openai.com/api/docs/guides/error-codes)에서 확인했다.
+2026-12-26에 코드는 공용 이미지 모듈 `desktop/src/main/images/`로 옮겼다([이미지](images.md)). 모델은 `provider.ts`의 `IMAGE_MODEL` 한 곳에 있다. 2026-12-25에 [이미지 생성 가이드](https://developers.openai.com/api/docs/guides/image-generation), [요청 형식](https://developers.openai.com/api/reference/resources/images/methods/generate), [요금](https://developers.openai.com/api/docs/pricing), [오류 코드](https://developers.openai.com/api/docs/guides/error-codes)에서 확인했다.
 
 | 모델(중간 품질 1024×1024) | 출력 토큰 | 한 장 출력 요금 |
 |---|---|---|
@@ -22,7 +22,7 @@
 
 소유자가 1024×1024는 너무 크다고 해서 **816×816**으로 요청한다. 가이드의 조건(총 655,360픽셀 이상, 두 변 모두 16의 배수)을 만족하는 가장 작은 정사각형이다. 저장은 512 JPEG다.
 
-**1024 기준 $0.013, 816은 미확인.** 문서에 816의 토큰 수가 없고, 439 토큰도 가이드의 2.5 계열 표 값이라 flare에 그대로 맞는지는 확인되지 않았다(flare 모델 페이지는 계산기가 2.5의 소비량을 추정하지 않는다고 적는다). 실제 요금은 로그의 `portrait.usage`(입력·출력 토큰 수)로 확인한다. 출력은 $30/100만, 지시문 입력은 $5/100만 토큰이다. ([flare 모델 페이지](https://developers.openai.com/api/docs/models/gpt-image-2.5-flare))
+**816×816 중간 품질은 출력 384토큰, 한 장 $0.0130이다**(2026-12-26 실측, 지시문 입력 291토큰 포함). 출력은 $30/100만, 글 입력은 $5/100만 토큰이다. 쓰는 동안의 값은 로그의 `image.usage`(글 입력·그림 입력·출력 토큰 수)와 설정의 사용량에서 확인한다. ([flare 모델 페이지](https://developers.openai.com/api/docs/models/gpt-image-2.5-flare))
 
 요청: `POST /v1/images/generations`에 `model, prompt, n:1, size, quality:"medium", output_format:"png", background:"opaque"`. 답은 `data[0].b64_json`.
 
@@ -38,17 +38,17 @@
 
 ## 3. 지시문
 
-화풍은 하나다(소유자: "서브컬쳐 애니풍"): 일본 서브컬처 애니메이션·게임 일러스트풍, 또렷한 선, 셀 채색, 빛나는 눈과 머리카락 하이라이트, 선명하지만 정돈된 색. 작은 원으로 보이므로 얼굴이 높이의 절반쯤 차고 원으로 잘려도 머리와 턱이 남게 여백을 둔다. 성인의 얼굴과 비율, 캐릭터에 맞는 단정하고 노출 없는 옷, 글자·로고 없음, 실존 인물·작가·작품 흉내 금지.
+화풍은 하나다(소유자: "서브컬쳐 애니풍"): 일본 서브컬처 애니메이션·게임 일러스트풍, 또렷한 선, 셀 채색, 빛나는 눈과 머리카락 하이라이트, 선명하지만 정돈된 색. 작게 보이므로 얼굴이 높이의 절반쯤 차고, 머리와 턱이 가운데 영역에 들어오게 가장자리에 여백을 둔다. 배경은 정사각형의 네 모서리까지 채우고 테두리·틀·비네트를 넣지 않는다. 지시문에 원(circle)이라는 말은 쓰지 않는다. 쓰면 모델이 원을 그린다. 성인의 얼굴과 비율, 캐릭터에 맞는 단정하고 노출 없는 옷, 글자·로고 없음, 실존 인물·작가·작품 흉내 금지.
 
-표정과 배경은 공통 지시문에 두지 않고 `appearance`에 적어 캐릭터마다 분위기가 갈리게 한다(리리아: 남색 배경과 옅은 미소, 지우: 살구색 배경과 장난스러운 웃음). `appearance`가 없으면 성격에 맞는 표정과 단순한 단색 배경을 고르게 한다.
+표정, 각도, 빛, 배경, 소품은 만들 때마다 앱이 목록에서 고른다. 캐릭터 파일의 `mood`에 적은 항목은 공통 목록 대신 쓴다([이미지](images.md) 2·12절).
 
-캐릭터 부분은 캐릭터 파일의 `appearance`다. 없으면 나이·성격·소개를 쓴다. 엔진의 `roster.portrait`가 이 네 항목만 돌려준다. **이름, 호칭, 대화, 기억, 내 이름은 보내지 않는다.** `appearance`는 답장 지시문(`persona_prompt.py`)이 읽지 않는 항목이라 말투에 영향이 없다. 사용자가 직접 만든 캐릭터는 사용자가 적은 성격·소개가 그대로 간다.
+캐릭터 부분은 캐릭터 파일의 `appearance`다. 없으면 나이, 처음 한 번 정한 외모, 성격, 소개를 쓴다. 엔진의 `roster.portrait`가 `appearance`, 나이, 성격, 소개, `mood`만 돌려준다. **이름, 호칭, 대화, 기억, 내 이름은 보내지 않는다.** `appearance`는 답장 지시문(`persona_prompt.py`)이 읽지 않는 항목이라 말투에 영향이 없다. 사용자가 직접 만든 캐릭터는 사용자가 적은 성격·소개가 그대로 간다.
 
 리리아와 지우는 원본에 `appearance`를 더하고 `version`을 1.1.0으로 올렸다. 그래야 이미 있는 친구의 바탕이 바뀌어 "AI로 생성"이 외모를 쓴다.
 
 ## 4. 저장
 
-- `engine/characters/<id>/photo.jpg`(512×512 JPEG)와 `photo.json`(누가 정했는지, 자동 시도 여부). main이 쓴다. 친구 삭제와 모든 데이터 삭제는 폴더를 지우므로 함께 사라지고, 대화 초기화는 남긴다.
+- `engine/characters/<id>/photo.jpg`(512×512 JPEG)와 `photo.json`(누가 정했는지, 어디서 온 그림인지, 자동 시도 여부, 고른 조합). AI가 만든 것은 `images/face.jpg`에도 둔다. main이 쓴다. 친구 삭제와 모든 데이터 삭제는 폴더를 지우므로 함께 사라지고, 대화 초기화는 남긴다.
 - 받은 파일은 앞 바이트로 형식을 보고(SVG 거절), 화면의 canvas에서 자른 뒤 main이 다시 인코딩한다. EXIF 같은 메타데이터는 남지 않는다.
 - 화면은 경로를 모른다. `pack://face/<id>?v=<시각>`으로만 읽는다.
 - **내보내기에는 넣지 않는다.** 지금 내보내기는 대화와 기억의 JSON이고, 화면의 설명도 그렇게 적혀 있다. 이미지는 데이터 폴더에 파일로 있다.
@@ -68,8 +68,8 @@
 ## 6. 시험
 
 - 시험 화면(`COMPANION_TEST_DISPLAY`)이나 echo 응답기에서는 main이 OpenAI로 나가지 않는다. 시험은 `globalThis.__imageFetch`에 가짜 응답을 넣는다.
-- `desktop/tests/unit/portraits.test.ts`, `engine/tests/test_portrait_subject.py`, `desktop/e2e/portraits.e2e.mjs`(CI에 포함).
-- **확인하지 못한 것:** 실제 OpenAI 호출(그림 품질, 조직 인증 오류의 실제 모양), Windows 알림의 이미지, 벨 창의 이미지(코드는 같은 부품).
+- `desktop/tests/unit/portraits.test.ts`, `desktop/tests/unit/images.test.ts`, `engine/tests/test_portrait_subject.py`, `desktop/e2e/portraits.e2e.mjs`(CI에 포함).
+- 2026-12-26에 소유자가 `measure-image-cost.mjs`로 실제 호출을 한 번 했다([이미지](images.md) 6·12절). **확인하지 못한 것:** 원을 뺀 지시문으로 그린 그림, 조직 인증 오류의 실제 모양, Windows 알림의 이미지, 벨 창의 이미지(코드는 같은 부품).
 
 ## 7. 화면
 
