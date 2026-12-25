@@ -63,7 +63,8 @@ async function launch() {
         }
       }
       const png = nativeImage.createFromBitmap(bitmap, { width: size, height: size }).toPNG()
-      return new Response(JSON.stringify({ data: [{ b64_json: png.toString('base64') }] }))
+      return new Response(JSON.stringify({ data: [{ b64_json: png.toString('base64') }],
+        usage: { input_tokens: 200, output_tokens: 439, input_tokens_details: { text_tokens: 200, image_tokens: 0 } } }))
     }
   })
   page = undefined
@@ -154,6 +155,12 @@ try {
   check('말풍선의 이미지', await page.locator('.room[data-active="true"] .face img').count())
   await shot('3-chat')
 
+  // 설정의 사용량: 지금까지 두 장. 글 입력 200 × $5 + 출력 439 × $30 (100만당), 두 장.
+  await go('설정')
+  await page.locator('[data-page="ai"]').click()
+  await until('이번 달 이미지와 어림 요금', () => page.locator('[data-usage="images"]').textContent(), '2장 · 약 $0.028 (38원)')
+  await shot('3b-usage')
+
   // 3. 다시 켜도 되풀이하지 않는다.
   await app.close()
   await launch()
@@ -170,6 +177,8 @@ try {
   check('이미지 파일도 지운다', !existsSync(photoFile('jiwoo')))
   await page.getByRole('button', { name: 'AI로 생성' }).click()
   await until('AI로 생성', face, 'face:512x512')
+  const baseFile = join(data, 'engine', 'characters', 'jiwoo', 'images', 'face.jpg')
+  check('AI로 만든 것은 기준 얼굴로도 저장', readFileSync(baseFile).equals(readFileSync(photoFile('jiwoo'))))
   for (const [name, value, text] of [
     ['키 오류', { status: 401, error: {} }, 'API 키가 올바르지 않아요'],
     ['조직 인증', { status: 403, error: { message: 'Your organization must be verified' } }, 'OpenAI 조직 인증이 필요해요'],
@@ -207,6 +216,7 @@ try {
   writeFileSync(wide, Buffer.from(png, 'base64'))
   await choose(wide)
   const before = readFileSync(photoFile('jiwoo'))
+  const base = readFileSync(baseFile)
   await page.getByRole('button', { name: '이미지 선택' }).click()
   await page.locator('dialog .crop').waitFor()
   await shot('6-crop')
@@ -230,11 +240,13 @@ try {
   check('저장 파일은 JPEG이고 메타데이터가 없다', readFileSync(photoFile('jiwoo')).subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
     && !readFileSync(photoFile('jiwoo')).includes(Buffer.from('Exif')))
 
+  check('파일을 골라도 기준 얼굴은 남는다', readFileSync(baseFile).equals(base))
+
   // 6. 대화 초기화는 이미지를 남기고, 친구 삭제는 함께 지운다.
   await page.getByRole('button', { name: '대화 초기화' }).click()
   await page.locator('dialog').getByRole('button', { name: '초기화' }).click()
   await page.getByText('초기화했어요.').waitFor()
-  check('대화 초기화 뒤에도 이미지', existsSync(photoFile('jiwoo')) && (await face()) === 'face:512x512')
+  check('대화 초기화 뒤에도 이미지', existsSync(photoFile('jiwoo')) && existsSync(baseFile) && (await face()) === 'face:512x512')
   await page.getByRole('button', { name: '친구 삭제' }).click()
   await page.locator('dialog').getByRole('button', { name: '삭제' }).click()
   await until('친구 삭제로 폴더까지 지운다', async () => existsSync(join(data, 'engine', 'characters', 'jiwoo')), false)
@@ -296,6 +308,7 @@ try {
   const logs = join(data, 'logs')
   const text = existsSync(logs) ? readdirSync(logs).map((name) => readFileSync(join(logs, name), 'utf8')).join('\n') : ''
   check('로그에 키·지시문·이미지 없음', text.length > 0 && !/sk-e2e|profile picture|b64_json|은빛/.test(text))
+  check('로그에 토큰 수', /image\.usage/.test(text))
 } catch (error) {
   check('시험이 끝까지 돈다', false, error.stack)
   await shot('failed').catch(() => {})

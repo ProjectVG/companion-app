@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import type { AppInfo, EngineSettings, MainState, StudyRequest } from '../../../shared/ipc'
 import { APP_NAME_MAX, DEFAULT_APP_NAME, josa, validAppName } from '../../../shared/names'
+import { imageUsageText } from '../../../shared/portrait'
 import { useNames } from '../../shared/names'
 import { Button } from '../../shared/ui/Button'
 import { Confirm } from '../../shared/ui/Confirm'
@@ -241,6 +242,9 @@ export function AiPage({ state, shared }: { state: MainState; shared: Shared }) 
         </SettingRow>
       </Group>
       <Group title="사용량">
+        <SettingRow name="이번 달 이미지" desc="요금은 어림값이라 OpenAI 청구액과 다를 수 있어요.">
+          <span data-usage="images">{imageUsageText(state.app.imageUsage)}</span>
+        </SettingRow>
         <SettingRow name="일일 AI 요청 한도" desc={usage ? '한도에 도달하면 다음 날까지 답장이 오지 않아요.' : waiting(shared)} off={!usage}>
           {(save) => <NumberInput min={0} max={100_000} unit="회" value={usage?.daily_call_limit ?? null} disabled={!usage} save={save}
             commit={(daily_call_limit) => shared.update({ usage: { daily_call_limit } })} />}

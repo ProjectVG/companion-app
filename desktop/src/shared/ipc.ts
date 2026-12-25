@@ -4,7 +4,7 @@ import type { CallPrefs, CallState, Heard, CallList, ListenFlags, Spoken } from 
 import type { EngineDelta, EngineEvent, SearchHit } from './engine-types'
 import type { VisitApi } from './visit'
 import type { Room, RoomsRequest, RoomsResults } from './rooms'
-import type { PortraitRequest, PortraitResults } from './portrait'
+import type { ImageUsage, PortraitRequest, PortraitResults } from './portrait'
 import type { Features } from './features'
 import type { FeedRequest, FeedResults } from './feed'
 import type { AvatarMap } from './pack-schema'
@@ -80,6 +80,8 @@ export interface AppInfo {
   notificationPreview: boolean
   /** 친구를 추가하면 프로필 이미지를 AI로 만든다. */
   autoPortrait: boolean
+  /** 이번 달 만든 이미지. */
+  imageUsage: ImageUsage
   doNotDisturb: boolean
   theme: 'system' | 'light' | 'dark'
   version: string

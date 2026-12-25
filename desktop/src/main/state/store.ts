@@ -7,7 +7,7 @@ import type { MainState, Patch, Snapshot } from '../../shared/ipc'
 
 export const initialState = (): MainState => ({
   features: DEFAULT_FEATURES,
-  app: { appName: DEFAULT_APP_NAME, characterName: '', lines: EMPTY_LINES, onboarded: false, hasKey: false, model: '', notificationPreview: false, autoPortrait: true, doNotDisturb: false,
+  app: { appName: DEFAULT_APP_NAME, characterName: '', lines: EMPTY_LINES, onboarded: false, hasKey: false, model: '', notificationPreview: false, autoPortrait: true, imageUsage: { images: 0, usd: null }, doNotDisturb: false,
     theme: 'dark', version: '', openChat: 0, openRoom: '', feedNotification: false,
     voiceEnabled: false, voicePython: '', voiceExtraPath: '', voiceModelDir: '', voiceSpeaker: '',
     sttEngine: 'openai', sttModelDir: '', sttComputeType: 'int8_float16' },

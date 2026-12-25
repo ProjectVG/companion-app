@@ -1,6 +1,6 @@
 import { net, protocol } from 'electron'
 import { pathToFileURL } from 'node:url'
-import { FACE_HOST } from '../portrait/portraits'
+import { FACE_HOST } from '../images/library'
 import { resolvePackFile } from './path'
 
 /** app ready 전에 불러야 한다. */
