@@ -40,7 +40,7 @@ export class Study {
     const { rooms, settings, secrets } = this.deps
     /** 방의 요청. 방이 없으면 부르지 않는다. */
     const control = (roomId: string, body: Record<string, unknown>, expected: string) =>
-      rooms.hub(roomId)?.control(body, expected) ?? Promise.resolve(failure('지금은 처리할 수 없어요.'))
+      rooms.hub(roomId)?.control(body, expected) ?? Promise.resolve(failure('요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.'))
     switch (request.op) {
       case 'memory.list':
         return pick(await control(request.roomId, { type: 'memory.list' }, 'memory.list'), 'memories')
@@ -75,7 +75,7 @@ export class Study {
         try {
           await secrets.save(request.key)
         } catch {
-          return failure('API 키를 저장하지 못했어요.')
+          return failure('API 키를 저장하지 못했어요. 다시 시도해 주세요.')
         }
         this.deps.appChanged()
         this.deps.reconnect()
@@ -126,7 +126,7 @@ export class Study {
         try {
           return ok(await this.deps.saveDiagnostics())
         } catch {
-          return failure('진단 파일을 만들지 못했어요.')
+          return failure('진단 정보를 내보내지 못했어요. 다시 시도해 주세요.')
         }
       case 'pack.choose': {
         const dir = await this.deps.choosePath?.('directory')

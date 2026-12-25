@@ -261,7 +261,7 @@ export class Rooms {
       const response = await this.roster.roster(request)
       if (response.type === expected) return { ok: true, data: response }
       return { ok: false, error: { code: 'engine_rejected', detail: String(response.code), retryable: false,
-        userMessage: REFUSED[String(response.code)] ?? '지금은 처리할 수 없어요.', action: 'none' } }
+        userMessage: REFUSED[String(response.code)] ?? '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.', action: 'none' } }
     } catch {
       return missing()
     }
@@ -292,9 +292,9 @@ export class Rooms {
 }
 
 const REFUSED: Record<string, string> = {
-  session_active: '통화를 끝낸 뒤에 할 수 있어요.',
-  roster_full: '친구는 20명까지예요.',
-  already_added: '이미 친구예요.',
+  session_active: '통화를 종료한 후 다시 시도해 주세요.',
+  roster_full: '친구는 최대 20명까지 추가할 수 있어요.',
+  already_added: '이미 추가된 친구예요.',
   invalid_value: '입력한 값을 확인해 주세요.',
 }
 
@@ -305,5 +305,5 @@ function newer(a: Room['last'], b: Room['last']): Room['last'] {
 
 function missing(): Promise<{ ok: false; error: AppError }> {
   return Promise.resolve({ ok: false, error: { code: 'engine_unavailable', retryable: true,
-    userMessage: '아직 준비 중이에요.', action: 'retry' } })
+    userMessage: '아직 준비 중이에요. 잠시 후 다시 시도해 주세요.', action: 'retry' } })
 }

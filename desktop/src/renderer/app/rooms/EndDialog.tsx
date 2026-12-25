@@ -25,11 +25,11 @@ export function EndDialog({ room, kind, onClose, onDone, onError }: {
   }
 
   return (
-    <Confirm title={kind === 'remove' ? `${josa(room.name, '을/를')} 친구에서 지울까요?` : '대화를 새로 시작할까요?'}
-      confirm={kind === 'remove' ? '친구 삭제' : '지우고 새로 시작'} disabled={busy} onCancel={onClose} onConfirm={() => void end()}>
+    <Confirm title={kind === 'remove' ? `${josa(room.name, '을/를')} 삭제할까요?` : '대화를 초기화할까요?'}
+      confirm={kind === 'remove' ? '친구 삭제' : '초기화'} disabled={busy} onCancel={onClose} onConfirm={() => void end()}>
       <p>
-        {counts ? `말 ${counts.messages}개와 기억 ${counts.memories}개를 ` : '대화와 기억을 '}
-        지워요. 되돌릴 수 없어요.{kind === 'reset' ? ` ${josa(room.name, '은/는')} 친구로 남아요.` : ''}
+        {counts ? `메시지 ${counts.messages}개와 기억 ${counts.memories}개가 ` : '대화와 기억이 '}
+        삭제되고 복구할 수 없어요.{kind === 'reset' ? ` ${josa(room.name, '은/는')} 친구 목록에 남아요.` : ''}
       </p>
     </Confirm>
   )

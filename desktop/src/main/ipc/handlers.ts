@@ -19,7 +19,7 @@ import type { Store } from '../state/store'
 import type { WindowManager } from '../windows/manager'
 import { allowed, requests, type RequestChannel } from './contract'
 
-const refused: AppError = { code: 'internal', retryable: false, userMessage: '처리할 수 없는 요청이에요.', action: 'none' }
+const refused: AppError = { code: 'internal', retryable: false, userMessage: '요청을 처리하지 못했어요.', action: 'none' }
 
 type Args<C extends RequestChannel> = z.infer<(typeof requests)[C]['args']>
 
@@ -71,7 +71,7 @@ export function registerHandlers(deps: {
     // 통화 중인 친구는 지우거나 새로 시작하지 않는다(characters.md 7.1절).
     if ((request.op === 'remove' || request.op === 'reset') && inCall(deps.calls.state, request.roomId)) {
       return { ok: false, error: { ...refused, code: 'engine_rejected', detail: 'session_active',
-        userMessage: '통화를 끝낸 뒤에 할 수 있어요.' } }
+        userMessage: '통화를 종료한 후 다시 시도해 주세요.' } }
     }
     const nothing = { ok: true, data: null } as const
     switch (request.op) {

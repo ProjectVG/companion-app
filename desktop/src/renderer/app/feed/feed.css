@@ -1,8 +1,8 @@
 /* 피드(M6): 인스타그램 수준의 카드. 색·크기는 토큰만 쓴다. */
 .feed { flex: 1; overflow-y: auto; padding-bottom: var(--s-6); }
-.feed .tabs { position: sticky; top: 0; z-index: 2; margin: 0; width: auto; border-radius: 0; padding: var(--s-3) var(--s-5); background: var(--paper);
+.feed .tabs { display: flex; gap: var(--s-1); position: sticky; top: 0; z-index: 2; margin: 0; width: auto; border-radius: 0; padding: var(--s-3) var(--s-5); background: var(--paper);
   border-bottom: 1px solid var(--line); justify-content: center; }
-.feed .tabs button { display: inline-flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-3) var(--s-1) var(--s-2);
+.feed .tabs button { border: 0; display: inline-flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-3) var(--s-1) var(--s-2);
   border-radius: 999px; }
 .feed .tabs [aria-selected='true'] { background: var(--accent-tint); color: var(--accent); font-weight: 600; border-bottom: 0; }
 .feed .tabs .avatar { font-size: 10px; }

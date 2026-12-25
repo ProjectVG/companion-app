@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>MIYOU 화면 다듬기 전후</title>
+<link rel="stylesheet" href="../../../../../desktop/src/renderer/shared/tokens.css">
+<style>
+@font-face { font-family: 'Pretendard'; font-weight: 400; src: local('Pretendard Regular'), url('../../../../../desktop/node_modules/pretendard/dist/web/static/woff2-subset/Pretendard-Regular.subset.woff2') format('woff2'); }
+@font-face { font-family: 'Pretendard'; font-weight: 600; src: local('Pretendard SemiBold'), url('../../../../../desktop/node_modules/pretendard/dist/web/static/woff2-subset/Pretendard-SemiBold.subset.woff2') format('woff2'); }
+body { margin: 0; background: var(--paper); color: var(--ink); font: var(--t-body); }
+header, section { max-width: 1760px; margin: 0 auto; padding: 32px 24px 0; }
+h1 { font: var(--t-display); margin: 0 0 4px; } h2 { font: var(--t-title); margin: 0 0 4px; } p { margin: 0; max-width: 72ch; color: var(--ink-soft); }
+nav { position: sticky; top: 0; z-index: 2; background: var(--paper); border-bottom: 1px solid var(--line); padding: 10px 24px; display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; font: var(--t-body-s); margin-top: 24px; }
+a { color: var(--accent); } nav button { margin-left: auto; font: var(--t-body-s); color: var(--ink); background: var(--paper-raised); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0 32px; align-items: start; } figure { margin: 0; } figcaption { font: var(--t-body-s); color: var(--ink-soft); padding-bottom: 6px; }
+img { display: block; max-width: 100%; border: 1px solid var(--line); } @media (max-width: 900px) { .pair { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header><h1>화면 다듬기 전후</h1><p>왼쪽은 바꾸기 전 화면을 가짜 데이터로 찍은 그림이고 오른쪽은 적용한 앱을 같은 데이터로 찍은 그림이다. 대화와 기억은 모두 지어낸 예시다. 근거와 결정은 <a href="../../ui-quality.md">ui-quality.md</a>에 있다.</p></header>
+<nav id="nav"></nav><main id="main"></main>
+<script>
+const L = [
+  ['settings', '설정', '한 화면에 섞여 있던 항목을 여섯 분류로 나누고, 분류 안에서도 묶음마다 제목과 면을 하나씩 둔다. 위험한 동작은 데이터의 맨 아래로 옮긴다.', 'settings-general', [['settings-general', '@settings-general', '일반'], ['+', '@settings-notify', '알림(일반에서 갈라짐)'], ['settings-voice', '@settings-voice', '목소리·팩 / 음성 및 통화'], ['+', '@settings-ai', 'AI 연결(일반에서 갈라짐)'], ['settings-info', '@settings-info', '정보 / 앱 정보'], ['+', '@settings-data', '데이터 관리(일반과 정보에서 모음)']]],
+  ['chat', '채팅과 친구', '목록과 방의 머리 높이와 선을 맞추고, 날짜·통화 기록의 빈자리를 줄인다. 메뉴는 말풍선 위에 뜨고 하는 일끼리 갈라진다.', 'chats', [['chats', '@chats', '채팅'], ['chats-menu', 'chats-menu', '메뉴'], ['chats-error', 'chats-error', '답을 받지 못했을 때'], ['friends', '@friends', '친구']]],
+  ['profile', '프로필과 기억', '프로필의 버튼 네 개를 할 일 둘과 이동 줄 둘로 나눈다. 기억은 카드와 반복되는 버튼을 걷어 내고 기억 자체가 먼저 읽히게 한다.', 'profile', [['profile', '@profile', '프로필'], ['drawer', '@drawer', '기억'], ['+', 'drawer-menu', '기억의 ⋯ 메뉴']]],
+  ['lists', '대화 기록과 통화 목록', '시안에 없던 화면이다. 달이나 날로 묶고 선으로 나눈다. 일부 방의 통화를 읽지 못하면 읽은 것은 보이고 띠로 알린다.', 'chats', [['history', '@history', '대화 기록'], ['calls', '@calls', '통화 목록'], ['+', 'calls-partial', '한 친구만 읽지 못했을 때'], ['+', 'calls-failed', '모두 읽지 못했을 때']]],
+  ['call', '통화', '버튼에 그림을 붙이고 끊기를 뚜렷하게 한다. 통화 설정을 열어도 얼굴이 찌그러지지 않는다. 통화 창은 테마와 상관없이 어둡다. 노란 글은 촬영 환경에 마이크가 없어서 나온 것이다.', 'call', [['call', 'call', '통화 중'], ['call-settings', 'call-settings', '통화 설정'], ['ringing', 'ringing', '전화가 왔을 때']]],
+  ['first', '첫 설정', '단계 표시와 이전 버튼을 두고, 버튼을 늘 같은 자리에 둔다. 적용한 그림은 어두운 테마다.', 'first', [['first', 'first', '연락 방식']]],
+  ['narrow', '좁은 창 (420px)', '레일을 52px로 줄이고 이름은 도움말로 옮긴다. 적용한 그림은 찍은 테마 그대로다.', 'chats', [['w420-settings', 'w420-settings', '설정'], ['w420-drawer', 'w420-drawer', '기억']]],
+]
+let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+function draw() {
+  document.documentElement.dataset.theme = theme
+  nav.innerHTML = L.map(([id, t]) => `<a href="#${id}">${t}</a>`).join('') + `<button>${theme === 'dark' ? '밝은' : '어두운'} 테마로 보기</button>`
+  nav.lastChild.onclick = () => { theme = theme === 'dark' ? 'light' : 'dark'; draw() }
+  const img = (n, c) => `<figure><figcaption>${c}</figcaption><img loading="lazy" src="img/${n}.png" alt="${c}"></figure>`
+  main.innerHTML = L.map(([id, t, d, h, ps]) => `<section id="${id}"><h2>${t}</h2><p>${d} <a href="after.html?theme=${theme}#${h}" target="_blank">시안을 직접 눌러 보기</a></p>${ps.map(([b, a, c]) => { const [x, y] = c.includes(' / ') ? c.split(' / ') : [c, c]; return `<div class="pair">${b === '+' ? '<figure><figcaption>전: 따로 없던 화면</figcaption></figure>' : img('before-' + theme + '-' + b, '전: ' + x)}${img(a[0] === '@' ? 'app-' + theme + '-' + a.slice(1) : 'app-' + a, '후: ' + y)}</div>` }).join('')}</section>`).join('')
+}
+const nav = document.getElementById('nav'), main = document.getElementById('main'); draw()
+</script>
+</body>
+</html>

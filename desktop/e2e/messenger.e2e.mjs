@@ -5,7 +5,7 @@
 // - 응답기는 echo(모델 호출 없음). 데이터는 --out/data에만 쓰고 팩은 읽기만 한다(기본: 엔진 시험 팩).
 // - 사용자 화면을 가리지 않는다: COMPANION_E2E_WINDOWS로 보조 디스플레이에 포커스 없이 띄우거나, 없으면 숨기고
 //   webContents.capturePage로 캡처한다. 입력은 Playwright(CDP)만 쓰고 OS 마우스·키보드는 쓰지 않는다.
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -98,11 +98,199 @@ try {
     writeFileSync(join(out, dir, `${name}.png`), Buffer.from(base64, 'base64'))
   }
   const go = (label) => page.locator('.rail .nav', { hasText: label }).first().click()
+  /** 설정의 분류를 고른다. */
+  const category = (id) => page.locator(`[data-page="${id}"]`).click()
   /** 가로로 넘치거나 겹쳐 무너졌는지 본다. */
   const fits = async (tag) => {
     const info = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth,
       rail: document.querySelector('.rail')?.getBoundingClientRect().width }))
     check(`${tag}: 가로 넘침 없음`, info.sw <= info.iw, JSON.stringify(info))
+  }
+
+  /** 옮김 표(ui-quality.md 3.4)의 모든 항목을 화면에서 바꾸고, 저장된 값으로 확인한다. 파일 창과 바깥 열기는 가짜로 바꾼다. */
+  const settingsWork = async () => {
+    const files = join(data, 'e2e-files'); mkdirSync(files, { recursive: true })
+    await app.evaluate(({ dialog, shell }, dir) => {
+      globalThis.opened = []
+      globalThis.saves = 0
+      dialog.showOpenDialog = async (...args) => ({ canceled: false, filePaths: [args.at(-1).properties[0] === 'openFile' ? `${dir}\\python.exe` : dir] })
+      dialog.showSaveDialog = async (...args) => {
+        globalThis.saves += 1
+        return { canceled: false, filePath: `${dir}\\${args.at(-1).defaultPath.split(/[\\\\/]/).at(-1)}` }
+      }
+      shell.openPath = async (path) => { globalThis.opened.push(path); return '' }
+      shell.openExternal = async (url) => { globalThis.opened.push(url) }
+    }, files)
+    const opened = () => app.evaluate(() => globalThis.opened.at(-1) ?? '')
+    const saved = async () => (await page.evaluate(() => window.companion.state.snapshot())).data.state
+    const engine = async () => (await page.evaluate(() => window.companion.study.request({ op: 'engine.settings', roomId: 'c:liria' }))).data
+    const works = async (name, act, read, want) => {
+      await act()
+      let got
+      for (let i = 0; i < 40; i += 1) { got = await read(); if (got === want) break; await sleep(100) }
+      check(`설정이 저장된다: ${name}`, got === want, `${JSON.stringify(got)} (기대 ${JSON.stringify(want)})`)
+    }
+    const flip = (name) => () => page.getByRole('switch', { name, exact: true }).click()
+    const press = (name) => () => page.getByRole('button', { name, exact: true }).click()
+    const write = (name, value) => async () => { const input = page.getByLabel(name, { exact: true }); await input.fill(value); await input.press('Enter') }
+    const slide = (name, key) => async () => { await page.getByRole('slider', { name }).focus(); await page.keyboard.press(key) }
+
+    await category('general')
+    await works('테마', () => page.getByRole('radio', { name: '라이트' }).click(), async () => (await saved()).app.theme, 'light')
+    await works('테마를 화살표로', async () => { await sleep(200); await page.keyboard.press('ArrowLeft') }, async () => (await saved()).app.theme, 'system')
+    await works('앱 이름 기본값 복원', press('앱 이름 기본값 복원'), async () => (await saved()).app.appName, 'MIYOU')
+    // 시험은 COMPANION_PACK_DIR로 팩을 정하므로 고른 폴더는 설정 파일로 확인한다.
+    const file = (key) => async () => JSON.parse(readFileSync(join(data, 'app-settings.json'), 'utf8'))[key]
+    await works('팩 폴더 고르기', press('캐릭터 팩 선택'), file('packDir'), files)
+    await works('팩 빼기', press('캐릭터 팩 제거'), file('packDir'), null)
+
+    await category('notify')
+    const dnd = (await saved()).app.doNotDisturb
+    await works('방해 금지 끄기', flip('방해 금지'), async () => (await saved()).app.doNotDisturb, !dnd)
+    check('바꾼 줄에 저장됨이 보인다', await page.locator('.saved', { hasText: '저장됨' }).waitFor({ timeout: 1500 }).then(() => true, () => false))
+    await works('방해 금지 다시', flip('방해 금지'), async () => (await saved()).app.doNotDisturb, dnd)
+    const preview = (await saved()).app.notificationPreview
+    await works('알림에 메시지 미리보기', flip('알림에 메시지 미리보기'), async () => (await saved()).app.notificationPreview, !preview)
+    const ring = (await saved()).call.prefs.ringSound
+    await works('전화 벨소리', flip('전화 벨소리'), async () => (await saved()).call.prefs.ringSound, !ring)
+    await works('선톡 제한 시간 시작', write('선톡 제한 시간 시작', '22:30'), async () => (await engine()).proactive.quiet_start, '22:30')
+    await works('선톡 제한 시간 종료', write('선톡 제한 시간 종료', '07:15'), async () => (await engine()).proactive.quiet_end, '07:15')
+
+    await category('voice')
+    const voice = (await saved()).app.voiceEnabled
+    await works('음성 사용', flip('음성 사용'), async () => (await saved()).app.voiceEnabled, !voice)
+    await works('목소리 되돌리기', flip('음성 사용'), async () => (await saved()).app.voiceEnabled, voice)
+    const { volume, speed } = (await saved()).overlay
+    await works('음량', slide('음량', volume > 0.5 ? 'ArrowLeft' : 'ArrowRight'), async () => (await saved()).overlay.volume !== volume, true)
+    await works('말 속도', slide('말하기 속도', 'ArrowRight'), async () => (await saved()).overlay.speed !== speed, true)
+    await works('듣기 방식', () => page.getByLabel('음성 인식', { exact: true }).selectOption('local'), async () => (await saved()).app.sttEngine, 'local')
+    await works('듣기 모델이 없으면 고급이 펼쳐진다', async () => {}, () => page.getByRole('button', { name: /음성 실행 환경/ }).getAttribute('aria-expanded'), 'true')
+    await works('파이썬', press('Python 경로 선택'), async () => (await saved()).app.voicePython, `${files}\\python.exe`)
+    await works('추가 코드 폴더', press('추가 모듈 폴더 선택'), async () => (await saved()).app.voiceExtraPath, files)
+    await works('모델 폴더', press('모델 폴더 선택'), async () => (await saved()).app.voiceModelDir, files)
+    await works('화자 이름', write('화자', 'tester'), async () => (await saved()).app.voiceSpeaker, 'tester')
+    await works('듣기 계산 방식', () => page.getByLabel('연산 정밀도').selectOption('float16'), async () => (await saved()).app.sttComputeType, 'float16')
+    await works('듣기 모델 폴더', press('음성 인식 모델 폴더 선택'), async () => (await saved()).app.sttModelDir, files)
+
+    await category('ai')
+    await works('일일 AI 요청 한도', write('일일 AI 요청 한도', '321'), async () => (await engine()).usage.daily_call_limit, 321)
+    // 범위를 벗어난 값은 저장하지 않고 이유를 보인 뒤 되돌린다.
+    await write('일일 AI 요청 한도', '999999')(); await sleep(400)
+    check('잘못된 상한은 저장하지 않는다', (await engine()).usage.daily_call_limit === 321
+      && await page.getByLabel('일일 AI 요청 한도', { exact: true }).inputValue() === '321')
+    await works('기억 검색 모델 상태', async () => {}, () => page.getByTestId('models').count(), 1)
+    // 모델에 묻는 호출은 막아 두고(실제 API를 부르지 않는다) 버튼이 결과를 보이는지만 본다.
+    await app.evaluate(() => {
+      const real = globalThis.fetch
+      globalThis.asked = 0
+      globalThis.fetch = (url, init) => {
+        if (new URL(String(url)).hostname !== 'api.openai.com') return real(url, init) // 엔진과의 통신은 그대로 둔다.
+        globalThis.asked += 1
+        return Promise.resolve(new Response('{}', { status: 401 }))
+      }
+    })
+    await works('API 키 저장', async () => { await page.getByLabel('API 키', { exact: true }).fill('sk-e2e-not-a-real-key'); await press('저장')() },
+      async () => (await saved()).app.hasKey, true)
+    await works('연결 확인', press('연결 테스트'), () => page.getByText('API 키가 올바르지 않아요').count(), 1)
+    check('연결 확인은 가짜로 바꾼 곳에만 물었다', await app.evaluate(() => globalThis.asked) === 1)
+    await works('모델 ID 저장', async () => { await page.getByLabel('모델 ID', { exact: true }).fill('e2e-model'); await press('저장')() },
+      async () => (await saved()).app.model, 'e2e-model')
+    await works('키 지우기', press('API 키 삭제'), async () => (await saved()).app.hasKey, false)
+    await page.locator('.app[data-connected="true"]').waitFor({ timeout: 60_000 })
+
+    await category('data')
+    // 압축은 느린 PC에서 몇 초 걸린다. 화면이 끝났다고 하거나 이유를 보일 때까지 기다린 뒤 파일을 본다.
+    const exports = async (name, pattern) => {
+      const row = page.locator('.srow', { has: page.getByRole('button', { name, exact: true }) })
+      const asked = await app.evaluate(() => globalThis.saves)
+      const from = Date.now()
+      await press(name)()
+      // 진행이 보이는 동안 한 번 더 눌러 본다. 데이터 내보내기는 금방 끝나서 보이지 않을 수 있다.
+      const busy = await row.getByText('내보내는 중…').waitFor({ timeout: 1000 }).then(() => true, () => false)
+      if (busy) await row.getByRole('button').evaluate((button) => { if (button.getAttribute('aria-disabled') === 'true') button.click() })
+      await row.getByText('내보냈어요.').or(row.getByRole('alert')).waitFor({ timeout: 30_000 }).catch(() => {})
+      const shown = await row.innerText()
+      const saves = await app.evaluate(() => globalThis.saves) - asked
+      const file = readdirSync(files).find((entry) => pattern.test(entry))
+      check(`파일로 저장된다: ${name}`, shown.includes('내보냈어요.') && !!file && statSync(join(files, file)).size > 0,
+        JSON.stringify({ ms: Date.now() - from, file: file ?? null, shown }))
+      check(`내보내는 동안 다시 눌리지 않는다: ${name}`, saves === 1, `저장 창 ${saves}번`)
+      return busy
+    }
+    await exports('데이터 내보내기', /^companion-data-.*json$/)
+    check('진단 정보를 압축하는 동안 진행이 보인다', await exports('진단 정보 내보내기', /^companion-diagnostics-.*zip$/))
+    // 저장하지 못하는 곳이면 됐다고 하지 않고 이유를 보인다.
+    await app.evaluate(({ dialog }, dir) => {
+      const real = dialog.showSaveDialog
+      dialog.showSaveDialog = async () => { dialog.showSaveDialog = real; return { canceled: false, filePath: `${dir}\\none\\x.zip` } }
+    }, files)
+    await press('진단 정보 내보내기')()
+    check('내보내지 못하면 이유가 보인다', await page.getByRole('alert').filter({ hasText: '진단 정보를 내보내지 못했어요' })
+      .waitFor({ timeout: 30_000 }).then(() => true, () => false))
+    await works('데이터 폴더 열기', press('데이터 폴더 열기'), opened, data)
+    await press('모든 데이터 삭제')()
+    const wipe = page.locator('dialog').getByRole('button', { name: '삭제', exact: true })
+    check('모두 지우기는 문구를 넣기 전에 눌리지 않는다', await wipe.isDisabled())
+    check('위험한 확인 창은 취소에 초점을 둔다', await page.evaluate(() => document.activeElement?.textContent.trim()) === '취소')
+    await page.getByLabel(/확인하려면/).fill('모든 데이터 삭제')
+    check('문구를 넣으면 눌린다', await wipe.isEnabled() && await page.getByLabel('API 키도 삭제하고 첫 설정부터 다시 시작').count() === 1)
+    await page.keyboard.press('Escape')
+
+    await category('info')
+    await works('새 버전 확인', press('업데이트 확인'), async () => (await opened()).startsWith('https://github.com/'), true)
+    await press('오픈소스 및 글꼴 라이선스')()
+    check('버전, AI 안내, 라이선스가 있다', await page.getByText(/^버전 /).count() > 0 && await page.getByText('AI가 생성해요').count() === 1
+      && await page.getByText('Pretendard 글꼴').isVisible())
+  }
+
+  /** 창 크기마다 넘침, 이름표, 키보드를 본다. */
+  const layoutHolds = async () => {
+    /** 보이는 요소가 창이나 자기 칸을 옆으로 넘는지. 옆으로 미는 탭과 말줄임은 뺀다. */
+    const spills = () => page.evaluate(() => [...document.querySelectorAll('.app *')].filter((el) => {
+      const box = el.getBoundingClientRect()
+      return box.width > 0 && el.checkVisibility({ visibilityProperty: true }) && box.right > innerWidth + 1 && !el.closest('.tabbar, .visually-hidden')
+    }).map((el) => el.className || el.tagName).slice(0, 5))
+    const nameless = () => page.evaluate(() => [...document.querySelectorAll('button, input, select, textarea, [role=switch]')].filter((el) =>
+      el.checkVisibility({ visibilityProperty: true }) && !(el.getAttribute('aria-label') || el.labels?.length || el.getAttribute('aria-labelledby') || el.textContent.trim()))
+      .map((el) => el.outerHTML.slice(0, 80)))
+    const wide = async (tag) => {
+      await sleep(150)
+      const info = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth])
+      const over = await spills(); const bare = await nameless()
+      check(`${tag}: 넘침 없음`, info[0] <= info[1] && over.length === 0, JSON.stringify([info, over]))
+      check(`${tag}: 이름 없는 컨트롤 없음`, bare.length === 0, bare.join(' '))
+    }
+    for (const [name, w, h, zoom] of [['1100', 1100, 728, 1], ['720', 720, 700, 1], ['719', 719, 700, 1], ['420', 420, 760, 1], ['200%', 1440, 900, 2]]) {
+      await setView(w, h, zoom); await sleep(300)
+      const narrow = w / zoom < 720
+      const back = async () => { const button = page.locator('.detail button[aria-label="뒤로"]:visible'); if (await button.count()) await button.first().click() }
+      await go('설정')
+      if (narrow) check(`${name}: 설정은 분류부터 보인다`, await page.locator('[data-page="general"]').isVisible() && !(await page.locator('.screen .detail').isVisible()))
+      for (const id of ['general', 'notify', 'voice', 'ai', 'data', 'info']) {
+        await category(id); await wide(`${name} 설정 ${id}`)
+        if (narrow) await back()
+      }
+      await go('통화'); await wide(`${name} 통화`)
+      await go('친구'); await back(); await back()
+      await page.locator('[data-friend="c:liria"]').click(); await wide(`${name} 프로필`)
+      await page.getByRole('button', { name: '기억', exact: true }).click(); await wide(`${name} 기억 서랍`); await back()
+      await page.getByRole('button', { name: '대화 기록', exact: true }).click(); await wide(`${name} 기록`); await back()
+      await go('채팅'); await wide(`${name} 채팅`)
+    }
+    // 키보드만으로: 분류를 화살표로 옮기고, 메뉴를 열고 닫으면 열었던 버튼으로 돌아온다.
+    await setView(1100, 728); await go('설정')
+    await page.locator('[data-page="general"]').focus()
+    await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await sleep(150)
+    check('분류를 키보드로 고른다', await page.locator('.screen .detail h1').textContent() === '알림')
+    await go('채팅')
+    const opener = page.locator('.stack.room[data-active="true"]').getByRole('button', { name: '채팅방 메뉴' })
+    await sleep(300) // 방이 보이면 입력칸이 초점을 가져간다.
+    await opener.focus(); await page.keyboard.press('Enter'); await sleep(100)
+    check('메뉴를 열면 첫 항목에 초점', await page.evaluate(() => document.activeElement?.textContent.trim()) === '검색')
+    await page.keyboard.press('ArrowDown')
+    check('메뉴를 화살표로 옮긴다', await page.evaluate(() => document.activeElement?.textContent.trim()) === '대화 기록')
+    await page.keyboard.press('Escape'); await sleep(100)
+    check('메뉴를 닫으면 초점이 돌아온다', await opener.evaluate((el) => el === document.activeElement))
   }
 
   // ---- 1. 밝은 테마 1280×800, 전체 흐름 ----
@@ -111,7 +299,7 @@ try {
   await sleep(800)
   const presence = await page.locator('[data-testid="presence"]').textContent().catch(() => '')
   await go('통화'); await sleep(400); await shot('light', 'calls-empty')
-  check('통화 빈 상태가 통화 걸기를 안내', await page.locator('.calls-empty button.primary').count() === 1)
+  check('통화 빈 상태가 통화 걸기를 안내', await page.locator('[data-testid="calls-empty"] button.primary').count() === 1)
   await go('피드'); await page.locator('.post').nth(1).waitFor({ timeout: 30_000 }); await sleep(800); await shot('light', 'feed')
   const post = page.locator('.post').nth(1)
   await post.scrollIntoViewIfNeeded()
@@ -230,10 +418,10 @@ try {
   await openProfile()
   const refused = await rename('캐릭터 이름', '마르타')
   check('주변 사람 이름은 거부하고 되돌린다', refused !== '마르타'
-    && await page.getByText('주변 사람 이름과 같아요').count() === 1, refused)
+    && await page.getByText('다른 등장인물이 사용 중인 이름이에요').count() === 1, refused)
   await rename('캐릭터 이름', '지호')
   await shot('light', 'profile-renamed')
-  await go('설정'); await page.getByRole('tab', { name: '일반' }).click()
+  await go('설정'); await category('general')
   await rename('앱 이름', '우리 집')
   await named('바꾼 직후')
   await shot('light', 'chat-renamed')
@@ -250,17 +438,20 @@ try {
     && await page.getByRole('button', { name: '영상 통화' }).count() === 0)
   await shot('light', 'focus-chat')
   await page.keyboard.press('Control+3'); await sleep(300)
-  check('통화 화면에 영상 통화가 없다', await page.locator('.calls').count() === 1
-    && await page.locator('.calls').getByText('영상 통화').count() === 0)
+  check('통화 화면에 영상 통화가 없다', await page.locator('.screen .pane-head h1').textContent() === '통화'
+    && await page.locator('.screen').getByText('영상 통화').count() === 0)
   await shot('light', 'focus-calls')
   await page.keyboard.press('Control+4'); await sleep(500)
-  check('Ctrl+4는 설정', await page.locator('main > header h1').textContent() === '설정')
-  for (const tab of ['일반', '목소리·팩', '정보']) {
-    await page.getByRole('tab', { name: tab }).click(); await sleep(400)
+  check('Ctrl+4는 설정', await page.locator('.screen .listpane h1').textContent() === '설정')
+  for (const tab of ['general', 'notify', 'voice', 'ai', 'data', 'info']) {
+    await category(tab); await sleep(300)
     const text = await page.locator('main').innerText()
     check(`설정 ${tab}에 감춘 기능 이름이 없다`, !/같이 있기|놀러 가기|피드|SNS|새 글을|영상 통화/.test(text))
     await shot('light', `focus-settings-${tab}`)
   }
+  await settingsWork()
+  await layoutHolds()
+  await setView(1280, 800)
   check('같이 있기 단축키를 잡지 않는다', await app.evaluate(({ globalShortcut }) =>
     ['Control+Alt+S', 'Control+Alt+H', 'Control+Alt+Space'].every((key) => !globalShortcut.isRegistered(key))))
   const refusals = await page.evaluate(async () => {
@@ -283,7 +474,7 @@ try {
   const addrow = page.locator('.addrow', { hasText: '지우' })
   await addrow.waitFor({ timeout: 60_000 })
   // 대화 시작 카드(.intro)의 여백과 가운데 정렬이 섞이면 안 된다.
-  check('친구 추가 줄의 소개는 이름 아래 왼쪽에 붙는다', await addrow.locator('.text > span').nth(1).evaluate((el) => {
+  check('친구 추가 줄의 소개는 이름 아래 왼쪽에 붙는다', await addrow.locator('.item-text .sub').evaluate((el) => {
     const style = getComputedStyle(el)
     return style.textAlign !== 'center' && style.paddingTop === '0px' && style.marginBottom === '0px'
   }))
@@ -294,34 +485,34 @@ try {
   check('사진이 없는 친구는 첫 글자와 색', await page.locator('.who .avatar[data-tone]:not([data-tone="0"])').count() === 1)
   // 쓰던 글은 방마다 남는다.
   await active().getByLabel('메시지 입력').fill('지우에게 쓰던 말')
-  await page.locator('.roomrow[data-room="c:liria"]').click()
+  await page.locator('.item[data-room="c:liria"]').click()
   check('다른 방의 입력칸에는 그 글이 없다', await active().getByLabel('메시지 입력').inputValue() === '')
   await active().getByLabel('메시지 입력').fill('리리아에게 쓰던 말')
   await page.keyboard.press('Control+Tab'); await sleep(400)
   check('Ctrl+Tab으로 방을 옮긴다', await page.locator('.who h1').textContent() === '지우')
   check('쓰던 글이 남는다', await active().getByLabel('메시지 입력').inputValue() === '지우에게 쓰던 말')
   // 키보드로 목록에서 방 열기.
-  await page.locator('.roomrow[data-room="c:liria"]').focus()
+  await page.locator('.item[data-room="c:liria"]').focus()
   await page.keyboard.press('Enter'); await sleep(400)
   check('목록에서 Enter로 연다', await page.locator('.who h1').textContent() === '지호')
-  check('목록의 화면 낭독기 이름', /지우/.test(await page.locator('.roomrow[data-room="c:jiwoo"]').getAttribute('aria-label') ?? ''))
+  check('목록의 화면 낭독기 이름', /지우/.test(await page.locator('.item[data-room="c:jiwoo"]').getAttribute('aria-label') ?? ''))
   // 말이 있는 방에서 메뉴가 말풍선에 가리지 않고 눌린다.
   const covered = () => page.locator('.menu [role="menuitem"], .menu button').evaluateAll((items) => items.filter((item) => {
     const box = item.getBoundingClientRect()
     return !item.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
   }).map((item) => item.textContent))
-  await active().getByRole('button', { name: '방 메뉴' }).click()
+  await active().getByRole('button', { name: '채팅방 메뉴' }).click()
   check('방 메뉴의 항목이 가려지지 않는다', (await covered()).length === 0)
   await page.keyboard.press('Escape')
-  await page.locator('.roomrow[data-room="c:jiwoo"]').click({ button: 'right' })
+  await page.locator('.item[data-room="c:jiwoo"]').click({ button: 'right' })
   check('채팅 목록의 오른쪽 클릭 메뉴가 가려지지 않는다', (await covered()).length === 0)
   await page.locator('.menu-backdrop').click({ position: { x: 5, y: 5 } })
   // 보낸 직후 방을 옮기면 답은 그 방에 온다.
-  await page.locator('.roomrow[data-room="c:jiwoo"]').click()
+  await page.locator('.item[data-room="c:jiwoo"]').click()
   await active().getByLabel('메시지 입력').fill('지우만 받는 말')
   await active().getByLabel('메시지 입력').press('Enter')
-  await page.locator('.roomrow[data-room="c:liria"]').click()
-  const unreadRow = page.locator('.roomrow[data-room="c:jiwoo"] .count')
+  await page.locator('.item[data-room="c:liria"]').click()
+  const unreadRow = page.locator('.item[data-room="c:jiwoo"] .badge')
   await unreadRow.waitFor({ timeout: 60_000 })
   check('다른 방의 답은 안 읽음으로 센다', await unreadRow.textContent() !== '0')
   check('보던 방은 바뀌지 않는다', await page.locator('.who h1').textContent() === '지호')
@@ -330,15 +521,16 @@ try {
   await sleep(1000)
   check('돌아온 방은 끝을 보여 준다', await gap() < 8)
   await sleep(500); await shot('light', 'two-list-and-room')
-  await page.locator('.roomrow[data-room="c:jiwoo"]').click()
+  await page.locator('.item[data-room="c:jiwoo"]').click()
   await unreadRow.waitFor({ state: 'detached' })
   await shot('light', 'two-room-jiwoo')
   await go('친구'); await sleep(500); await shot('light', 'two-friends')
   await page.locator('[data-friend="c:jiwoo"]').click(); await sleep(700); await shot('light', 'two-profile')
-  await page.getByRole('button', { name: '기억 서랍' }).click()
-  await page.getByLabel('직접 적어 넣기').fill('고수는 못 먹는다')
-  await page.getByRole('button', { name: '적기' }).click()
-  await page.getByText('직접 적음').first().waitFor({ timeout: 30_000 })
+  await page.getByRole('button', { name: '기억', exact: true }).click()
+  await page.getByRole('button', { name: '기억 추가' }).click()
+  await page.getByLabel('추가할 기억').fill('고수는 못 먹는다')
+  await page.getByRole('button', { name: '추가', exact: true }).click()
+  await page.getByText('직접 추가').first().waitFor({ timeout: 30_000 })
   await shot('light', 'two-drawer')
   check('기억은 그 친구의 것', await page.locator('.drawer').getByText('고수는 못 먹는다').count() === 1)
   // 좁은 창: 한 칸씩, 방에 뒤로 가기.
@@ -350,12 +542,12 @@ try {
   await fits('좁은 창')
   await setView(1280, 800)
   await page.emulateMedia({ colorScheme: 'dark' })
-  await page.locator('.roomrow[data-room="c:jiwoo"]').click(); await sleep(500); await shot('dark', 'two-list-and-room')
+  await page.locator('.item[data-room="c:jiwoo"]').click(); await sleep(500); await shot('dark', 'two-list-and-room')
   await page.emulateMedia({ colorScheme: 'light' })
   // 친구 삭제: 수를 보여 주고 지운다.
   await page.locator('.who .to-profile').click()
   await page.getByRole('button', { name: '친구 삭제' }).click()
-  await page.getByText(/말 \d+개와 기억 \d+개를/).waitFor({ timeout: 30_000 })
+  await page.getByText(/메시지 \d+개와 기억 \d+개가/).waitFor({ timeout: 30_000 })
   await shot('light', 'two-remove')
   await page.locator('dialog').getByRole('button', { name: '친구 삭제' }).click()
   // 지운 뒤에는 친구 화면으로 간다. 그 화면이 뜬 다음에 센다.

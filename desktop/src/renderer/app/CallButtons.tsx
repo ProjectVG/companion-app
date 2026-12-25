@@ -4,7 +4,9 @@ import { CALL_BLOCK_TEXT, type CallBlock } from '../../shared/call'
 import type { MainState } from '../../shared/ipc'
 import { josa } from '../../shared/names'
 import { Confirm } from '../shared/ui/Confirm'
-import { Icon } from '../shared/ui/Icon'
+import { Button, IconButton } from '../shared/ui/Button'
+import { Strip } from '../shared/ui/Pane'
+import type { SettingsPage } from './study/SettingsScreen'
 
 export interface Dial {
   call(roomId: string, video: boolean): void
@@ -45,7 +47,7 @@ export function useDial(state: MainState | null): Dial {
 export function problemText(dial: Dial, state: MainState): string {
   if (!dial.problem) return ''
   const partner = state.rooms[state.call.roomId]?.name
-  if (dial.problem.reason === 'busy' && partner) return `지금 ${josa(partner, '과/와')} 통화 중이에요. 끊고 다시 걸어 주세요`
+  if (dial.problem.reason === 'busy' && partner) return `지금 ${josa(partner, '과/와')} 통화 중이에요. 종료한 후 다시 걸어 주세요`
   return CALL_BLOCK_TEXT[dial.problem.reason]
 }
 
@@ -54,35 +56,46 @@ export function SleepConfirm({ dial, state }: { dial: Dial; state: MainState }) 
   if (!dial.asking) return null
   const name = state.rooms[dial.asking.roomId]?.name ?? ''
   return (
-    <Confirm title={`${josa(name, '이/가')} 자고 있을 시간이에요. 그래도 걸까요?`} confirm="걸기" onCancel={dial.cancel} onConfirm={dial.confirm}>
-      <p>자다가 받으면 조금 졸린 목소리예요.</p>
+    <Confirm kind="primary" title={`${josa(name, '이/가')} 자고 있을 시간이에요. 전화를 걸까요?`} confirm="전화 걸기" onCancel={dial.cancel} onConfirm={dial.confirm}>
+      <p>전화를 받으면 졸린 목소리로 말할 수 있어요.</p>
     </Confirm>
   )
 }
 
-export function CallButtons({ dial, state, roomId, onSettings }: {
-  dial: Dial; state: MainState; roomId: string; onSettings: () => void
+/** 이유를 풀 수 있는 설정 쪽. */
+const FIXES: Partial<Record<Exclude<CallBlock, ''>, { page: SettingsPage; label: string }>> = {
+  voice_off: { page: 'voice', label: '음성 설정 열기' },
+  stt_missing: { page: 'voice', label: '음성 설정 열기' },
+  key_missing: { page: 'ai', label: 'AI 연결 열기' },
+}
+
+/** 전화를 걸지 못한 이유. 머리 아래 띠로 보인다. roomId가 없으면 어느 방에서 걸었든 보인다. */
+export function DialProblem({ dial, state, roomId, onSettings }: {
+  dial: Dial; state: MainState; roomId?: string; onSettings: (page: SettingsPage) => void
 }) {
-  // 메모리가 모자라면 버튼을 끄고 이유를 보여 준다. 다른 이유는 누르면 알려 준다.
-  const short = state.call.blocked === 'vram'
-  const problem = dial.problem?.roomId === roomId ? dial.problem.reason : ''
+  if (!dial.problem || (roomId !== undefined && dial.problem.roomId !== roomId)) return null
+  const fix = FIXES[dial.problem.reason]
   return (
-    <div className="row call-buttons">
-      <button type="button" className="quiet iconbtn" disabled={short} aria-label="음성 통화"
-        title={short ? CALL_BLOCK_TEXT.vram : '음성 통화'} onClick={() => dial.call(roomId, false)}><Icon name="phone" size={20} /></button>
+    <Strip tone="warn" testId="dial-problem" actions={(
+      <>
+        <Button kind="quiet" onClick={dial.dismiss}>닫기</Button>
+        {fix && <Button kind="primary" onClick={() => { dial.dismiss(); onSettings(fix.page) }}>{fix.label}</Button>}
+      </>
+    )}>{problemText(dial, state)}</Strip>
+  )
+}
+
+export function CallButtons({ dial, state, roomId }: { dial: Dial; state: MainState; roomId: string }) {
+  // 메모리가 모자라면 흐리게 두고, 눌렀을 때 이유를 알려 준다(다른 이유와 같다).
+  const short = state.call.blocked === 'vram' || undefined
+  return (
+    <>
+      <IconButton icon="phone" label="음성 통화" title={short ? CALL_BLOCK_TEXT.vram : '음성 통화'} aria-disabled={short}
+        onClick={() => dial.call(roomId, false)} />
       {state.features.video && (
-        <button type="button" className="quiet iconbtn" disabled={short} aria-label="영상 통화"
-          title={short ? CALL_BLOCK_TEXT.vram : '영상 통화'} onClick={() => dial.call(roomId, true)}><Icon name="video" size={20} /></button>
+        <IconButton icon="video" label="영상 통화" title={short ? CALL_BLOCK_TEXT.vram : '영상 통화'} aria-disabled={short}
+          onClick={() => dial.call(roomId, true)} />
       )}
-      {short && <span className="note">{CALL_BLOCK_TEXT.vram}</span>}
-      {problem && problem !== 'vram' && (
-        <span className="note" role="status">
-          {problemText(dial, state)}
-          {(problem === 'voice_off' || problem === 'stt_missing' || problem === 'key_missing') && (
-            <button type="button" className="quiet" onClick={() => { dial.dismiss(); onSettings() }}>설정 열기</button>
-          )}
-        </span>
-      )}
-    </div>
+    </>
   )
 }

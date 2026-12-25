@@ -42,7 +42,7 @@ describe('날짜 구분선 (M3)', () => {
 
 describe('아이콘', () => {
   it('모든 모양이 SVG 요소이고 비어 있지 않다', () => {
-    for (const [name, inner] of Object.entries(ICONS)) expect(inner, name).toMatch(/^<(path|rect|circle|line|polyline)/)
+    for (const [name, inner] of Object.entries(ICONS)) expect(inner, name).toMatch(/^<(path|rect|circle|line|polyline|ellipse)/)
   })
 })
 

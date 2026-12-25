@@ -3,7 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import type { EngineEvent, SearchHit } from '../../../shared/engine-types'
 import type { MainState } from '../../../shared/ipc'
 import { PRIMARY_ROOM, type Room } from '../../../shared/rooms'
+import { Button, IconButton } from '../../shared/ui/Button'
 import { Confirm } from '../../shared/ui/Confirm'
+import { atPointer, Menu, type MenuAt } from '../../shared/ui/Menu'
+import { Strip } from '../../shared/ui/Pane'
 import { josa } from '../../../shared/names'
 import { useNames } from '../../shared/names'
 import { statusText } from '../profile'
@@ -18,18 +21,18 @@ const PAGE = 100
 
 /** 원인을 알려 줄 수 있는 시작 실패(E13). 나머지는 "(이름)을 부르지 못했어요". 새 버전이 필요한 것 말고는 다시 시도. */
 const ENGINE_FAILURES: Record<string, string> = {
-  schema_too_new: '더 새 버전의 앱이 만든 데이터예요. 새 버전을 설치해 주세요.',
-  migration_failed: '예전 대화를 옮기지 못했어요. 원래 대화는 그대로 있어요.',
+  schema_too_new: '최신 버전의 앱에서 만든 데이터예요. 앱을 업데이트해 주세요.',
+  migration_failed: '이전 대화를 변환하지 못했어요. 기존 대화는 그대로 보관돼 있어요.',
 }
 
 const FAILURES: Record<string, string> = {
-  missing_api_key: 'API 키가 없어요. 설정에서 넣어 주세요.',
-  quota_exceeded: 'API 사용 한도를 다 썼어요.',
-  daily_call_limit_reached: '오늘 쓸 수 있는 호출 수를 다 썼어요. 내일 이어 갈 수 있어요.',
-  rate_limited: '요청이 몰렸어요. 잠시 뒤에 다시 만들게요.',
-  network: '인터넷에 연결할 수 없어요. 연결되면 다시 만들게요.',
-  storage_full: '저장 공간이 부족해요.',
-  model_unavailable: '답을 만드는 모델이 연결되지 않았어요.',
+  missing_api_key: 'API 키가 없어요. 설정에서 입력해 주세요.',
+  quota_exceeded: 'API 사용 한도를 초과했어요. OpenAI 계정을 확인해 주세요.',
+  daily_call_limit_reached: '일일 AI 요청 한도에 도달했어요. 내일 다시 대화할 수 있어요.',
+  rate_limited: '요청이 많아 답장이 지연되고 있어요. 자동으로 다시 시도해요.',
+  network: '인터넷에 연결할 수 없어요. 연결되면 자동으로 다시 시도해요.',
+  storage_full: '저장 공간이 부족해요. 여유 공간을 확보한 후 다시 시도해 주세요.',
+  model_unavailable: 'AI 모델에 연결되지 않았어요. AI 연결 설정을 확인해 주세요.',
 }
 
 const NO_PHOTOS: MainState['pack']['photos'] = {}
@@ -50,7 +53,6 @@ export function ChatScreen({ state, room, active, find, profile, jump, onMemory,
   onSettings: () => void
 }) {
   const conv = window.companion.conv!
-  const { character } = useNames()
   const roomId = room.id
   const epoch = room.conversation.sessionEpoch
   const [events, setEvents] = useState<EngineEvent[]>([])
@@ -61,9 +63,8 @@ export function ChatScreen({ state, room, active, find, profile, jump, onMemory,
   const [notice, setNotice] = useState('')
   const [highlight, setHighlight] = useState<number | null>(null)
   const [searching, setSearching] = useState(false)
-  const [menu, setMenu] = useState<{ message: ChatMessage; x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<{ message: ChatMessage; at: MenuAt } | null>(null)
   const [removing, setRemoving] = useState<ChatMessage | null>(null)
-  const opener = useRef<HTMLElement | null>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
   const [openBundles, setOpenBundles] = useState<ReadonlySet<string>>(new Set())
   const loadingOlder = useRef(false)
@@ -218,16 +219,9 @@ export function ChatScreen({ state, room, active, find, profile, jump, onMemory,
   function openMenu(message: ChatMessage, event: MouseEvent) {
     event.preventDefault()
     if (message.redacted) return
-    opener.current = event.currentTarget as HTMLElement
-    setMenu({ message, x: event.clientX, y: event.clientY })
+    ;(event.currentTarget as HTMLElement).focus() // 닫으면 이 말로 초점이 돌아온다.
+    setMenu({ message, at: atPointer(event) })
   }
-
-  // 메뉴를 닫으면 열었던 말로 초점을 돌려준다(다른 화면이나 확인 창이 떴으면 아무 일도 없다).
-  useEffect(() => {
-    if (menu) return
-    opener.current?.focus()
-    opener.current = null
-  }, [menu])
 
   async function remove(message: ChatMessage) {
     const result = await conv.remove(roomId, message.seq)
@@ -236,36 +230,29 @@ export function ChatScreen({ state, room, active, find, profile, jump, onMemory,
   }
 
   const failed = status.failed
+  /** 설정에서 풀 수 있는 이유. */
+  const fixable = ['auth_failed', 'missing_api_key', 'model_unavailable', 'model_not_found'].includes(failed?.detail ?? '')
   return (
     <section className="chat" aria-label="메시지">
       {state.engine.phase === 'failed' && (
-        <div className="banner error" role="alert">
-          <span>{ENGINE_FAILURES[state.engine.detail ?? ''] ?? `${josa(character, '을/를')} 부르지 못했어요.`}</span>
-          {state.engine.detail === 'schema_too_new'
-            ? <button type="button" onClick={() => void window.companion.study!.request({ op: 'releases.open' })}>
-                새 버전 확인
-              </button>
-            : <button type="button" onClick={() => void window.companion.models!.restartEngine()}>다시 시도</button>}
-        </div>
+        <Strip tone="error" actions={state.engine.detail === 'schema_too_new'
+          ? <Button kind="primary" onClick={() => void window.companion.study!.request({ op: 'releases.open' })}>업데이트 확인</Button>
+          : <Button kind="primary" onClick={() => void window.companion.models!.restartEngine()}>다시 시도</Button>}>
+          {ENGINE_FAILURES[state.engine.detail ?? ''] ?? '채팅을 시작하지 못했어요. 다시 시도해 주세요.'}
+        </Strip>
       )}
       {failed && (
-        <div className="banner warn" role="alert" data-testid="reply-failed">
-          <span>{failed.detail === 'auth_failed' ? `API 키를 확인해 주세요. ${character}의 답을 만들 수 없어요.`
-            : FAILURES[failed.detail ?? ''] ?? `${character}의 답을 만들지 못했어요.`}</span>
-          {['auth_failed', 'missing_api_key', 'model_unavailable', 'model_not_found'].includes(failed.detail ?? '') && (
-            <button type="button" onClick={onSettings}>설정 열기</button>
-          )}
-          {failed.retryable && (
-            <button type="button" onClick={() => void conv.retry(roomId, failed.turnId, failed.attempt)}>다시 시도</button>
-          )}
-        </div>
+        <Strip tone="error" testId="reply-failed" actions={(
+          <>
+            {failed.retryable && (
+              <Button kind={fixable ? undefined : 'primary'} onClick={() => void conv.retry(roomId, failed.turnId, failed.attempt)}>다시 시도</Button>
+            )}
+            {fixable && <Button kind="primary" onClick={onSettings}>설정 열기</Button>}
+          </>
+        )}>{failed.detail === 'auth_failed' ? 'API 키가 올바르지 않아 답장을 받을 수 없어요. 키를 확인해 주세요.'
+          : FAILURES[failed.detail ?? ''] ?? '답장을 불러오지 못했어요.'}</Strip>
       )}
-      {notice && (
-        <div className="banner" role="status">
-          <span>{notice}</span>
-          <button type="button" className="quiet" onClick={() => setNotice('')}>닫기</button>
-        </div>
-      )}
+      {notice && <Strip tone="info" actions={<Button kind="quiet" onClick={() => setNotice('')}>닫기</Button>}>{notice}</Strip>}
       {searching && (
         <SearchBar roomId={roomId} onJump={jumpTo} onDate={jumpToDate} onClose={() => { setSearching(false); setHighlight(null) }} />
       )}
@@ -283,23 +270,12 @@ export function ChatScreen({ state, room, active, find, profile, jump, onMemory,
       <div className="visually-hidden" aria-live="polite">{lastSeoha && liveAfter !== null && lastSeoha.seq > liveAfter ? lastSeoha.text : ''}</div>
       <Composer ref={composer} draft={draft} onDraft={changeDraft} onSend={send} />
       {menu && (
-        <>
-          <div className="menu-backdrop" onClick={() => setMenu(null)} />
-          <div className="menu" role="menu" style={{ left: menu.x, top: menu.y }}>
-            <button type="button" role="menuitem" className="quiet" autoFocus onClick={() => {
-              void navigator.clipboard.writeText(menu.message.text)
-              setMenu(null)
-            }}>복사</button>
-            <button type="button" role="menuitem" className="quiet" onClick={() => {
-              onMemory(menu.message.seq)
-              setMenu(null)
-            }}>이 말 기억 보기</button>
-            <button type="button" role="menuitem" className="quiet" onClick={() => {
-              setRemoving(menu.message)
-              setMenu(null)
-            }}>지우기</button>
-          </div>
-        </>
+        <Menu at={menu.at} onClose={() => setMenu(null)} items={[
+          { label: '복사', icon: 'copy', onSelect: () => void navigator.clipboard.writeText(menu.message.text) },
+          { label: '관련 기억 보기', icon: 'brain', onSelect: () => onMemory(menu.message.seq) },
+          null,
+          { label: '삭제…', icon: 'trash-2', danger: true, onSelect: () => setRemoving(menu.message) },
+        ]} />
       )}
       {removing && <ConfirmRemove message={removing} onCancel={() => setRemoving(null)} onConfirm={() => void remove(removing)} />}
     </section>
@@ -321,15 +297,15 @@ function SearchBar({ roomId, onJump, onDate, onClose }: {
         if (!query.trim()) return
         void window.companion.conv!.search(roomId, query).then((result) => setHits(result.ok ? result.data : []))
       }}>
-        <input value={query} autoFocus aria-label="찾을 말" placeholder="지난 말 찾기"
+        <input value={query} autoFocus aria-label="검색어" placeholder="대화 내용 검색"
           onChange={(event) => setQuery(event.target.value)} />
-        <button type="submit">찾기</button>
+        <Button type="submit">검색</Button>
         <input type="date" aria-label="날짜로 이동" onChange={(event) => event.target.value && onDate(event.target.value)} />
-        <button type="button" className="quiet" onClick={onClose}>닫기</button>
+        <IconButton icon="x" label="닫기" size={18} onClick={onClose} />
       </form>
       {hits && (
         <ul data-testid="search-hits">
-          {hits.length === 0 && <li className="empty">찾는 말이 없어요.</li>}
+          {hits.length === 0 && <li className="empty">검색 결과가 없어요.</li>}
           {hits.map((hit) => (
             <li key={hit.seq}>
               <button type="button" className="quiet" onClick={() => onJump(hit)}>
@@ -348,9 +324,9 @@ function ConfirmRemove({ message, onCancel, onConfirm }: {
 }) {
   const { character } = useNames()
   return (
-    <Confirm title="이 말을 지울까요?" confirm="지우기" onCancel={onCancel} onConfirm={onConfirm}>
-      <p>{message.from === 'seoha' ? `${josa(character, '이/가')} 이 답에서 보낸 말이 모두 지워져요.` : '보낸 말의 내용이 지워져요.'} 되돌릴 수 없어요.
-        이 말에서 생긴 기억은 기억 서랍에서 따로 지워요.</p>
+    <Confirm title="메시지를 삭제할까요?" confirm="삭제" onCancel={onCancel} onConfirm={onConfirm}>
+      <p>{message.from === 'seoha' ? `${josa(character, '이/가')} 이 답장에서 보낸 메시지가 모두 삭제돼요.` : '메시지 내용이 삭제돼요.'} 복구할 수 없어요.
+        관련 기억은 기억 화면에서 따로 삭제해 주세요.</p>
     </Confirm>
   )
 }

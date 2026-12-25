@@ -5,7 +5,11 @@
 import type { CallEntry } from '../../../shared/call'
 import { PRIMARY_ROOM, toneOf, type Room } from '../../../shared/rooms'
 import { Avatar } from '../../shared/ui/Avatar'
-import { josa } from '../../../shared/names'
+import { Button, IconButton } from '../../shared/ui/Button'
+import { ListItem } from '../../shared/ui/ListItem'
+import { Empty, Loading, Strip } from '../../shared/ui/Pane'
+import type { CallHistory } from './useCalls'
+import { arrowFocus } from '../rooms/arrowFocus'
 import { Icon } from '../../shared/ui/Icon'
 import type { IconName } from '../../shared/ui/icons'
 
@@ -23,11 +27,11 @@ export function length(seconds: number): string {
   return minutes > 0 ? `${minutes}분 ${seconds % 60}초` : `${seconds}초`
 }
 
-export function describe(call: CallEntry, character: string): string {
+export function describe(call: CallEntry): string {
   if (call.status === 'missed') return '부재중 전화'
   if (call.status === 'declined') return '거절한 전화'
   const kind = call.video ? '영상 통화' : '음성 통화'
-  const who = call.direction === 'in' ? `${josa(character, '이/가')} 걸었어요` : '내가 걸었어요'
+  const who = call.direction === 'in' ? '수신' : '발신'
   if (call.status === 'active') return `${kind} 중 · ${who}`
   return `${kind} · ${length(call.duration_s)} · ${who}`
 }
@@ -38,21 +42,30 @@ function iconOf(call: CallEntry): IconName {
   return call.direction === 'in' ? 'phone-incoming' : 'phone-outgoing'
 }
 
-export function CallsScreen({ calls, rooms, profile, video, problem, onOpen, onCallBack, onFriends }: {
-  calls: CallEntry[]
+export function CallsScreen({ history, waiting, rooms, profile, video, onOpen, onCallBack, onFriends }: {
+  history: CallHistory
+  /** 엔진과 이어지기를 기다리는 중이다. 이어질 수 없으면 false. */
+  waiting: boolean
   rooms: Record<string, Room>
   /** 첫 캐릭터의 팩 사진. */
   profile: string | null
   /** 영상 통화를 쓸 수 있다. 꺼져 있으면 지난 영상 통화도 음성으로 다시 건다. */
   video: boolean
-  /** 걸 수 없는 이유(있으면 안내 문구). */
-  problem: string
   onOpen: (call: CallEntry) => void
   onCallBack: (roomId: string, video: boolean) => void
   onFriends: () => void
 }) {
+  const { unread, error, refresh } = history
+  // 친구가 하나도 없으면 읽을 기록도 없다.
+  const calls = history.calls ?? (Object.keys(rooms).length === 0 ? [] : null)
   const nameOf = (call: CallEntry) => rooms[call.roomId]?.name ?? ''
   const face = (roomId: string) => (roomId === PRIMARY_ROOM ? profile : null)
+  const retry = <Button onClick={refresh}>다시 시도</Button>
+  if (!calls) {
+    if (!error && waiting) return <Loading />
+    return <Empty title="통화 기록을 불러오지 못했어요" testId="calls-failed" action={retry}>{error || '연결되지 않았어요. 잠시 후 다시 시도해 주세요.'}</Empty>
+  }
+  const missing = unread.flatMap((roomId) => rooms[roomId]?.name ?? [])
   const groups: { label: string; calls: CallEntry[] }[] = []
   for (const call of calls) {
     const label = dayLabel(call.at)
@@ -61,40 +74,41 @@ export function CallsScreen({ calls, rooms, profile, video, problem, onOpen, onC
     else groups.push({ label, calls: [call] })
   }
   return (
-    <section className="calls" aria-label="통화 기록">
-      {problem && <p className="note problem" role="status">{problem}</p>}
-      {calls.length === 0 ? (
-        <div className="calls-empty" data-testid="calls-empty">
-          <span className="ring"><Avatar src={profile} size={96} /><span className="badge-icon"><Icon name="phone" size={18} /></span></span>
-          <h2>아직 통화한 적이 없어요</h2>
-          <p>친구에게 전화를 걸면 목소리로 이야기할 수 있어요.<br />통화 기록은 여기에 쌓여요.</p>
-          <div className="actions">
-            <button type="button" className="primary" onClick={onFriends}><Icon name="phone" size={16} />친구 고르기</button>
-          </div>
-        </div>
-      ) : groups.map((group) => (
-        <div key={group.label} className="call-group">
-          <h2>{group.label}</h2>
-          <ul>
-            {group.calls.map((call) => (
-              <li key={`${call.roomId}:${call.session_id}`} data-status={call.status} data-testid="call-entry">
-                <button type="button" className="entry" onClick={() => onOpen(call)}>
-                  <Avatar src={face(call.roomId)} name={nameOf(call)} tone={toneOf(rooms[call.roomId]?.characterId ?? '')} size={44} />
-                  <span className="text">
-                    <strong>{nameOf(call)}</strong>
-                    <span className="sub"><Icon name={iconOf(call)} size={14} />{describe(call, nameOf(call))}</span>
-                  </span>
-                  <time dateTime={call.at}>{time.format(new Date(call.at))}</time>
-                </button>
-                <button type="button" className="redial" aria-label={`${nameOf(call)}에게 ${video && call.video ? '영상 통화' : '음성 통화'} 다시 걸기`}
-                  title="다시 걸기" onClick={() => onCallBack(call.roomId, video && call.video)}>
-                  <Icon name={video && call.video ? 'video' : 'phone'} size={18} />
-                </button>
-              </li>
+    <>
+      {(error || missing.length > 0) && (
+        <Strip tone="warn" testId="calls-partial" actions={retry}>
+          {error ? `새 기록을 불러오지 못했어요. ${error}` : `${missing.join(', ')}의 통화 기록은 불러오지 못했어요.`}
+        </Strip>
+      )}
+      {calls.length === 0 ? (missing.length === 0 && (
+        <Empty title="통화 기록이 없어요" testId="calls-empty"
+          action={<Button kind="primary" large icon="phone" onClick={onFriends}>친구 선택</Button>}>
+          친구에게 음성 통화를 걸어 보세요.
+        </Empty>
+      )) : (
+        <div className="scroll">
+          <section className="column-body calls" aria-label="통화 기록" onKeyDown={arrowFocus}>
+            {groups.map((group) => (
+              <div key={group.label} className="dated">
+                <h2>{group.label}</h2>
+                <ul>
+                  {group.calls.map((call) => (
+                    <li key={`${call.roomId}:${call.session_id}`} data-status={call.status} data-testid="call-entry">
+                      <ListItem onClick={() => onOpen(call)} title={nameOf(call)}
+                        media={<Avatar src={face(call.roomId)} name={nameOf(call)} tone={toneOf(rooms[call.roomId]?.characterId ?? '')} size={44} />}
+                        sub={<><Icon name={iconOf(call)} size={14} />{describe(call)}</>} subTone={call.status === 'missed' ? 'bad' : undefined}
+                        time={<time dateTime={call.at}>{time.format(new Date(call.at))}</time>} />
+                      <IconButton icon={video && call.video ? 'video' : 'phone'} label="다시 걸기"
+                        aria-label={`${nameOf(call)}에게 ${video && call.video ? '영상 통화' : '음성 통화'} 다시 걸기`}
+                        onClick={() => onCallBack(call.roomId, video && call.video)} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </section>
         </div>
-      ))}
-    </section>
+      )}
+    </>
   )
 }
