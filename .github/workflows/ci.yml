@@ -75,6 +75,9 @@ jobs:
         working-directory: engine
         env:
           PYTHONPATH: src;vendor/memlab
+          # 러너의 기본 임시 폴더(C:)는 느려서 SQLite 시험이 디스크를 기다린다. D:의 RUNNER_TEMP를 쓴다.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: ..\.venv-engine\Scripts\python.exe -m pytest tests -q -p no:cacheprovider -rs -n auto --durations=10
 
   desktop:

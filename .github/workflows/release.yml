@@ -102,7 +102,7 @@ jobs:
           $file = Get-Item "desktop/dist/$name"
           $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
           "$hash  $name`n" | Set-Content "desktop/dist/$name.sha256" -NoNewline
-          "설치 파일 $name — $([math]::Round($file.Length / 1MB, 1)) MiB, SHA256 ``$hash``" >> $env:GITHUB_STEP_SUMMARY
+          "설치 파일 $name — $([math]::Round($file.Length / 1MB, 1)) MiB, SHA256 ``$hash``" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer
