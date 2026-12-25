@@ -3,6 +3,8 @@
 2026-12-14 · Claude Opus 5.5. [컨셉](concept.md)을 화면 값으로 옮긴다. 구현은 `desktop/src/renderer/shared/tokens.css`(CSS 변수)와 `tokens.ts`(같은 값의 TS 상수) 두 파일이 원본이다. 화면 코드에 색·크기 숫자를 직접 쓰지 않는다.
 
 > 2026-12-24부터 색·글꼴은 [miyou.md](miyou.md) 4절이 우선한다(검정 바탕과 파랑, `--sage` → `--accent`).
+>
+> 2026-12-25부터 설정 줄, 목록, 메뉴, 확인 창 같은 공용 부품과 새 토큰(`--hover`, `--line-strong`, `--h-head` 등)은 [ui-quality.md](ui-quality.md) 3.2와 3.3절이 우선한다. `--ink-faint`는 꺼짐과 장식에만 쓴다.
 
 ## 1. 두 개의 결
 
