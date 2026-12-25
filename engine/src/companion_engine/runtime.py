@@ -27,7 +27,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from . import affect as affect_model
-from . import defaults, history, pipeline
+from . import defaults, history, modelgate, pipeline
 from .character import fill_pack, FORMER_MAX, named, template_character, valid_name
 from .conversation import ConversationEngine, _rejected, _response, truncate_messages
 from .coordination import SessionGate
@@ -42,6 +42,7 @@ from .proactive import (DEFAULT_SETTINGS, TRANSCRIPT_WINDOW, WEEKDAYS_KO,  # noq
                         validate_settings)
 from .response import default_prompt, split_messages
 from .service import EventStream
+from .shared import QUIET_KEYS, Warmup
 from .telemetry import RATING_LABELS
 from .world import Pacer, Routine, is_urgent, presence_at
 from .world import dayplan, sessions
@@ -68,6 +69,9 @@ _AVAILABILITY_FIELDS = ("dnd", "locked", "fullscreen", "voice_ready")
 _OVERDUE = timedelta(minutes=10)    # 답할 시각을 이만큼 넘겼으면 꺼져 있던 것으로 본다.
 RETRY_DELAYS = (60, 300, 900)       # 일시 실패 자동 재예약(초). 그 뒤로는 마지막 값을 되풀이한다.
 MAX_SEARCH_HITS = 100
+MEMORY_TEXT_MAX = 500
+# 직접 적을 수 있는 종류(characters.md 3.2절의 칸).
+MANUAL_KINDS = frozenset({"fact", "preference", "relationship", "promise", "instruction", "episode", "event"})
 _HHMM = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
 
 
@@ -123,7 +127,8 @@ class Companion(VisitControls):
                  clock=_local_now, app_version=APP_VERSION, memory_factory=None, usage_meter: UsageMeter | None = None,
                  storage_factory=None, emotion_model=None, relationship_model=None,
                  proactive_policy=None, context_assembler=None, turn_stages=(), reply_stages=(),
-                 first_meeting=False, rng=None, planner=None, pack_dir=None, disabled=()):
+                 first_meeting=False, rng=None, planner=None, pack_dir=None, disabled=(),
+                 shared=None, outreach=None, outreach_id=None, warmup=None, on_wipe=None):
         """memory_factory(clock) -> MemoryBackend, storage_factory(db_path) -> CompanionStorage.
 
         둘 다 주지 않으면 SQLite 파일 하나에 기본 기억(NativeMemory)을 둔다.
@@ -136,6 +141,10 @@ class Companion(VisitControls):
         disabled는 앱이 감춘 기능(FEATURES)이다. feed면 글을 만들지도 올리지도 말하지도 않고,
         video면 영상으로 전화하지 않는다. 이미 저장한 것은 지우지 않는다.
         planner.plan(brief)은 하루 계획을 만드는 모델 호출이고, 없으면 캐릭터의 문장 목록을 쓴다.
+
+        shared(SharedSettings)·outreach(Outreach)·warmup은 캐릭터가 여럿일 때 명단(roster)이 함께 쓰는
+        것이다. shared가 있으면 usage·telemetry·조용한 시간은 거기에 저장하고, 사용 기록은 이 캐릭터의
+        것이 아니므로 지우지 않는다. on_wipe는 전체 삭제 뒤에 부른다.
         """
         self.disabled = frozenset(disabled)
         if unknown := self.disabled - FEATURES:
@@ -161,6 +170,8 @@ class Companion(VisitControls):
         self.day_life = DayLife(self, planner=planner, photos=self.photos)
         self.sns = Sns(self, pack_dir)     # pack_dir는 캐릭터 팩 폴더(읽기 전용)
         self.first_meeting = first_meeting
+        self.shared, self.outreach, self.outreach_id = shared, outreach, outreach_id
+        self.on_wipe = on_wipe
         self.availability = dict.fromkeys(_AVAILABILITY_FIELDS, False)
         self._presence_key = None
         self._drafts = {}       # (turn_id, attempt) -> 생성 중 초안 본문(끼어들기 확정용)
@@ -171,12 +182,18 @@ class Companion(VisitControls):
         self._pp = PostprocessState()
         self._read_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="context")
         self._analysis_worker_lock = threading.Lock()
-        self._warmup_done = threading.Event()   # 예열이 없으면 처음부터 끝난 상태다.
-        self._warmup_done.set()
-        self._memory_ready = True
+        self._warmup = warmup or Warmup()
         self._open()
 
     # 구성
+
+    @property
+    def _warmup_done(self):
+        return self._warmup.done
+
+    @property
+    def _memory_ready(self):
+        return self._warmup.ready
 
     def _utc(self):
         return self._now().astimezone(timezone.utc).isoformat()
@@ -199,6 +216,8 @@ class Companion(VisitControls):
             store=self._storage.events, clock=self._utc,
             proactive_enabled=self._settings("proactive")["enabled"])
         self._apply_usage_settings()
+        if self.outreach is not None:
+            self.outreach.seed(self.outreach_id, self.engine.events())
         # 앱이 죽어 남은 세션은 마지막 활동 시각으로 닫는다(L9).
         for session_id, session in self.engine.open_sessions().items():
             self._end_session(session_id, session, at=session["last_at"])
@@ -245,6 +264,16 @@ class Companion(VisitControls):
         if set_persona is not None and self.character.get("persona"):
             set_persona(self.character["persona"])
 
+    def set_base_character(self, character):
+        """편집한 캐릭터로 바꿔 낀다. 만드는 중인 답은 옛 설정으로 끝나고 다음 말부터 새 설정이다."""
+        with self.gate.memory_lock:
+            with self.gate.lock:
+                self._base_character = character
+                self.routine = Routine.from_character(named(character))
+                self.pacer = Pacer(self.routine)
+                self._apply_name()
+                self._presence_key = None
+
     def _character_setting(self):
         """settings.get이 주는 값: 실제로 쓰는 이름과 예전 이름."""
         return {"name": self.character["name"], "former": list(self._settings("character")["former"])}
@@ -281,7 +310,8 @@ class Companion(VisitControls):
     def _apply_usage_settings(self):
         meter = self.usage_meter
         stored = self._storage.settings_get("usage")
-        if stored is None or meter is None:
+        # 캐릭터가 여럿이면 상한은 명단이 계량기 하나에 적용한다.
+        if stored is None or meter is None or self.shared is not None:
             return
         if "daily_call_limit" in stored and hasattr(meter, "daily_call_limit"):
             meter.daily_call_limit = stored["daily_call_limit"]
@@ -350,8 +380,17 @@ class Companion(VisitControls):
                 self.memory.close()
                 self._storage.close()
 
+    def _stored(self, key):
+        """저장한 설정 값. 공용 설정은 명단의 것을 쓴다."""
+        if self.shared is not None:
+            if key in ("usage", "telemetry"):
+                return self.shared.get(key) or {}
+            if key == "proactive":
+                return {**(self._storage.settings_get(key) or {}), **(self.shared.get("quiet") or {})}
+        return self._storage.settings_get(key) or {}
+
     def _settings(self, key):
-        stored = self._storage.settings_get(key) or {}
+        stored = self._stored(key)
         base = DEFAULT_SETTINGS if key == "proactive" else _SETTING_DEFAULTS[key]
         if key == "world":      # 답장 속도의 기본값은 캐릭터가 정할 수 있다.
             life = (self.character.get("persona") or {}).get("life") or {}
@@ -532,19 +571,7 @@ class Companion(VisitControls):
 
         실패하면 memory_ready는 False로 남고 턴은 그대로 진행한다(백엔드의 대체 검색).
         """
-        self._memory_ready = False
-        self._warmup_done.clear()
-
-        def run():
-            try:
-                load()
-                self._memory_ready = True
-            except Exception as error:  # noqa: BLE001
-                log.warning("memory warmup failed (%s)", type(error).__name__)
-            finally:
-                self._warmup_done.set()
-
-        threading.Thread(target=run, daemon=True, name="warmup").start()
+        self._warmup.start(load)
 
     def open_stream(self, after_seq=0, *, tail=None):
         """확정 이벤트·휘발성 초안 스트림을 연다. 다 쓰면 close()를 부른다.
@@ -587,6 +614,8 @@ class Companion(VisitControls):
             self._subscribers.discard(channel)
 
     def _publish(self, event):
+        if self.outreach is not None and event.get("type", "").startswith("call."):
+            self.outreach.note_call(self.outreach_id, event["type"])
         for channel in tuple(self._subscribers):
             try:
                 channel.put_nowait(event)
@@ -682,7 +711,8 @@ class Companion(VisitControls):
                 return True
 
         if context is not None:
-            outcome = pipeline.generate_reply(self.responder, context, on_delta)
+            with modelgate.foreground():
+                outcome = pipeline.generate_reply(self.responder, context, on_delta)
             if outcome.discarded and not stale_memory:
                 return {"turn_id": turn["turn_id"], "outcome": "discarded"}
             if self._reply_stages and outcome.reply is not None and not crisis:
@@ -825,6 +855,25 @@ class Companion(VisitControls):
 
     # 먼저 말 걸기
 
+    def send_first(self, at, action):
+        """먼저 연락 하나를 보낸다. 캐릭터가 여럿이면 모두 합친 한도 안에서만."""
+        if self.outreach is None:
+            return action()
+        return self.outreach.send(self.outreach_id, at, action)
+
+    def outreach_refusal(self, at):
+        return None if self.outreach is None else self.outreach.refusal(at)
+
+    def dormant(self):
+        """캐릭터가 여럿일 때, 오랫동안 사용자가 말하지 않은 캐릭터인지(2.5절)."""
+        if self.outreach is None:
+            return False
+        with self.gate.lock:
+            events = self.engine.events()
+        last = next((e for e in reversed(events) if e["type"] == "input.accepted"),
+                    events[0] if events else None)
+        return last is not None and self._now() - datetime.fromisoformat(last["at"]) > self.outreach.DORMANT
+
     def _proactive_now(self, planned, candidates):
         gate = self.gate
         epoch = gate.epoch
@@ -874,7 +923,7 @@ class Companion(VisitControls):
             log.warning("calls failed (%s)", type(error).__name__)
 
     def _advance_calls(self):
-        events = self.engine.events()
+        events = self.engine.view()
         now = self._now()
         waiting = calls.ringing(events)
         if waiting and now - datetime.fromisoformat(waiting["at"]) >= timedelta(seconds=calls.RING_SECONDS):
@@ -886,17 +935,25 @@ class Companion(VisitControls):
                 self._end_session(session_id, session)
                 self._publish_session_presence()
         self._follow_up_call(now)
-        video = calls.should_ring(now, self._settings("calls"), events=self.engine.events(),
+        video = calls.should_ring(now, self._settings("calls"), events=self.engine.view(),
                                   availability=self.availability, routine=self.routine,
                                   closeness=self.sns._closeness)
-        if video is not None:
+        if video is not None and not self.dormant():
             video = video and "video" not in self.disabled
-            self._publish(self.engine.record(
-                "call.ringing", session_id=f"s-{self.engine.last_seq + 1}", video=video, reason="daily"))
+
+            def ring():
+                self._publish(self.engine.record(
+                    "call.ringing", session_id=f"s-{self.engine.last_seq + 1}", video=video,
+                    reason="daily"))
+
+            if self.outreach is None:
+                ring()
+            else:       # 통화는 앱 전체에서 하나다.
+                self.outreach.ring(self.outreach_id, ring)
 
     def _follow_up_call(self, now):
         """거절·부재중 뒤의 말. 먼저 말 걸기의 조용한 시간·횟수·간격을 지킨다."""
-        events = self.engine.events()
+        events = self.engine.view()
         due = calls.follow_up(now, events, (self.character.get("persona") or {}).get("lines"))
         if due is None:
             return
@@ -905,8 +962,8 @@ class Companion(VisitControls):
             return
         self.engine.proactive_enabled = settings["enabled"]
         session_id, text = due
-        sent = self.engine.send_proactive(f"call:{session_id}", "character_life", text,
-                                          channel="messenger", at=_iso(now))
+        sent = self.send_first(now, lambda: self.engine.send_proactive(
+            f"call:{session_id}", "character_life", text, channel="messenger", at=_iso(now)))
         if sent is not None:
             self._publish(sent)
             self.telemetry.record("proactive.sent", day=self._day())
@@ -933,6 +990,10 @@ class Companion(VisitControls):
         if not accept:
             self._publish(self.engine.record("call.declined", session_id=session_id))
             return _response("call.ack")
+        if self.outreach is not None:
+            other = self.outreach.other_call(self.outreach_id, active_only=True)
+            if other is not None:
+                return _rejected("call_busy")
         opened = self.engine.open_sessions()
         for ending in sessions.to_end(opened, "call"):
             self._end_session(ending, opened[ending])
@@ -973,6 +1034,12 @@ class Companion(VisitControls):
                 return {"sent": False, "reason": reason}
             if self.routine is not None and self.routine.busy(self._now()) >= 3:
                 return {"sent": False, "reason": "asleep"}
+            limited = self.outreach_refusal(self._now())
+            if limited is not None:     # 보내지 못할 말에 모델을 부르지 않는다.
+                return {"sent": False, "reason": limited}
+            # 오래 말이 없던 캐릭터는 약속처럼 근거가 있는 것만 말한다.
+            if (trigger["kind"] not in ("promise", "anniversary") and self.dormant()):
+                return {"sent": False, "reason": "dormant"}
             if snapshot is None:
                 # 정정·삭제한 원문을 거를 수 없으면 생성하지 않고 다음 tick에 다시 본다.
                 return {"sent": False, "reason": "memory_busy"}
@@ -1011,9 +1078,9 @@ class Companion(VisitControls):
             rejected = still_valid(planned, self._proactive_now(planned, candidates))
             if rejected is not None:
                 return {"sent": False, "reason": rejected}
-            sent = self.engine.send_proactive(
+            sent = self.send_first(self._now(), lambda: self.engine.send_proactive(
                 trigger["id"], trigger["kind"], text,
-                channel="messenger" if self.routine is not None else None)
+                channel="messenger" if self.routine is not None else None))
             if sent is None:
                 return {"sent": False, "reason": "blocked_by_contract"}
             if item and self.schedule.get(item["id"]) is not None:
@@ -1027,6 +1094,7 @@ class Companion(VisitControls):
         "settings.get": set(),
         "settings.update": {"changes"},
         "memory.list": set(),
+        "memory.add": {"text", "kind"},
         "memory.correct": {"memory_id", "text"},
         "memory.archive": {"memory_id"},
         "memory.restore": {"memory_id"},
@@ -1083,7 +1151,7 @@ class Companion(VisitControls):
         except (MemoryRuleError, SettingsError, SnsError) as error:
             return _rejected(error.code)
         # 성공한 기억 변경만 revision을 올린다. 거부·실패한 요청은 진행 중 후처리를 건드리지 않는다.
-        if (request_type in ("memory.correct", "memory.archive", "memory.restore",
+        if (request_type in ("memory.add", "memory.correct", "memory.archive", "memory.restore",
                              "memory.delete", "data.wipe", "history.redact")
                 and response.get("type") != "rejected"):
             self.gate.bump_revision()
@@ -1103,9 +1171,11 @@ class Companion(VisitControls):
                 "proactive", *_SETTING_DEFAULTS}:
             return _rejected("invalid_request")
         new = {}
+        quiet = {}
         if "proactive" in changes:
             new["proactive"] = validate_settings(self._settings("proactive"),
                                                  changes["proactive"])
+            quiet = {key: changes["proactive"][key] for key in QUIET_KEYS if key in changes["proactive"]}
         if "telemetry" in changes:
             t = changes["telemetry"]
             if not isinstance(t, dict) or set(t) != {"enabled"} or type(
@@ -1119,12 +1189,19 @@ class Companion(VisitControls):
             if not (isinstance(value, dict) and value and set(value) <= set(_SETTING_DEFAULTS[key])
                     and all(_valid_setting(k, v) for k, v in value.items())):
                 return _rejected("invalid_value")
-            new[key] = {**(self._storage.settings_get(key) or {}), **value}
+            new[key] = {**self._stored(key), **value}
         if "character" in changes:
             new["character"], error = self._renamed(changes["character"])
             if error:
                 return _rejected(error)
+        common = {}
+        if self.shared is not None:
+            common = {key: new.pop(key) for key in ("usage", "telemetry") if key in new}
+            if quiet:
+                common["quiet"] = {**(self.shared.get("quiet") or {}), **quiet}
         self._storage.settings_put(new)
+        if common:
+            self.shared.put(common)
         if "character" in new:
             self._apply_name()
         if "usage" in new:
@@ -1135,6 +1212,19 @@ class Companion(VisitControls):
     def _c_memory_list(self, _):
         return _response("memory.list", memories=self.memory.list(),
                          deleted_count=len(self.memory.tombstones()))
+
+    def _c_memory_add(self, request):
+        """서랍에서 직접 적어 넣기. 근거 말이 없고, 대화에서 뽑은 기억보다 먼저 믿는다."""
+        text, kind = request["text"], request["kind"]
+        if not (isinstance(text, str) and text.strip() and len(text) <= MEMORY_TEXT_MAX):
+            return _rejected("invalid_value")
+        if kind not in MANUAL_KINDS:
+            return _rejected("unknown_kind")
+        add = getattr(self.memory, "add_manual", None)
+        if add is None:
+            return _rejected("unsupported")
+        new = add(text.strip(), kind)
+        return _response("memory.updated", memory=new)
 
     def _c_memory_correct(self, request):
         new = self.memory.correct(request["memory_id"], request["text"])
@@ -1270,6 +1360,9 @@ class Companion(VisitControls):
             ending = sessions.to_end(opened, kind)
         except sessions.SessionError as error:
             return _rejected(error.code)
+        if (kind == "call" and self.outreach is not None
+                and self.outreach.other_call(self.outreach_id, active_only=True) is not None):
+            return _rejected("call_busy")       # 통화 중인 친구는 roster.list의 in_call이 알려 준다.
         if kind == "visit":
             refused = self._visit_refusal(place)
             if refused:
@@ -1412,8 +1505,11 @@ class Companion(VisitControls):
         self._storage.destroy()
         self._pp.clear()
         self._drafts.clear()
-        if hasattr(self.usage_meter, "wipe"):
+        # 캐릭터가 여럿이면 사용 기록은 공용이라 남긴다. 모두 지우기(shared.wipe)가 지운다.
+        if self.shared is None and hasattr(self.usage_meter, "wipe"):
             self.usage_meter.wipe()
+        if self.on_wipe is not None:
+            self.on_wipe()
         self._open()
         self._publish({"type": "history.reset"})
         return _response("data.wiped")

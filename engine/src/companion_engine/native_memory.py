@@ -75,6 +75,9 @@ class NativeMemory:
     def add_self(self, *, key, text, at, events):
         self.store.add_self(key=key, text=text, at=at)
 
+    def add_manual(self, text, kind):
+        return self.store.add_manual(text, kind)
+
     def add(self, *, events, **fields):
         return self.store.add(events=events, **fields)
 

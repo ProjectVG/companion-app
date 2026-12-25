@@ -1,6 +1,7 @@
 """검색 모델(임베딩·재정렬) 구성. 백엔드는 onnx-mixed(기본), torch(PyTorch), onnx-int8, onnx-fp32."""
 
 import logging
+import threading
 from importlib.util import find_spec
 from pathlib import Path
 
@@ -34,7 +35,54 @@ def resolve_backend(requested: str | None, models_dir: Path) -> str:
     return "torch"
 
 
-def build_search_models(backend: str, cache_dir: Path, models_dir: Path):
+def shared_search_models(backend: str, models_dir: Path):
+    """캐릭터들이 함께 쓰는 (embedder, reranker, warmup). 디스크 캐시는 character_embedder로 캐릭터마다 둔다.
+
+    임베딩 모델은 여러 스레드에서 안전한지 확인되지 않아 한 번에 하나씩 부른다. 재정렬은 memlab이
+    이미 잠금을 둔다.
+    """
+    from memlab.embed import Embedder
+
+    inner, reranker, _ = build_search_models(backend, None, models_dir)
+
+    class Locked(Embedder):
+        def __init__(self):
+            super().__init__()
+            self.name = inner.name
+            self._lock = threading.RLock()
+
+        @property
+        def dim(self):
+            return inner.dim
+
+        def _key(self, text, role):
+            return inner._key(text, role)
+
+        def encode(self, texts, role="passage"):
+            with self._lock:
+                return inner.encode(texts, role)
+
+        def forget_text(self, text):
+            with self._lock:
+                inner.forget_text(text)
+
+    embedder = Locked()
+
+    def warmup():
+        embedder.encode(["예열"], "query")
+        reranker.score("예열", ["예열"])
+
+    return embedder, reranker, warmup
+
+
+def character_embedder(shared, cache_dir: Path):
+    """공용 임베딩 모델 위의 캐릭터별 벡터 캐시. 캐릭터를 지우면 캐시도 함께 지워진다."""
+    from memlab.embed import DiskCachedEmbedder
+
+    return DiskCachedEmbedder(shared, Path(cache_dir) / f"emb_{shared.name}.npz")
+
+
+def build_search_models(backend: str, cache_dir: Path | None, models_dir: Path):
     """(embedder, reranker, warmup). 모델은 warmup이나 첫 사용 때 올라간다."""
     from memlab.embed import make_embedder
     from memlab.rerank import OnnxReranker, Reranker

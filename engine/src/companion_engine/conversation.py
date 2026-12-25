@@ -478,6 +478,13 @@ class ConversationEngine:
     def events(self):
         return deepcopy(self._events)
 
+    def view(self):
+        """읽기만 하는 곳이 쓰는 목록. 사건은 복사하지 않으므로 고치면 안 된다.
+
+        캐릭터마다 작업자가 자주 도는 곳에서 events()를 쓰면 쉬는 동안에도 CPU를 쓴다.
+        """
+        return list(self._events)
+
     @property
     def last_seq(self):
         return len(self._events)

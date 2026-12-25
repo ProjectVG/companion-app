@@ -430,6 +430,18 @@ class MemlabMemory:
             "status": "active", "created_ts": ts, "created_by": "world"}, [(key, 0, len(text))])
         self.engine._index_claim(self.store.claim(claim_id))
 
+    def add_manual(self, text, kind):
+        """서랍에서 직접 적은 기억. 추출기를 거치지 않고 근거 말이 없다. 고친 값(user_edit)처럼 먼저 믿는다."""
+        moment = datetime.fromisoformat(self.clock())
+        claim_id = self.store.insert_claim({
+            "user_id": self.user_id, "character_id": self.character_id, "scope": "relationship",
+            "subject": "user", "kind": kind, "evidence": "user_edit", "text": text, "quote": text,
+            "source_msg": "manual", "q_start": 0, "q_end": len(text), "importance": 2.0,
+            "status": "active", "user_edited": 1, "created_ts": moment.timestamp(),
+            "created_by": "user_add"}, [])
+        self.engine._index_claim(self.store.claim(claim_id))
+        return self._find(claim_id)
+
     def add(self, **options):
         raise MemoryRuleError("use_memlab_extraction")
 

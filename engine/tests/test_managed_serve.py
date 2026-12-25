@@ -84,7 +84,7 @@ class ManagedServeTest(unittest.TestCase):
         self.process.stdin.close()
         self.assertEqual(self.process.wait(10), 0)
         self.assertIsNone(self.lines.get(timeout=5))  # JSON 줄 밖의 stdout 출력은 없다.
-        self.assertTrue((self.tmp / "companion.sqlite3").exists())
+        self.assertTrue((self.tmp / "characters" / "liria" / "companion.sqlite3").exists())
 
 
 class SessionEpochTest(support.CompanionTestCase):
