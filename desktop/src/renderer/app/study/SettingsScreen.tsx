@@ -12,8 +12,8 @@ export type SettingsPage = 'general' | 'notify' | 'voice' | 'ai' | 'data' | 'inf
 
 const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'general', label: '일반', icon: 'app-window' }, { id: 'notify', label: '알림', icon: 'bell' },
-  { id: 'voice', label: '목소리와 통화', icon: 'mic' }, { id: 'ai', label: 'AI 연결', icon: 'plug' },
-  { id: 'data', label: '데이터', icon: 'database' }, { id: 'info', label: '정보', icon: 'info' },
+  { id: 'voice', label: '음성 및 통화', icon: 'mic' }, { id: 'ai', label: 'AI 연결', icon: 'plug' },
+  { id: 'data', label: '데이터 관리', icon: 'database' }, { id: 'info', label: '앱 정보', icon: 'info' },
 ]
 
 /** 분류 아래 한 줄. 지금 상태를 알 수 있으면 상태를, 아니면 무엇이 있는지 적는다. */
@@ -22,10 +22,10 @@ function summary(page: SettingsPage, state: MainState, shared: Shared): string {
   switch (page) {
     case 'general': return '이름, 테마, 캐릭터 팩'
     case 'notify': return state.app.doNotDisturb ? '방해 금지 켜짐'
-      : proactive ? `${proactive.quiet_start}부터 ${proactive.quiet_end}까지 조용히` : '방해 금지, 조용한 시간'
-    case 'voice': return state.voice.phase === 'off' ? '목소리 꺼짐' : `목소리: ${voiceText(state.voice)}`
-    case 'ai': return !state.app.hasKey ? 'API 키 없음' : state.models.phase === 'ready' ? 'API 키 저장됨' : '기억 검색 모델 준비 필요'
-    case 'data': return '내보내기, 지우기'
+      : proactive ? `선톡 제한 ${proactive.quiet_start}~${proactive.quiet_end}` : '방해 금지, 선톡 제한 시간'
+    case 'voice': return state.voice.phase === 'off' ? '음성 꺼짐' : `음성: ${voiceText(state.voice)}`
+    case 'ai': return !state.app.hasKey ? 'API 키 없음' : state.models.phase === 'ready' ? 'API 키 저장됨' : '기억 검색 모델 설치 필요'
+    case 'data': return '내보내기, 삭제'
     case 'info': return `버전 ${state.app.version}`
   }
 }

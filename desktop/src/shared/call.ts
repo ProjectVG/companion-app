@@ -33,13 +33,13 @@ export const IDLE_CALL: CallState = {
 }
 
 export const CALL_BLOCK_TEXT: Record<Exclude<CallBlock, ''>, string> = {
-  voice_off: '통화는 목소리 기능이 켜져 있어야 해요',
-  loading: '목소리를 준비하고 있어요. 잠시 뒤에 다시 걸어 주세요',
-  vram: '그래픽 메모리가 부족해 지금은 통화할 수 없어요',
-  stt_missing: '통화에 쓸 듣기 모델 폴더를 설정에서 골라 주세요',
-  key_missing: '통화에서 OpenAI 듣기를 쓰려면 설정에 API 키를 넣어 주세요',
-  failed: '목소리 기능을 켜지 못했어요',
-  busy: '지금 다른 친구와 통화 중이에요. 끊고 다시 걸어 주세요',
+  voice_off: '통화하려면 음성을 켜야 해요',
+  loading: '음성을 준비하고 있어요. 잠시 후 다시 걸어 주세요',
+  vram: '그래픽 메모리가 부족해 통화할 수 없어요',
+  stt_missing: '설정에서 음성 인식 모델 폴더를 선택해 주세요',
+  key_missing: 'OpenAI 음성 인식을 사용하려면 API 키를 입력해 주세요',
+  failed: '음성을 켜지 못했어요',
+  busy: '지금 다른 친구와 통화 중이에요. 종료한 후 다시 걸어 주세요',
 }
 
 /** 통화 중(벨이 울리는 중 포함)인 방인가. 그 친구는 지우거나 새로 시작하지 않는다. */
@@ -86,11 +86,11 @@ export type Heard =
 export type HeardError = 'key' | 'limit' | 'network' | 'empty' | 'failed'
 
 export const HEARD_ERROR_TEXT: Record<HeardError, string> = {
-  key: 'OpenAI 키가 맞지 않아 알아듣지 못했어요. 설정에서 키를 확인해 주세요.',
-  limit: 'OpenAI 사용 한도를 넘어 알아듣지 못했어요.',
-  network: '연결이 끊겨 알아듣지 못했어요. 다시 말해 주세요.',
-  empty: '잘 못 들었어요. 다시 말해 주세요.',
-  failed: '방금 말은 알아듣지 못했어요. 다시 말해 주세요.',
+  key: 'OpenAI API 키가 올바르지 않아 음성을 인식하지 못했어요. 설정에서 키를 확인해 주세요.',
+  limit: 'OpenAI 사용 한도를 초과해 음성을 인식하지 못했어요.',
+  network: '연결이 끊겨 음성을 인식하지 못했어요. 다시 말해 주세요.',
+  empty: '음성이 감지되지 않았어요. 다시 말해 주세요.',
+  failed: '음성을 인식하지 못했어요. 다시 말해 주세요.',
 }
 
 /** 끼어들기: 이 답의 message_index번째 메시지 앞 chars글자까지만 말했다(E17). */

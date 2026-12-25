@@ -5,7 +5,6 @@
 import type { CallEntry } from '../../../shared/call'
 import { PRIMARY_ROOM, toneOf, type Room } from '../../../shared/rooms'
 import { Avatar } from '../../shared/ui/Avatar'
-import { josa } from '../../../shared/names'
 import { Button, IconButton } from '../../shared/ui/Button'
 import { ListItem } from '../../shared/ui/ListItem'
 import { Empty, Loading, Strip } from '../../shared/ui/Pane'
@@ -28,11 +27,11 @@ export function length(seconds: number): string {
   return minutes > 0 ? `${minutes}분 ${seconds % 60}초` : `${seconds}초`
 }
 
-export function describe(call: CallEntry, character: string): string {
+export function describe(call: CallEntry): string {
   if (call.status === 'missed') return '부재중 전화'
   if (call.status === 'declined') return '거절한 전화'
   const kind = call.video ? '영상 통화' : '음성 통화'
-  const who = call.direction === 'in' ? `${josa(character, '이/가')} 걸었어요` : '내가 걸었어요'
+  const who = call.direction === 'in' ? '수신' : '발신'
   if (call.status === 'active') return `${kind} 중 · ${who}`
   return `${kind} · ${length(call.duration_s)} · ${who}`
 }
@@ -64,7 +63,7 @@ export function CallsScreen({ history, waiting, rooms, profile, video, onOpen, o
   const retry = <Button onClick={refresh}>다시 시도</Button>
   if (!calls) {
     if (!error && waiting) return <Loading />
-    return <Empty title="통화 기록을 불러오지 못했어요" testId="calls-failed" action={retry}>{error || '친구들과 연결되지 않았어요.'}</Empty>
+    return <Empty title="통화 기록을 불러오지 못했어요" testId="calls-failed" action={retry}>{error || '연결되지 않았어요. 잠시 후 다시 시도해 주세요.'}</Empty>
   }
   const missing = unread.flatMap((roomId) => rooms[roomId]?.name ?? [])
   const groups: { label: string; calls: CallEntry[] }[] = []
@@ -82,9 +81,9 @@ export function CallsScreen({ history, waiting, rooms, profile, video, onOpen, o
         </Strip>
       )}
       {calls.length === 0 ? (missing.length === 0 && (
-        <Empty title="아직 통화한 적이 없어요" testId="calls-empty"
-          action={<Button kind="primary" large icon="phone" onClick={onFriends}>친구 고르기</Button>}>
-          친구에게 전화를 걸면 목소리로 이야기할 수 있어요. 통화 기록은 여기에 쌓여요.
+        <Empty title="통화 기록이 없어요" testId="calls-empty"
+          action={<Button kind="primary" large icon="phone" onClick={onFriends}>친구 선택</Button>}>
+          친구에게 음성 통화를 걸어 보세요.
         </Empty>
       )) : (
         <div className="scroll">
@@ -97,7 +96,7 @@ export function CallsScreen({ history, waiting, rooms, profile, video, onOpen, o
                     <li key={`${call.roomId}:${call.session_id}`} data-status={call.status} data-testid="call-entry">
                       <ListItem onClick={() => onOpen(call)} title={nameOf(call)}
                         media={<Avatar src={face(call.roomId)} name={nameOf(call)} tone={toneOf(rooms[call.roomId]?.characterId ?? '')} size={44} />}
-                        sub={<><Icon name={iconOf(call)} size={14} />{describe(call, nameOf(call))}</>} subTone={call.status === 'missed' ? 'bad' : undefined}
+                        sub={<><Icon name={iconOf(call)} size={14} />{describe(call)}</>} subTone={call.status === 'missed' ? 'bad' : undefined}
                         time={<time dateTime={call.at}>{time.format(new Date(call.at))}</time>} />
                       <IconButton icon={video && call.video ? 'video' : 'phone'} label="다시 걸기"
                         aria-label={`${nameOf(call)}에게 ${video && call.video ? '영상 통화' : '음성 통화'} 다시 걸기`}

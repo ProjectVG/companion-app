@@ -12,14 +12,14 @@ export function Broken({ room, error, onRemove }: { room: Room; error: string; o
   }
   return (
     <>
-      <Strip tone="error">{room.name || '이 친구'}의 데이터를 열 수 없어요. 다른 친구는 그대로 쓸 수 있어요.</Strip>
+      <Strip tone="error">{room.name || '이 친구'}의 데이터를 열 수 없어요. 다른 친구와는 계속 대화할 수 있어요.</Strip>
       <div className="scroll">
         <div className="column-body">
-          <Group title="할 수 있는 일">
-            <SettingRow name="데이터 폴더" desc="파일을 직접 확인하거나 옮겨 둘 수 있어요.">
+          <Group title="데이터 관리">
+            <SettingRow name="데이터 폴더" desc="파일을 직접 확인하거나 백업할 수 있어요.">
               {(save) => <Button aria-label="데이터 폴더 열기" onClick={() => void save(open(), true)}>폴더 열기</Button>}
             </SettingRow>
-            <SettingRow name="친구 삭제" desc={error ? <span className="bad" role="alert">{error}</span> : '대화와 기억까지 모두 사라져요.'}>
+            <SettingRow name="친구 삭제" desc={error ? <span className="bad" role="alert">{error}</span> : '대화와 기억이 모두 삭제되고 복구할 수 없어요.'}>
               <Button kind="danger" aria-label="친구 삭제" onClick={onRemove}>삭제…</Button>
             </SettingRow>
           </Group>

@@ -4,7 +4,6 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react'
 import { Icon } from '../../shared/ui/Icon'
-import { useNames } from '../../shared/names'
 
 interface Pasted { id: string; url: string; name: string }
 
@@ -16,7 +15,6 @@ export function Composer({ draft, onDraft, onSend, ref }: {
 }) {
   const field = useRef<HTMLTextAreaElement | null>(null)
   const [pasted, setPasted] = useState<Pasted[]>([])
-  const { character } = useNames()
   const empty = !draft.trim()
 
   useLayoutEffect(() => {
@@ -68,14 +66,14 @@ export function Composer({ draft, onDraft, onSend, ref }: {
             {pasted.map((item) => (
               <li key={item.id}>
                 <img src={item.url} alt={item.name} draggable={false} />
-                <button type="button" aria-label={`${item.name} 빼기`}
+                <button type="button" aria-label={`${item.name} 삭제`}
                   onClick={() => { URL.revokeObjectURL(item.url); setPasted((list) => list.filter((other) => other.id !== item.id)) }}>
                   <Icon name="x" size={14} />
                 </button>
               </li>
             ))}
           </ul>
-          <p role="status">사진은 아직 {character}에게 보낼 수 없어요. 글만 보내져요.</p>
+          <p role="status">아직 사진 전송을 지원하지 않아요. 텍스트만 전송돼요.</p>
         </div>
       )}
       <div className="box">
@@ -85,7 +83,7 @@ export function Composer({ draft, onDraft, onSend, ref }: {
           else if (ref) ref.current = node
         }} rows={1} value={draft} maxLength={4000} aria-label="메시지 입력" placeholder="메시지 입력"
           autoFocus onChange={(event) => onDraft(event.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
-        <button type="submit" className="send" disabled={empty} aria-label="보내기" title="보내기 (Enter), 줄 바꿈 (Shift+Enter)">
+        <button type="submit" className="send" disabled={empty} aria-label="전송" title="전송 (Enter), 줄 바꿈 (Shift+Enter)">
           <Icon name="arrow-up" size={18} />
         </button>
       </div>

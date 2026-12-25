@@ -47,7 +47,7 @@ export function useDial(state: MainState | null): Dial {
 export function problemText(dial: Dial, state: MainState): string {
   if (!dial.problem) return ''
   const partner = state.rooms[state.call.roomId]?.name
-  if (dial.problem.reason === 'busy' && partner) return `지금 ${josa(partner, '과/와')} 통화 중이에요. 끊고 다시 걸어 주세요`
+  if (dial.problem.reason === 'busy' && partner) return `지금 ${josa(partner, '과/와')} 통화 중이에요. 종료한 후 다시 걸어 주세요`
   return CALL_BLOCK_TEXT[dial.problem.reason]
 }
 
@@ -56,16 +56,16 @@ export function SleepConfirm({ dial, state }: { dial: Dial; state: MainState }) 
   if (!dial.asking) return null
   const name = state.rooms[dial.asking.roomId]?.name ?? ''
   return (
-    <Confirm kind="primary" title={`${josa(name, '이/가')} 자고 있을 시간이에요. 그래도 걸까요?`} confirm="걸기" onCancel={dial.cancel} onConfirm={dial.confirm}>
-      <p>자다가 받으면 조금 졸린 목소리예요.</p>
+    <Confirm kind="primary" title={`${josa(name, '이/가')} 자고 있을 시간이에요. 전화를 걸까요?`} confirm="전화 걸기" onCancel={dial.cancel} onConfirm={dial.confirm}>
+      <p>전화를 받으면 졸린 목소리로 말할 수 있어요.</p>
     </Confirm>
   )
 }
 
 /** 이유를 풀 수 있는 설정 쪽. */
 const FIXES: Partial<Record<Exclude<CallBlock, ''>, { page: SettingsPage; label: string }>> = {
-  voice_off: { page: 'voice', label: '목소리 설정 열기' },
-  stt_missing: { page: 'voice', label: '목소리 설정 열기' },
+  voice_off: { page: 'voice', label: '음성 설정 열기' },
+  stt_missing: { page: 'voice', label: '음성 설정 열기' },
   key_missing: { page: 'ai', label: 'AI 연결 열기' },
 }
 

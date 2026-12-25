@@ -92,7 +92,7 @@ export function NumberInput({ value, min, max, unit, disabled, save, commit }: {
   const draft = useDraft(value === null ? '' : String(value), save, async (text) => {
     const number = Number(text)
     if (!text.trim() || !Number.isInteger(number) || number < min || number > max) {
-      return `${min}부터 ${max.toLocaleString('ko-KR')}까지 넣을 수 있어요.`
+      return `${min}부터 ${max.toLocaleString('ko-KR')}까지 입력할 수 있어요.`
     }
     return commit(number)
   })
@@ -110,13 +110,13 @@ export function TimeRange({ name, from, to, disabled, save, commit }: {
   name: string; from: string; to: string; disabled?: boolean; save: Save
   commit: (change: { from?: string; to?: string }) => Promise<string | null>
 }) {
-  const required = async (value: string, run: () => Promise<string | null>) => (value ? run() : '시각을 넣어 주세요.')
+  const required = async (value: string, run: () => Promise<string | null>) => (value ? run() : '시간을 입력해 주세요.')
   const start = useDraft(from, save, (value) => required(value, () => commit({ from: value })))
   const end = useDraft(to, save, (value) => required(value, () => commit({ to: value })))
   return (
     <span className="time-range">
       <input type="time" disabled={disabled} {...useLabels(`${name} 시작`)} {...start} /><span className="unit">부터</span>
-      <input type="time" disabled={disabled} {...useLabels(`${name} 끝`)} {...end} /><span className="unit">까지</span>
+      <input type="time" disabled={disabled} {...useLabels(`${name} 종료`)} {...end} /><span className="unit">까지</span>
     </span>
   )
 }

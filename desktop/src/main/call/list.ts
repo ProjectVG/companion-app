@@ -4,7 +4,7 @@ import type { AppError, Result } from '../../shared/ipc'
 import type { Room } from '../../shared/rooms'
 
 const LIMIT = 100
-const unavailable: AppError = { code: 'engine_unavailable', retryable: true, userMessage: '친구들과 연결되지 않았어요.', action: 'retry' }
+const unavailable: AppError = { code: 'engine_unavailable', retryable: true, userMessage: '연결되지 않았어요. 잠시 후 다시 시도해 주세요.', action: 'retry' }
 
 /** read는 그 방의 엔진에 묻는다. 이어지지 않은 방이면 undefined. */
 export async function collectCalls(

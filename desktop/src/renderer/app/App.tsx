@@ -49,7 +49,7 @@ const SCREENS: { id: Screen; label: string; icon: IconName }[] = [
 ]
 
 const TITLES: Record<Screen, string> = { friends: '친구', chats: '채팅', calls: '통화', feed: '피드', visit: '놀러 가기', settings: '설정' }
-const PANELS = { profile: '프로필', drawer: '기억 서랍', history: '날짜별 기록' }
+const PANELS = { profile: '프로필', drawer: '기억', history: '대화 기록' }
 
 /** 켜 둔 기능의 화면만, 보이는 차례대로 Ctrl+숫자를 붙인다. */
 const screensFor = (features: Features | undefined) => SCREENS
@@ -183,7 +183,7 @@ export function App() {
   return (
     <NamesContext value={names}>
     <div className="app" data-connected={!!connected}>
-      <nav className="rail" aria-label="화면">
+      <nav className="rail" aria-label="메뉴">
         {screens.filter((entry) => entry.id !== 'visit' || hasScenes).map((entry) => (<Fragment key={entry.id}>
           {/* 같이 있기는 화면이 아니라 오버레이를 부르는 토글이고, 설정 바로 위에 둔다. */}
           {entry.id === 'settings' && state.features.together && (
@@ -198,7 +198,7 @@ export function App() {
             title={`${entry.label} (Ctrl+${entry.key})`} onClick={() => go(entry.id)}>
             <span className="glyph">
               <Icon name={entry.icon} size={22} />
-              {entry.id === 'chats' && unread > 0 && <span className="badge" aria-label={`안 읽은 말 ${unread}개`}>{unread > 99 ? '99+' : unread}</span>}
+              {entry.id === 'chats' && unread > 0 && <span className="badge" aria-label={`안 읽은 메시지 ${unread}개`}>{unread > 99 ? '99+' : unread}</span>}
               {entry.id === 'calls' && history.missed > 0
                 && <span className="badge" aria-label={`부재중 ${history.missed}개`}>{history.missed}</span>}
               {entry.id === 'feed' && state.feed.unseen && <span className="dot" role="img" aria-label="새 글" />}
@@ -223,8 +223,8 @@ export function App() {
           </aside>
           <div className="detail">
             {!detail && (split === 'friends'
-              ? <Empty title="친구를 골라 주세요">프로필과 기억 서랍, 설정이 여기에 보여요.</Empty>
-              : <Empty title="대화를 골라 주세요">나눈 이야기가 여기에 보여요.</Empty>)}
+              ? <Empty title="친구를 선택해 주세요">프로필과 기억, 채팅 설정이 표시돼요.</Empty>
+              : <Empty title="채팅방을 선택해 주세요">대화 내용이 표시돼요.</Empty>)}
             {detail && room && detail.kind !== 'room' && (
               <NamesContext value={{ character: room.name, app: state.app.appName, tone: toneOf(room.characterId) }}>
                 <PaneHead column title={PANELS[detail.kind]} sub={detail.kind === 'profile' ? undefined : room.name}

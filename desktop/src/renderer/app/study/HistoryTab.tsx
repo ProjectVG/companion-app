@@ -31,13 +31,13 @@ export function HistoryTab({ room, onOpen }: { room: Room; onOpen: (date: string
   const { data, reload } = useLoaded({ op: 'history.days', roomId: room.id }, room.conversation.sessionEpoch, setError)
   if (!data) {
     if (error) {
-      return <Empty title="기록을 불러오지 못했어요" action={<Button onClick={() => { setError(''); void reload() }}>다시 시도</Button>}>{error}</Empty>
+      return <Empty title="대화 기록을 불러오지 못했어요" action={<Button onClick={() => { setError(''); void reload() }}>다시 시도</Button>}>{error}</Empty>
     }
-    return room.conversation.connected ? <Loading /> : <Empty title="아직 연결되지 않았어요">연결되면 기록이 보여요.</Empty>
+    return room.conversation.connected ? <Loading /> : <Empty title="아직 연결되지 않았어요">연결되면 대화 기록이 표시돼요.</Empty>
   }
-  if (data.length === 0) return <Empty title="아직 기록이 없어요">이야기를 나누면 날짜마다 모여요.</Empty>
+  if (data.length === 0) return <Empty title="대화 기록이 없어요">대화를 나누면 날짜별로 표시돼요.</Empty>
   return (
-    <section className="column-body history" aria-label="기록" onKeyDown={arrowFocus}>
+    <section className="column-body history" aria-label="대화 기록" onKeyDown={arrowFocus}>
       {byMonth(data).map((group) => (
         <div key={group.month} className="dated">
           <h2>{group.month}</h2>

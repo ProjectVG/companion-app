@@ -59,10 +59,10 @@ export function FriendList({ rooms, current, face, ready, onOpen, onAdded }: {
       {error && <Strip tone="error" actions={<Button kind="quiet" onClick={() => setError('')}>닫기</Button>}>{error}</Strip>}
       <div className="items">
         {editing === null ? (
-          <ListItem media={myFace} title={me || '내 이름 정하기'} sub={me ? '나' : '이 앱의 화면에만 보여요'} disabled={!ready}
-            aria-label={me ? `내 이름 ${me}, 바꾸기` : '내 이름 정하기'} onClick={() => setEditing(me)} />
+          <ListItem media={myFace} title={me || '내 이름 설정'} sub={me ? '나' : '이 앱에서만 표시돼요'} disabled={!ready}
+            aria-label={me ? `내 이름 ${me}, 변경` : '내 이름 설정'} onClick={() => setEditing(me)} />
         ) : (
-          <ListItem media={myFace} title="내 이름" sub="이 앱의 화면에만 보여요" trailing={(
+          <ListItem media={myFace} title="내 이름" sub="이 앱에서만 표시돼요" trailing={(
             <input className="my-name" autoFocus value={editing} maxLength={MY_NAME_MAX} aria-label="내 이름"
               onChange={(event) => setEditing(event.target.value)} onBlur={() => void saveMe()}
               onKeyDown={(event) => {
@@ -73,7 +73,7 @@ export function FriendList({ rooms, current, face, ready, onOpen, onAdded }: {
         )}
       </div>
       <h2 className="list-title">친구 {count > 0 ? count : ''}</h2>
-      {count === 0 && <p className="list-note">아직 친구가 없어요. 아래에서 추가해 주세요.</p>}
+      {count === 0 && <p className="list-note">친구가 없어요. 아래에서 추가해 주세요.</p>}
       <ul className="items" aria-label="친구 목록" onKeyDown={arrowFocus}>
         {list.map((room) => (
           <li key={room.id}>
@@ -92,7 +92,7 @@ export function FriendList({ rooms, current, face, ready, onOpen, onAdded }: {
                 <ListItem className="addrow" title={template.name} sub={template.intro}
                   media={<Avatar name={template.name} tone={toneOf(template.id)} size={44} />}
                   trailing={<Button disabled={!!adding} aria-label={`${template.name} 추가`}
-                    onClick={() => void add(template.id)}>{adding === template.id ? '추가하는 중…' : '추가'}</Button>} />
+                    onClick={() => void add(template.id)}>{adding === template.id ? '추가 중…' : '추가'}</Button>} />
               </li>
             ))}
           </ul>

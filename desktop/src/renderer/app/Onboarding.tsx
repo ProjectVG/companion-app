@@ -1,4 +1,4 @@
-/** 첫 실행: 환영 → API 키 → 검색 모델 → 연락 방식. 끝내면 메시지 화면에서 캐릭터의 첫 인사를 본다. */
+/** 첫 실행: 환영 → API 키 → 검색 모델 → 알림 및 연락. 끝내면 메시지 화면에서 캐릭터의 첫 인사를 본다. */
 import { useState, type ReactNode } from 'react'
 import type { MainState } from '../../shared/ipc'
 import { fillName, josa, validName } from '../../shared/names'
@@ -56,9 +56,9 @@ export function Onboarding({ state }: { state: MainState }) {
   const waiting = state.engine.phase !== 'ready'
   const next: ReactNode = [
     <Button key="start" kind="primary" large autoFocus onClick={() => void start()}>시작하기</Button>,
-    <Button key="key" kind={state.app.hasKey ? 'primary' : undefined} large onClick={() => go(2)}>{state.app.hasKey ? '다음' : '나중에 넣기'}</Button>,
+    <Button key="key" kind={state.app.hasKey ? 'primary' : undefined} large onClick={() => go(2)}>{state.app.hasKey ? '다음' : '건너뛰기'}</Button>,
     <Button key="models" kind="primary" large onClick={() => go(3)}>다음</Button>,
-    <Button key="finish" kind="primary" large disabled={waiting} onClick={() => void finish()}>{name} 만나기</Button>,
+    <Button key="finish" kind="primary" large disabled={waiting} onClick={() => void finish()}>완료</Button>,
   ][step]
 
   return (
@@ -72,8 +72,8 @@ export function Onboarding({ state }: { state: MainState }) {
             {step === 0 && (
               <>
                 <h1>페르소나와 음성으로 대화하는 AI 채팅</h1>
-                <p className="lead">{names.app}에서 처음 만날 상대는 <strong>{name}</strong>입니다. {fillName(state.app.lines.intro, name)}</p>
-                <Group title="처음 만날 친구" foot="이름은 나중에 프로필에서 바꿀 수 있어요.">
+                <p className="lead">{names.app}에서 <strong>{name}</strong>{josa(name, '과/와').slice(name.length)} 대화할 수 있어요. {fillName(state.app.lines.intro, name)}</p>
+                <Group title="첫 번째 친구" foot="이름은 나중에 프로필에서 변경할 수 있어요.">
                   <SettingRow name="이름" wide>
                     <input className="text" aria-label="이름" value={typed ?? names.character} onChange={(event) => setTyped(event.target.value)}
                       onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) void start() }} />
@@ -84,32 +84,32 @@ export function Onboarding({ state }: { state: MainState }) {
             {step === 1 && (
               <>
                 <h1>AI 연결</h1>
-                <p className="lead">{name}의 말을 만들 OpenAI API 키가 필요해요. 사용한 만큼 요금이 나가요.</p>
+                <p className="lead">답장을 생성하려면 OpenAI API 키가 필요해요. 사용량에 따라 요금이 청구돼요.</p>
                 <ConnectionForm app={state.app} />
               </>
             )}
             {step === 2 && (
               <>
-                <h1>기억 준비</h1>
-                <p className="lead">받는 동안에도 다음으로 넘어갈 수 있어요. 준비가 끝나야 {josa(name, '이/가')} 답할 수 있어요.</p>
+                <h1>기억 검색 설치</h1>
+                <p className="lead">다운로드 중에도 다음 단계로 이동할 수 있어요. 설치가 끝나야 답장을 받을 수 있어요.</p>
                 <ModelsPanel models={state.models} />
               </>
             )}
             {step === 3 && (
               <>
-                <h1>연락 방식</h1>
-                <p className="lead">{josa(name, '이/가')} 먼저 연락해도 되는지 정해요. 나중에 바꿀 수 있어요.</p>
+                <h1>알림 및 연락</h1>
+                <p className="lead">선톡과 전화를 받을지 설정해요. 나중에 변경할 수 있어요.</p>
                 <Group title="메시지">
-                  <SettingRow name="먼저 메시지 보내기"><Switch checked={proactive} onChange={setProactive} /></SettingRow>
-                  <SettingRow name="조용한 시간" desc="이 시간에는 먼저 메시지를 보내지 않아요." wide>
-                    {(save) => <TimeRange name="조용한 시간" from={quiet.start} to={quiet.end} save={(job) => save(job, true)}
+                  <SettingRow name="선톡 허용"><Switch checked={proactive} onChange={setProactive} /></SettingRow>
+                  <SettingRow name="선톡 제한 시간" desc="이 시간에는 선톡이 오지 않아요." wide>
+                    {(save) => <TimeRange name="선톡 제한 시간" from={quiet.start} to={quiet.end} save={(job) => save(job, true)}
                       commit={async ({ from, to }) => { setQuiet((now) => ({ start: from ?? now.start, end: to ?? now.end })); return null }} />}
                   </SettingRow>
                 </Group>
                 <Group title="전화">
-                  <SettingRow name="먼저 전화하기"><Switch checked={calls} onChange={setCalls} /></SettingRow>
+                  <SettingRow name="전화 수신 허용"><Switch checked={calls} onChange={setCalls} /></SettingRow>
                 </Group>
-                {waiting && <p className="lead" role="status">{josa(name, '을/를')} 준비하고 있어요. 준비가 끝나면 만날 수 있어요.</p>}
+                {waiting && <p className="lead" role="status">앱을 준비하고 있어요. 준비가 끝나면 시작할 수 있어요.</p>}
               </>
             )}
             {step > 0 && <p className="ai-notice">{aiNotice(name, state.features.feed)}</p>}

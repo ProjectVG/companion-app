@@ -6,8 +6,8 @@ import { TextInput } from '../../shared/ui/controls'
 import { SettingRow } from '../../shared/ui/Rows'
 
 export function nameError(error?: AppError, max = CHARACTER_NAME_MAX): string {
-  if (error?.detail === 'name_conflict') return '주변 사람 이름과 같아요. 다른 이름으로 해 주세요.'
-  if (!error || error.detail === 'invalid_value') return `한글·영문·숫자로 ${max}자까지 쓸 수 있어요.`
+  if (error?.detail === 'name_conflict') return '다른 등장인물이 사용 중인 이름이에요. 다른 이름을 입력해 주세요.'
+  if (!error || error.detail === 'invalid_value') return `한글·영문·숫자로 ${max}자까지 입력할 수 있어요.`
   return error.userMessage
 }
 
@@ -26,7 +26,7 @@ export function NameField({ label, desc, value, disabled, validate, invalid, sav
     <SettingRow name={label} desc={desc} wide off={disabled}>
       {(save) => (
         <>
-          <Button kind="quiet" disabled={disabled} aria-label={`${label} 기본값으로`} onClick={() => void save(store(null))}>기본값으로</Button>
+          <Button kind="quiet" disabled={disabled} aria-label={`${label} 기본값 복원`} onClick={() => void save(store(null))}>기본값 복원</Button>
           <TextInput value={value} disabled={disabled} save={save} commit={async (draft) => {
             const name = validate(draft)
             return name ? store(name) : invalid

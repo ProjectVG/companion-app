@@ -24,7 +24,7 @@ export interface Shared {
 }
 
 const change = (changes: AppChanges) => attempt({ op: 'app.update', changes })
-const waiting = (shared: Shared) => shared.error || '친구들과 연결되면 바꿀 수 있어요.'
+const waiting = (shared: Shared) => shared.error || '연결된 후 변경할 수 있어요.'
 
 /** 저장할 곳을 고르는 창을 닫으면 "저장됨"을 보이지 않는다. */
 async function exported(op: 'data.export' | 'diagnostics.export', done: (text: string) => void): Promise<void> {
@@ -37,8 +37,8 @@ async function exported(op: 'data.export' | 'diagnostics.export', done: (text: s
 
 const PACK_ERRORS: Record<string, string> = {
   missing_pack_json: '폴더에 pack.json이 없어요.',
-  format_unsupported: '이 앱이 읽지 못하는 팩 형식이에요.',
-  path_escape: '팩 밖의 파일을 가리켜요.',
+  format_unsupported: '지원하지 않는 팩 형식이에요.',
+  path_escape: '팩 폴더 밖의 파일을 참조하고 있어요.',
 }
 
 function packMessage(detail: string, name: string): string {
@@ -49,7 +49,7 @@ function packMessage(detail: string, name: string): string {
   return detail
 }
 
-const THEMES = [{ value: 'system', label: '시스템' }, { value: 'light', label: '밝게' }, { value: 'dark', label: '어둡게' }] as const
+const THEMES = [{ value: 'system', label: '시스템 설정' }, { value: 'light', label: '라이트' }, { value: 'dark', label: '다크' }] as const
 
 export function GeneralPage({ state }: { state: MainState }) {
   const { app, pack, overlay } = state
@@ -61,14 +61,14 @@ export function GeneralPage({ state }: { state: MainState }) {
   return (
     <>
       <Group title="앱">
-        <NameField label="앱 이름" desc={`Windows 앱 목록에는 ${DEFAULT_APP_NAME}로 보여요.`} value={app.appName}
+        <NameField label="앱 이름" desc={`Windows 앱 목록에는 ${DEFAULT_APP_NAME}로 표시돼요.`} value={app.appName}
           validate={validAppName} invalid={nameError(undefined, APP_NAME_MAX)} save={rename} />
         <SettingRow name="테마" wide>
           {(save) => <Segmented value={app.theme} options={THEMES} onChange={(theme) => void save(change({ theme }))} />}
         </SettingRow>
       </Group>
       <Group title="캐릭터 팩">
-        <SettingRow name="팩 폴더" desc={pack.status === 'none' ? '팩이 없으면 그림 없이 메시지만 써요.' : (
+        <SettingRow name="캐릭터 팩" desc={pack.status === 'none' ? '선택 안 함. 캐릭터 이미지 없이 표시돼요.' : (
           <>
             {pack.status === 'ok' && <span className="line">{pack.name} {pack.version}</span>}
             {pack.status === 'invalid' && <span className="line bad" role="alert">{packMessage(pack.detail ?? '', character)}</span>}
@@ -78,8 +78,8 @@ export function GeneralPage({ state }: { state: MainState }) {
         )} wide>
           {(save) => (
             <>
-              {pack.dir && <Button kind="quiet" onClick={() => void save(attempt({ op: 'pack.clear' }), true)}>팩 빼기</Button>}
-              <Button onClick={() => void save(attempt({ op: 'pack.choose' }), true)}>폴더 고르기</Button>
+              {pack.dir && <Button kind="quiet" onClick={() => void save(attempt({ op: 'pack.clear' }), true)}>캐릭터 팩 제거</Button>}
+              <Button onClick={() => void save(attempt({ op: 'pack.choose' }), true)}>캐릭터 팩 선택</Button>
             </>
           )}
         </SettingRow>
@@ -115,11 +115,11 @@ export function NotifyPage({ state, shared }: { state: MainState; shared: Shared
   }
   return (
     <>
-      <Group title="알림 받기" foot="한 친구의 알림만 끄려면 그 친구의 프로필에서 바꿔요.">
-        <SettingRow name="방해 금지" desc="켜 두면 알림도 전화벨도 울리지 않아요.">
+      <Group title="알림 설정" foot="친구별 알림은 프로필에서 설정할 수 있어요.">
+        <SettingRow name="방해 금지" desc="메시지 알림과 전화 벨소리를 모두 꺼요.">
           {(save) => <Switch checked={app.doNotDisturb} onChange={(doNotDisturb) => void save(change({ doNotDisturb }))} />}
         </SettingRow>
-        <SettingRow name="메시지 내용 보이기" desc="끄면 알림에 메시지 내용이 나오지 않아요.">
+        <SettingRow name="알림에 메시지 미리보기">
           {(save) => <Switch checked={app.notificationPreview} onChange={(notificationPreview) => void save(change({ notificationPreview }))} />}
         </SettingRow>
         <SettingRow name="전화 벨소리">
@@ -131,9 +131,9 @@ export function NotifyPage({ state, shared }: { state: MainState; shared: Shared
           </SettingRow>
         )}
       </Group>
-      <Group title="조용한 시간" foot="전화가 오는 시간은 친구마다 프로필에서 정해요.">
-        <SettingRow name="먼저 메시지 보내지 않기" desc={proactive ? '이 시간에는 친구들이 먼저 말을 걸지 않아요.' : waiting(shared)} off={!proactive} wide>
-          {(save) => <TimeRange name="조용한 시간" from={proactive?.quiet_start ?? ''} to={proactive?.quiet_end ?? ''} disabled={!proactive} save={save}
+      <Group title="선톡" foot="선톡 횟수와 전화 수신 시간은 친구별 프로필에서 설정할 수 있어요.">
+        <SettingRow name="선톡 제한 시간" desc={proactive ? '이 시간에는 선톡이 오지 않아요. 전화는 제한하지 않아요.' : waiting(shared)} off={!proactive} wide>
+          {(save) => <TimeRange name="선톡 제한 시간" from={proactive?.quiet_start ?? ''} to={proactive?.quiet_end ?? ''} disabled={!proactive} save={save}
             commit={({ from, to }) => shared.update({ proactive: { ...(from && { quiet_start: from }), ...(to && { quiet_end: to }) } })} />}
         </SettingRow>
       </Group>
@@ -144,21 +144,21 @@ export function NotifyPage({ state, shared }: { state: MainState; shared: Shared
 // ---- 목소리와 통화 ----
 
 const VOICE_STATUS: Record<MainState['voice']['phase'], { tone: 'ok' | 'wait' | 'bad' | 'off'; text: string }> = {
-  off: { tone: 'off', text: '꺼짐' }, unconfigured: { tone: 'wait', text: '설정이 더 필요해요' }, loading: { tone: 'wait', text: '준비하는 중' },
-  ready: { tone: 'ok', text: '준비됨' }, failed: { tone: 'bad', text: '켜지 못했어요' },
+  off: { tone: 'off', text: '꺼짐' }, unconfigured: { tone: 'wait', text: '설정 필요' }, loading: { tone: 'wait', text: '준비 중' },
+  ready: { tone: 'ok', text: '준비됨' }, failed: { tone: 'bad', text: '실행 실패' },
 }
 export const voiceText = (voice: MainState['voice']): string => VOICE_STATUS[voice.phase].text
 
 const VOICE_ERRORS: Record<string, string> = {
   vram_low: '그래픽 메모리가 부족해요(여유 3GB 필요). 다른 프로그램을 끄고 다시 켜 주세요.',
-  load_failed: '모델을 읽지 못했어요. 아래 고급에서 파이썬과 모델 위치를 확인해 주세요.',
-  start_timeout: '시작이 너무 오래 걸려 멈췄어요.',
-  spawn_failed: '파이썬을 실행하지 못했어요. 아래 고급에서 위치를 확인해 주세요.',
+  load_failed: '음성 모델을 불러오지 못했어요. 고급에서 Python 경로와 모델 폴더를 확인해 주세요.',
+  start_timeout: '시작 시간이 초과됐어요. 다시 켜 주세요.',
+  spawn_failed: 'Python을 실행하지 못했어요. 고급에서 Python 경로를 확인해 주세요.',
 }
 
 function voiceDesc({ phase, detail, tier }: MainState['voice']): string {
-  if (phase === 'unconfigured') return '아래 고급에서 파이썬과 모델 위치를 골라 주세요.'
-  if (phase === 'failed') return VOICE_ERRORS[detail ?? ''] ?? detail ?? '잠시 뒤 다시 켜 주세요.'
+  if (phase === 'unconfigured') return '고급에서 Python 경로와 모델 폴더를 선택해 주세요.'
+  if (phase === 'failed') return VOICE_ERRORS[detail ?? ''] ?? detail ?? '잠시 후 다시 켜 주세요.'
   if (phase === 'ready' && tier === 'voice') return '통화에는 그래픽 메모리가 더 필요해요.'
   return 'NVIDIA 그래픽 카드가 필요해요.'
 }
@@ -170,8 +170,8 @@ export function VoicePage({ state }: { state: MainState }) {
   const needed = voice.phase === 'unconfigured' || (voice.phase === 'failed' && voice.detail !== 'vram_low') || (local && !app.sttModelDir)
   return (
     <>
-      <Group title="목소리">
-        <SettingRow name="목소리 켜기" desc={voice.phase === 'failed' ? <span className="bad">{voiceDesc(voice)}</span> : voiceDesc(voice)}>
+      <Group title="음성">
+        <SettingRow name="음성 사용" desc={voice.phase === 'failed' ? <span className="bad">{voiceDesc(voice)}</span> : voiceDesc(voice)}>
           {(save) => (
             <>
               <span role="status"><StateText tone={VOICE_STATUS[voice.phase].tone}>{voiceText(voice)}</StateText></span>
@@ -183,30 +183,30 @@ export function VoicePage({ state }: { state: MainState }) {
           {(save) => <Slider min={0} max={1} step={0.05} value={overlay.volume} text={`${Math.round(overlay.volume * 100)}%`}
             onChange={(voiceVolume) => void save(change({ voiceVolume }))} />}
         </SettingRow>
-        <SettingRow name="말 속도">
+        <SettingRow name="말하기 속도">
           {(save) => <Slider min={0.9} max={1.1} step={0.05} value={overlay.speed} text={`${overlay.speed.toFixed(2)}배`}
             onChange={(voiceSpeed) => void save(change({ voiceSpeed }))} />}
         </SettingRow>
       </Group>
       <Group title="통화">
-        <SettingRow name="듣기 방식" desc={!local ? (app.hasKey ? '통화 중 말한 녹음이 OpenAI로 전송되고 요금이 나가요.' : 'OpenAI로 들으려면 AI 연결에서 API 키를 넣어 주세요.')
-          : app.sttModelDir ? '이 PC에서 알아들어요. 녹음을 밖으로 보내지 않아요.' : '아래 고급에서 듣기 모델 폴더를 골라 주세요.'}>
+        <SettingRow name="음성 인식" desc={!local ? (app.hasKey ? '통화 중 녹음된 음성이 OpenAI로 전송되고 요금이 청구돼요.' : 'OpenAI를 사용하려면 AI 연결에서 API 키를 입력해 주세요.')
+          : app.sttModelDir ? '이 PC에서 처리하고 음성을 외부로 전송하지 않아요.' : '고급에서 음성 인식 모델 폴더를 선택해 주세요.'}>
           {(save) => <Select value={app.sttEngine} onChange={(sttEngine) => void save(change({ sttEngine }))}
             options={[{ value: 'openai', label: 'OpenAI' }, { value: 'local', label: '내 PC' }]} />}
         </SettingRow>
       </Group>
       <Group title="고급">
-        <Fold name="목소리 실행 환경" desc="직접 설치한 파이썬과 모델을 쓸 때만 바꿔요." show={needed}>
-          <Folder name="파이썬" path={app.voicePython} none="고르지 않음" op="voice.choosePython" />
-          <Folder name="추가 코드 폴더" path={app.voiceExtraPath} none="없음" op="voice.chooseExtra" />
-          <Folder name="모델 폴더" desc="팩에 목소리가 없을 때 써요." path={app.voiceModelDir} none="팩 사용" op="voice.chooseModel" />
-          <SettingRow name="화자 이름" desc="팩에 목소리가 없을 때 써요." wide>
+        <Fold name="음성 실행 환경" desc="직접 설치한 Python과 모델을 사용할 때만 변경해 주세요." show={needed}>
+          <Folder name="Python 경로" path={app.voicePython} none="선택 안 함" op="voice.choosePython" />
+          <Folder name="추가 모듈 폴더" path={app.voiceExtraPath} none="없음" op="voice.chooseExtra" />
+          <Folder name="모델 폴더" desc="캐릭터 팩에 음성이 없을 때 사용해요." path={app.voiceModelDir} none="캐릭터 팩 사용" op="voice.chooseModel" />
+          <SettingRow name="화자" desc="캐릭터 팩에 음성이 없을 때 사용해요." wide>
             {(save) => <TextInput value={app.voiceSpeaker} save={save} commit={(name) => change({ voiceSpeaker: name.trim() })} />}
           </SettingRow>
           {local && (
             <>
-              <Folder name="듣기 모델 폴더" path={app.sttModelDir} none="고르지 않음" op="voice.chooseStt" />
-              <SettingRow name="듣기 계산 방식" desc="float16은 그래픽 메모리를 더 써요.">
+              <Folder name="음성 인식 모델 폴더" path={app.sttModelDir} none="선택 안 함" op="voice.chooseStt" />
+              <SettingRow name="연산 정밀도" desc="float16은 그래픽 메모리를 더 많이 사용해요.">
                 {(save) => <Select value={app.sttComputeType} onChange={(sttComputeType) => void save(change({ sttComputeType }))}
                   options={[{ value: 'int8_float16', label: 'int8_float16 (기본)' }, { value: 'float16', label: 'float16' }]} />}
               </SettingRow>
@@ -227,7 +227,7 @@ function Folder({ name, desc, path, none, op }: {
       {(save) => (
         <>
           <span className="path" title={path || undefined}><bdi>{path || none}</bdi></span>
-          <Button aria-label={`${name} ${path ? '바꾸기' : '고르기'}`} onClick={() => void save(attempt({ op }), true)}>{path ? '바꾸기' : '고르기'}</Button>
+          <Button aria-label={`${name} ${path ? '변경' : '선택'}`} onClick={() => void save(attempt({ op }), true)}>{path ? '변경' : '선택'}</Button>
         </>
       )}
     </SettingRow>
@@ -242,8 +242,8 @@ export function AiPage({ state, shared }: { state: MainState; shared: Shared }) 
     <>
       <ConnectionForm app={state.app} />
       <Group title="사용량">
-        <SettingRow name="하루 모델 호출 상한" desc={usage ? '넘으면 다음 날까지 답하지 않아요.' : waiting(shared)} off={!usage}>
-          {(save) => <NumberInput min={0} max={100_000} unit="번" value={usage?.daily_call_limit ?? null} disabled={!usage} save={save}
+        <SettingRow name="일일 AI 요청 한도" desc={usage ? '한도에 도달하면 다음 날까지 답장이 오지 않아요.' : waiting(shared)} off={!usage}>
+          {(save) => <NumberInput min={0} max={100_000} unit="회" value={usage?.daily_call_limit ?? null} disabled={!usage} save={save}
             commit={(daily_call_limit) => shared.update({ usage: { daily_call_limit } })} />}
         </SettingRow>
       </Group>
@@ -254,7 +254,7 @@ export function AiPage({ state, shared }: { state: MainState; shared: Shared }) 
 
 // ---- 데이터 ----
 
-const WIPE_PHRASE = '모두 지우기'
+const WIPE_PHRASE = '모든 데이터 삭제'
 
 export function DataPage() {
   const [data, setData] = useState('')
@@ -263,7 +263,7 @@ export function DataPage() {
   const [error, setError] = useState('')
   return (
     <>
-      <Group title="내 데이터">
+      <Group title="데이터">
         <SettingRow name="데이터 내보내기" desc="모든 친구의 대화와 기억을 파일로 저장해요.">
           <span className="unit" role="status">{data}</span>
           <Button aria-label="데이터 내보내기" onClick={() => void exported('data.export', setData)}>내보내기</Button>
@@ -271,14 +271,14 @@ export function DataPage() {
         <SettingRow name="데이터 폴더">
           {(save) => <Button aria-label="데이터 폴더 열기" onClick={() => void save(attempt({ op: 'folder.open' }), true)}>폴더 열기</Button>}
         </SettingRow>
-        <SettingRow name="진단 내보내기" desc="문제를 알릴 때 써요. 로그, 설정, 버전, 사용량 요약만 들어가고 대화와 API 키는 넣지 않아요.">
+        <SettingRow name="진단 정보 내보내기" desc="문제 신고에 사용해요. 로그, 설정, 버전, 사용량 요약만 포함되고 대화와 API 키는 포함되지 않아요.">
           <span className="unit" role="status">{diagnostics}</span>
-          <Button aria-label="진단 내보내기" onClick={() => void exported('diagnostics.export', setDiagnostics)}>내보내기</Button>
+          <Button aria-label="진단 정보 내보내기" onClick={() => void exported('diagnostics.export', setDiagnostics)}>내보내기</Button>
         </SettingRow>
       </Group>
-      <Group title="되돌릴 수 없는 동작">
-        <SettingRow name="모두 지우기" desc={error ? <span className="bad" role="alert">{error}</span> : '모든 친구의 대화와 기억, 설정이 사라져요.'}>
-          <Button kind="danger" onClick={() => { setError(''); setWiping(true) }}>모두 지우기…</Button>
+      <Group title="데이터 삭제">
+        <SettingRow name="모든 데이터 삭제" desc={error ? <span className="bad" role="alert">{error}</span> : '모든 대화와 기억, 설정이 삭제되고 복구할 수 없어요.'}>
+          <Button kind="danger" aria-label="모든 데이터 삭제" onClick={() => { setError(''); setWiping(true) }}>삭제…</Button>
         </SettingRow>
       </Group>
       {wiping && <Wipe onClose={() => setWiping(false)} onError={setError} />}
@@ -295,11 +295,11 @@ function Wipe({ onClose, onError }: { onClose: () => void; onError: (message: st
     onClose()
   }
   return (
-    <Confirm title="모두 지울까요?" confirm="지우기" disabled={phrase !== WIPE_PHRASE} onCancel={onClose} onConfirm={() => void wipe()}>
-      <p>모든 친구의 대화와 기억, 설정을 지우고 처음 상태로 돌려요. 되돌릴 수 없어요. 검색 모델은 남아요. 필요하면 먼저 데이터를 내보내 주세요.</p>
+    <Confirm title="모든 데이터를 삭제할까요?" confirm="삭제" disabled={phrase !== WIPE_PHRASE} onCancel={onClose} onConfirm={() => void wipe()}>
+      <p>모든 대화와 기억, 설정이 삭제되고 복구할 수 없어요. 기억 검색 모델은 삭제되지 않아요. 필요하면 먼저 데이터를 내보내 주세요.</p>
       <label className="check">
         <input type="checkbox" checked={clearKey} onChange={(event) => setClearKey(event.target.checked)} />
-        API 키도 지우고 처음부터 시작
+        API 키도 삭제하고 첫 설정부터 다시 시작
       </label>
       <label className="field">확인하려면 “{WIPE_PHRASE}”를 입력해 주세요.
         <input value={phrase} onChange={(event) => setPhrase(event.target.value)} />
@@ -311,19 +311,19 @@ function Wipe({ onClose, onError }: { onClose: () => void; onError: (message: st
 // ---- 정보 ----
 
 export const aiNotice = (name: string, feed: boolean): string =>
-  `${name}의 말은 AI 모델이 만들어요. ${name}의 ${feed ? 'SNS와 사진은' : '사진은'} 이 앱 안에서만 보여요.`
+  `${name}의 메시지는 AI가 생성해요. ${name}의 ${feed ? 'SNS와 사진은' : '사진은'} 이 앱에서만 표시돼요.`
 
 export function InfoPage({ state }: { state: MainState }) {
   return (
     <>
       <Group title="앱">
         <SettingRow name={DEFAULT_APP_NAME} desc={`버전 ${state.app.version}`}>
-          {(save) => <Button onClick={() => void save(attempt({ op: 'releases.open' }), true)}>새 버전 확인</Button>}
+          {(save) => <Button onClick={() => void save(attempt({ op: 'releases.open' }), true)}>업데이트 확인</Button>}
         </SettingRow>
       </Group>
       <Group title="AI 안내"><p className="prose">{aiNotice('친구들', state.features.feed)}</p></Group>
       <Group title="라이선스">
-        <Fold name="사용한 오픈소스와 글꼴">
+        <Fold name="오픈소스 및 글꼴 라이선스">
           <dl className="licenses">
             <dt>MIT</dt><dd>Electron, React, PixiJS, zod, koffi, TanStack Virtual</dd>
             <dt>OFL 1.1</dt><dd>Pretendard 글꼴</dd>

@@ -177,19 +177,19 @@ describe('채팅 목록', () => {
   })
 })
 
-describe('기억 서랍', () => {
+describe('기억 분류', () => {
   const memory = (fields: Partial<Memory>): Memory => ({ id: 'm', text: '말', kind: 'fact', status: 'active',
     source_seqs: [1], evidence: 'user_message', ...fields }) as Memory
 
-  it('저장된 종류를 칸으로 묶고 모르는 종류는 있었던 일이다', () => {
+  it('저장된 종류를 분류로 묶고 모르는 종류는 사건이다', () => {
     const boxes = drawers([memory({}), memory({ kind: 'promise' }), memory({ kind: '새종류' }),
-      memory({ evidence: 'char_self' }), memory({ status: 'archived' })], '지우')
+      memory({ evidence: 'char_self' }), memory({ status: 'archived' })])
     expect(boxes.map((box) => [box.label, box.memories.length])).toEqual(
-      [['나에 대해', 1], ['우리 사이', 1], ['있었던 일', 1], ['지우의 이야기', 1], ['보관함', 1]])
+      [['내 정보', 1], ['관계', 1], ['사건', 1], ['캐릭터 정보', 1], ['보관함', 1]])
   })
 
   it('검색 모델이 없을 때의 저장소는 직접 적은 종류(category)를 따른다', () => {
-    const boxes = drawers([memory({ kind: 'stated' }), memory({ kind: 'stated', category: 'promise' })], '지우')
+    const boxes = drawers([memory({ kind: 'stated' }), memory({ kind: 'stated', category: 'promise' })])
     expect(boxes.map((box) => box.memories.length)).toEqual([1, 1, 0, 0, 0])
   })
 

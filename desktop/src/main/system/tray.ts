@@ -19,10 +19,10 @@ export function createTray(windows: WindowManager, icon: string, actions: TrayAc
   const menu = () => Menu.buildFromTemplate([
     { label: '열기', click: () => windows.open('app') },
     ...(actions.toggleOverlay ? [{ label: '같이 있기', click: actions.toggleOverlay }] : []),
-    { label: '목소리', type: 'checkbox', checked: actions.voiceEnabled(), click: (item) => actions.setVoice(item.checked) },
+    { label: '음성 사용', type: 'checkbox', checked: actions.voiceEnabled(), click: (item) => actions.setVoice(item.checked) },
     { label: '방해 금지', type: 'checkbox', checked: actions.dnd(), click: (item) => actions.setDnd(item.checked) },
     { type: 'separator' },
-    { label: '끝내기', click: actions.quit },
+    { label: '종료', click: actions.quit },
   ])
   const refresh = (unread: number) => {
     const doing = actions.presence()

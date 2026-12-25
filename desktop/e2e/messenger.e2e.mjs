@@ -132,13 +132,13 @@ try {
     const slide = (name, key) => async () => { await page.getByRole('slider', { name }).focus(); await page.keyboard.press(key) }
 
     await category('general')
-    await works('테마', () => page.getByRole('radio', { name: '밝게' }).click(), async () => (await saved()).app.theme, 'light')
+    await works('테마', () => page.getByRole('radio', { name: '라이트' }).click(), async () => (await saved()).app.theme, 'light')
     await works('테마를 화살표로', async () => { await sleep(200); await page.keyboard.press('ArrowLeft') }, async () => (await saved()).app.theme, 'system')
-    await works('앱 이름 기본값으로', press('앱 이름 기본값으로'), async () => (await saved()).app.appName, 'MIYOU')
+    await works('앱 이름 기본값 복원', press('앱 이름 기본값 복원'), async () => (await saved()).app.appName, 'MIYOU')
     // 시험은 COMPANION_PACK_DIR로 팩을 정하므로 고른 폴더는 설정 파일로 확인한다.
     const file = (key) => async () => JSON.parse(readFileSync(join(data, 'app-settings.json'), 'utf8'))[key]
-    await works('팩 폴더 고르기', press('폴더 고르기'), file('packDir'), files)
-    await works('팩 빼기', press('팩 빼기'), file('packDir'), null)
+    await works('팩 폴더 고르기', press('캐릭터 팩 선택'), file('packDir'), files)
+    await works('팩 빼기', press('캐릭터 팩 제거'), file('packDir'), null)
 
     await category('notify')
     const dnd = (await saved()).app.doNotDisturb
@@ -146,34 +146,34 @@ try {
     check('바꾼 줄에 저장됨이 보인다', await page.locator('.saved', { hasText: '저장됨' }).waitFor({ timeout: 1500 }).then(() => true, () => false))
     await works('방해 금지 다시', flip('방해 금지'), async () => (await saved()).app.doNotDisturb, dnd)
     const preview = (await saved()).app.notificationPreview
-    await works('메시지 내용 보이기', flip('메시지 내용 보이기'), async () => (await saved()).app.notificationPreview, !preview)
+    await works('알림에 메시지 미리보기', flip('알림에 메시지 미리보기'), async () => (await saved()).app.notificationPreview, !preview)
     const ring = (await saved()).call.prefs.ringSound
     await works('전화 벨소리', flip('전화 벨소리'), async () => (await saved()).call.prefs.ringSound, !ring)
-    await works('조용한 시간 시작', write('조용한 시간 시작', '22:30'), async () => (await engine()).proactive.quiet_start, '22:30')
-    await works('조용한 시간 끝', write('조용한 시간 끝', '07:15'), async () => (await engine()).proactive.quiet_end, '07:15')
+    await works('선톡 제한 시간 시작', write('선톡 제한 시간 시작', '22:30'), async () => (await engine()).proactive.quiet_start, '22:30')
+    await works('선톡 제한 시간 종료', write('선톡 제한 시간 종료', '07:15'), async () => (await engine()).proactive.quiet_end, '07:15')
 
     await category('voice')
     const voice = (await saved()).app.voiceEnabled
-    await works('목소리 켜기', flip('목소리 켜기'), async () => (await saved()).app.voiceEnabled, !voice)
-    await works('목소리 되돌리기', flip('목소리 켜기'), async () => (await saved()).app.voiceEnabled, voice)
+    await works('음성 사용', flip('음성 사용'), async () => (await saved()).app.voiceEnabled, !voice)
+    await works('목소리 되돌리기', flip('음성 사용'), async () => (await saved()).app.voiceEnabled, voice)
     const { volume, speed } = (await saved()).overlay
     await works('음량', slide('음량', volume > 0.5 ? 'ArrowLeft' : 'ArrowRight'), async () => (await saved()).overlay.volume !== volume, true)
-    await works('말 속도', slide('말 속도', 'ArrowRight'), async () => (await saved()).overlay.speed !== speed, true)
-    await works('듣기 방식', () => page.getByLabel('듣기 방식').selectOption('local'), async () => (await saved()).app.sttEngine, 'local')
-    await works('듣기 모델이 없으면 고급이 펼쳐진다', async () => {}, () => page.getByRole('button', { name: /목소리 실행 환경/ }).getAttribute('aria-expanded'), 'true')
-    await works('파이썬', press('파이썬 고르기'), async () => (await saved()).app.voicePython, `${files}\\python.exe`)
-    await works('추가 코드 폴더', press('추가 코드 폴더 고르기'), async () => (await saved()).app.voiceExtraPath, files)
-    await works('모델 폴더', press('모델 폴더 고르기'), async () => (await saved()).app.voiceModelDir, files)
-    await works('화자 이름', write('화자 이름', 'tester'), async () => (await saved()).app.voiceSpeaker, 'tester')
-    await works('듣기 계산 방식', () => page.getByLabel('듣기 계산 방식').selectOption('float16'), async () => (await saved()).app.sttComputeType, 'float16')
-    await works('듣기 모델 폴더', press('듣기 모델 폴더 고르기'), async () => (await saved()).app.sttModelDir, files)
+    await works('말 속도', slide('말하기 속도', 'ArrowRight'), async () => (await saved()).overlay.speed !== speed, true)
+    await works('듣기 방식', () => page.getByLabel('음성 인식', { exact: true }).selectOption('local'), async () => (await saved()).app.sttEngine, 'local')
+    await works('듣기 모델이 없으면 고급이 펼쳐진다', async () => {}, () => page.getByRole('button', { name: /음성 실행 환경/ }).getAttribute('aria-expanded'), 'true')
+    await works('파이썬', press('Python 경로 선택'), async () => (await saved()).app.voicePython, `${files}\\python.exe`)
+    await works('추가 코드 폴더', press('추가 모듈 폴더 선택'), async () => (await saved()).app.voiceExtraPath, files)
+    await works('모델 폴더', press('모델 폴더 선택'), async () => (await saved()).app.voiceModelDir, files)
+    await works('화자 이름', write('화자', 'tester'), async () => (await saved()).app.voiceSpeaker, 'tester')
+    await works('듣기 계산 방식', () => page.getByLabel('연산 정밀도').selectOption('float16'), async () => (await saved()).app.sttComputeType, 'float16')
+    await works('듣기 모델 폴더', press('음성 인식 모델 폴더 선택'), async () => (await saved()).app.sttModelDir, files)
 
     await category('ai')
-    await works('하루 모델 호출 상한', write('하루 모델 호출 상한', '321'), async () => (await engine()).usage.daily_call_limit, 321)
+    await works('일일 AI 요청 한도', write('일일 AI 요청 한도', '321'), async () => (await engine()).usage.daily_call_limit, 321)
     // 범위를 벗어난 값은 저장하지 않고 이유를 보인 뒤 되돌린다.
-    await write('하루 모델 호출 상한', '999999')(); await sleep(400)
+    await write('일일 AI 요청 한도', '999999')(); await sleep(400)
     check('잘못된 상한은 저장하지 않는다', (await engine()).usage.daily_call_limit === 321
-      && await page.getByLabel('하루 모델 호출 상한', { exact: true }).inputValue() === '321')
+      && await page.getByLabel('일일 AI 요청 한도', { exact: true }).inputValue() === '321')
     await works('기억 검색 모델 상태', async () => {}, () => page.getByTestId('models').count(), 1)
     // 모델에 묻는 호출은 막아 두고(실제 API를 부르지 않는다) 버튼이 결과를 보이는지만 본다.
     await app.evaluate(() => {
@@ -187,30 +187,30 @@ try {
     })
     await works('API 키 저장', async () => { await page.getByLabel('API 키', { exact: true }).fill('sk-e2e-not-a-real-key'); await press('저장')() },
       async () => (await saved()).app.hasKey, true)
-    await works('연결 확인', press('연결 확인'), () => page.getByText('API 키가 거절됐어요').count(), 1)
+    await works('연결 확인', press('연결 테스트'), () => page.getByText('API 키가 올바르지 않아요').count(), 1)
     check('연결 확인은 가짜로 바꾼 곳에만 물었다', await app.evaluate(() => globalThis.asked) === 1)
     await works('모델 ID 저장', async () => { await page.getByLabel('모델 ID', { exact: true }).fill('e2e-model'); await press('저장')() },
       async () => (await saved()).app.model, 'e2e-model')
-    await works('키 지우기', press('키 지우기'), async () => (await saved()).app.hasKey, false)
+    await works('키 지우기', press('API 키 삭제'), async () => (await saved()).app.hasKey, false)
     await page.locator('.app[data-connected="true"]').waitFor({ timeout: 60_000 })
 
     await category('data')
     const exists = (pattern) => async () => readdirSync(files).some((name) => pattern.test(name))
     await works('데이터 내보내기', press('데이터 내보내기'), exists(/^companion-data-.*json$/), true)
-    await works('진단 내보내기', press('진단 내보내기'), exists(/^companion-diagnostics-.*zip$/), true)
+    await works('진단 내보내기', press('진단 정보 내보내기'), exists(/^companion-diagnostics-.*zip$/), true)
     await works('데이터 폴더 열기', press('데이터 폴더 열기'), opened, data)
-    await press('모두 지우기…')()
-    const wipe = page.locator('dialog').getByRole('button', { name: '지우기', exact: true })
+    await press('모든 데이터 삭제')()
+    const wipe = page.locator('dialog').getByRole('button', { name: '삭제', exact: true })
     check('모두 지우기는 문구를 넣기 전에 눌리지 않는다', await wipe.isDisabled())
     check('위험한 확인 창은 취소에 초점을 둔다', await page.evaluate(() => document.activeElement?.textContent.trim()) === '취소')
-    await page.getByLabel(/확인하려면/).fill('모두 지우기')
-    check('문구를 넣으면 눌린다', await wipe.isEnabled() && await page.getByLabel('API 키도 지우고 처음부터 시작').count() === 1)
+    await page.getByLabel(/확인하려면/).fill('모든 데이터 삭제')
+    check('문구를 넣으면 눌린다', await wipe.isEnabled() && await page.getByLabel('API 키도 삭제하고 첫 설정부터 다시 시작').count() === 1)
     await page.keyboard.press('Escape')
 
     await category('info')
-    await works('새 버전 확인', press('새 버전 확인'), async () => (await opened()).startsWith('https://github.com/'), true)
-    await press('사용한 오픈소스와 글꼴')()
-    check('버전, AI 안내, 라이선스가 있다', await page.getByText(/^버전 /).count() > 0 && await page.getByText('AI 모델이 만들어요').count() === 1
+    await works('새 버전 확인', press('업데이트 확인'), async () => (await opened()).startsWith('https://github.com/'), true)
+    await press('오픈소스 및 글꼴 라이선스')()
+    check('버전, AI 안내, 라이선스가 있다', await page.getByText(/^버전 /).count() > 0 && await page.getByText('AI가 생성해요').count() === 1
       && await page.getByText('Pretendard 글꼴').isVisible())
   }
 
@@ -244,8 +244,8 @@ try {
       await go('통화'); await wide(`${name} 통화`)
       await go('친구'); await back(); await back()
       await page.locator('[data-friend="c:liria"]').click(); await wide(`${name} 프로필`)
-      await page.getByRole('button', { name: '기억 서랍' }).click(); await wide(`${name} 기억 서랍`); await back()
-      await page.getByRole('button', { name: '날짜별 기록' }).click(); await wide(`${name} 기록`); await back()
+      await page.getByRole('button', { name: '기억', exact: true }).click(); await wide(`${name} 기억 서랍`); await back()
+      await page.getByRole('button', { name: '대화 기록', exact: true }).click(); await wide(`${name} 기록`); await back()
       await go('채팅'); await wide(`${name} 채팅`)
     }
     // 키보드만으로: 분류를 화살표로 옮기고, 메뉴를 열고 닫으면 열었던 버튼으로 돌아온다.
@@ -254,12 +254,12 @@ try {
     await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await sleep(150)
     check('분류를 키보드로 고른다', await page.locator('.screen .detail h1').textContent() === '알림')
     await go('채팅')
-    const opener = page.locator('.stack.room[data-active="true"]').getByRole('button', { name: '방 메뉴' })
+    const opener = page.locator('.stack.room[data-active="true"]').getByRole('button', { name: '채팅방 메뉴' })
     await sleep(300) // 방이 보이면 입력칸이 초점을 가져간다.
     await opener.focus(); await page.keyboard.press('Enter'); await sleep(100)
-    check('메뉴를 열면 첫 항목에 초점', await page.evaluate(() => document.activeElement?.textContent.trim()) === '찾기')
+    check('메뉴를 열면 첫 항목에 초점', await page.evaluate(() => document.activeElement?.textContent.trim()) === '검색')
     await page.keyboard.press('ArrowDown')
-    check('메뉴를 화살표로 옮긴다', await page.evaluate(() => document.activeElement?.textContent.trim()) === '날짜별 기록')
+    check('메뉴를 화살표로 옮긴다', await page.evaluate(() => document.activeElement?.textContent.trim()) === '대화 기록')
     await page.keyboard.press('Escape'); await sleep(100)
     check('메뉴를 닫으면 초점이 돌아온다', await opener.evaluate((el) => el === document.activeElement))
   }
@@ -389,7 +389,7 @@ try {
   await openProfile()
   const refused = await rename('캐릭터 이름', '마르타')
   check('주변 사람 이름은 거부하고 되돌린다', refused !== '마르타'
-    && await page.getByText('주변 사람 이름과 같아요').count() === 1, refused)
+    && await page.getByText('다른 등장인물이 사용 중인 이름이에요').count() === 1, refused)
   await rename('캐릭터 이름', '지호')
   await shot('light', 'profile-renamed')
   await go('설정'); await category('general')
@@ -472,7 +472,7 @@ try {
     const box = item.getBoundingClientRect()
     return !item.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
   }).map((item) => item.textContent))
-  await active().getByRole('button', { name: '방 메뉴' }).click()
+  await active().getByRole('button', { name: '채팅방 메뉴' }).click()
   check('방 메뉴의 항목이 가려지지 않는다', (await covered()).length === 0)
   await page.keyboard.press('Escape')
   await page.locator('.item[data-room="c:jiwoo"]').click({ button: 'right' })
@@ -497,11 +497,11 @@ try {
   await shot('light', 'two-room-jiwoo')
   await go('친구'); await sleep(500); await shot('light', 'two-friends')
   await page.locator('[data-friend="c:jiwoo"]').click(); await sleep(700); await shot('light', 'two-profile')
-  await page.getByRole('button', { name: '기억 서랍' }).click()
-  await page.getByRole('button', { name: '직접 적기' }).click()
-  await page.getByLabel('직접 적어 넣기').fill('고수는 못 먹는다')
-  await page.getByRole('button', { name: '적기', exact: true }).click()
-  await page.getByText('직접 적음').first().waitFor({ timeout: 30_000 })
+  await page.getByRole('button', { name: '기억', exact: true }).click()
+  await page.getByRole('button', { name: '기억 추가' }).click()
+  await page.getByLabel('추가할 기억').fill('고수는 못 먹는다')
+  await page.getByRole('button', { name: '추가', exact: true }).click()
+  await page.getByText('직접 추가').first().waitFor({ timeout: 30_000 })
   await shot('light', 'two-drawer')
   check('기억은 그 친구의 것', await page.locator('.drawer').getByText('고수는 못 먹는다').count() === 1)
   // 좁은 창: 한 칸씩, 방에 뒤로 가기.
@@ -518,7 +518,7 @@ try {
   // 친구 삭제: 수를 보여 주고 지운다.
   await page.locator('.who .to-profile').click()
   await page.getByRole('button', { name: '친구 삭제' }).click()
-  await page.getByText(/말 \d+개와 기억 \d+개를/).waitFor({ timeout: 30_000 })
+  await page.getByText(/메시지 \d+개와 기억 \d+개가/).waitFor({ timeout: 30_000 })
   await shot('light', 'two-remove')
   await page.locator('dialog').getByRole('button', { name: '친구 삭제' }).click()
   // 지운 뒤에는 친구 화면으로 간다. 그 화면이 뜬 다음에 센다.

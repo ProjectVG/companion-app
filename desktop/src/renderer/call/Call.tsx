@@ -36,7 +36,7 @@ export function Call() {
   // 끝난 뒤에는 상태에 누구와의 통화였는지 남지 않아 마지막 값을 적어 둔다.
   const last = useRef<{ room: Room; seconds: number } | null>(null)
   const tick = useCallback((seconds: number) => { if (last.current) last.current.seconds = seconds }, [])
-  if (!state) return <main className="call"><Loading>연결하는 중…</Loading></main>
+  if (!state) return <main className="call"><Loading>연결 중…</Loading></main>
   if (state.call.phase !== 'active') {
     const ended = last.current
     return (
@@ -162,7 +162,7 @@ function Live({ state, onTick }: { state: MainState; onTick: (seconds: number) =
             event.messages?.map((message) => message.text) ?? [event.text ?? ''], true)
         } else if (event.type === 'turn.failed') {
           talk.current!.failed(event.turn_id!)
-          if (event.code !== 'interrupted') setNotice('답을 만들지 못했어요.')
+          if (event.code !== 'interrupted') setNotice('답장을 불러오지 못했어요.')
         }
       }
     }
@@ -242,7 +242,7 @@ function Live({ state, onTick }: { state: MainState; onTick: (seconds: number) =
       } else if (now.barged && !latest.current.call.prefs.headphones && ++now.emptyBarges >= 2) {
         // 스피커 소리에 자꾸 끊기면 캐릭터의 말이 끝난 뒤에 듣는다.
         now.halfDuplex = true
-        setNotice(`스피커 소리가 섞여서, ${callRoom(latest.current).name} 말이 끝나면 들을게요. 헤드폰이면 설정에서 켜 주세요.`)
+        setNotice(`스피커 소리가 섞여 상대의 말이 끝난 후 인식해요. 헤드폰을 쓰고 있다면 설정에서 헤드폰 사용을 켜 주세요.`)
       }
       now.barged = false
       if (event.error) setNotice(HEARD_ERROR_TEXT[event.error])
@@ -270,7 +270,7 @@ function Live({ state, onTick }: { state: MainState; onTick: (seconds: number) =
     }
   }, [prefs.micId])
 
-  // 누르고 말하기(스페이스), Esc 두 번으로 끊기.
+  // 눌러서 말하기(스페이스), Esc 두 번으로 끊기.
   const hold = (on: boolean) => {
     if (flags.current.holding === on) return
     flags.current.holding = on
@@ -283,7 +283,7 @@ function Live({ state, onTick }: { state: MainState; onTick: (seconds: number) =
       if (event.key === 'Escape') {
         if (optionsOpen.current) return setOptions(false) // 설정 판부터 닫는다.
         if (performance.now() - escaped < 1500) void window.companion.call!.hangup()
-        else setNotice('한 번 더 누르면 끊어요')
+        else setNotice('한 번 더 누르면 통화가 종료돼요')
         escaped = performance.now()
       } else if (event.code === 'Space' && latest.current.call.prefs.talkMode === 'ptt') {
         event.preventDefault()
@@ -331,13 +331,13 @@ function Live({ state, onTick }: { state: MainState; onTick: (seconds: number) =
   const clock = clockText(elapsed)
   useEffect(() => onTick(elapsed), [elapsed, onTick])
   const status = away ? `${josa(callRoom(state).name, '이/가')} 잠깐 자리를 비웠어요` : micError ? '' : prefs.talkMode === 'ptt'
-    ? (holding ? '듣는 중' : '스페이스를 누르고 말하세요') : muted ? '음소거' : '듣는 중'
+    ? (holding ? '듣는 중' : '스페이스바를 누르고 말하세요') : muted ? '음소거' : '듣는 중'
 
   return (
     <main className="call" data-video={call.video || undefined} data-place={place} data-light={light}>
       <header>
         <h1>{callRoom(state).name}</h1>
-        <p>{ringing ? '거는 중…' : [clock, status].filter(Boolean).join(' · ')}</p>
+        <p>{ringing ? '연결 중…' : [clock, status].filter(Boolean).join(' · ')}</p>
       </header>
       <Character video={call.video} state={state} level={() => player.current.level()} />
       <p className="subtitle" aria-live="polite">{prefs.subtitles ? subtitle : ''}</p>
@@ -352,14 +352,14 @@ function Live({ state, onTick }: { state: MainState; onTick: (seconds: number) =
                   .map((device) => ({ value: device.deviceId, label: device.label || '마이크' })),
               ]} />
             </SettingRow>
-            <SettingRow name="헤드폰 사용" desc="스피커 소리가 섞이지 않아 상대가 말하는 중에도 들려요.">
+            <SettingRow name="헤드폰 사용" desc="상대가 말하는 중에도 내 음성을 인식해요.">
               <Switch checked={prefs.headphones} onChange={(headphones) => {
                 flags.current.halfDuplex = false
                 flags.current.emptyBarges = 0
                 void window.companion.call!.prefs({ headphones })
               }} />
             </SettingRow>
-            <SettingRow name="누르고 말하기" desc="스페이스를 누르는 동안만 들어요.">
+            <SettingRow name="눌러서 말하기" desc="스페이스바를 누르는 동안만 음성을 인식해요.">
               <Switch checked={prefs.talkMode === 'ptt'}
                 onChange={(ptt) => void window.companion.call!.prefs({ talkMode: ptt ? 'ptt' : 'open' })} />
             </SettingRow>
@@ -367,14 +367,14 @@ function Live({ state, onTick }: { state: MainState; onTick: (seconds: number) =
         )}
         {prefs.talkMode === 'ptt' && (
           <Button large className="talk" aria-pressed={holding} onPointerDown={() => hold(true)}
-            onPointerUp={() => hold(false)} onPointerLeave={() => hold(false)}>누르고 말하기</Button>
+            onPointerUp={() => hold(false)} onPointerLeave={() => hold(false)}>눌러서 말하기</Button>
         )}
         <div className="keys">
           <Key icon={muted ? 'mic-off' : 'mic'} text={muted ? '음소거됨' : '음소거'} label="음소거" pressed={muted} onClick={() => setMuted(!muted)} />
           <Key icon="captions" text="자막" pressed={prefs.subtitles}
             onClick={() => void window.companion.call!.prefs({ subtitles: !prefs.subtitles })} />
           <Key icon="settings" text="설정" expanded={options} onClick={() => setOptions(!options)} />
-          <Key icon="phone-off" text="끊기" kind="end" onClick={() => void window.companion.call!.hangup()} />
+          <Key icon="phone-off" text="통화 종료" kind="end" onClick={() => void window.companion.call!.hangup()} />
         </div>
       </footer>
     </main>

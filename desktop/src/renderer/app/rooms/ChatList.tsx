@@ -15,7 +15,7 @@ export function prefItems(room: Room): MenuItem[] {
     void window.companion.rooms!.request({ op: 'prefs', roomId: room.id, ...change })
   return [
     { label: room.muted ? '알림 켜기' : '알림 끄기', icon: room.muted ? 'bell' : 'bell-off', onSelect: () => prefs({ muted: !room.muted }) },
-    { label: room.pinned ? '고정 풀기' : '고정', icon: room.pinned ? 'pin-off' : 'pin', onSelect: () => prefs({ pinned: !room.pinned }) },
+    { label: room.pinned ? '상단 고정 해제' : '상단 고정', icon: room.pinned ? 'pin-off' : 'pin', onSelect: () => prefs({ pinned: !room.pinned }) },
   ]
 }
 
@@ -34,14 +34,14 @@ export function ChatList({ rooms, current, face, onOpen }: {
   // 누르려던 방이 새 말 때문에 옮겨 가지 않게 마우스가 올라 있는 동안은 차례를 바꾸지 않는다.
   const list = hovering ? keepOrder(shown.current, sorted) : sorted
   shown.current = list.map((room) => room.id)
-  if (list.length === 0) return <Empty title="아직 나눈 대화가 없어요">친구에게 말을 걸면 여기에 보여요.</Empty>
+  if (list.length === 0) return <Empty title="대화가 없어요">친구에게 메시지를 보내 보세요.</Empty>
   return (
     <>
       <ul className="items" aria-label="채팅 목록" onKeyDown={arrowFocus}
         onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
         {list.map((room) => {
           const { typing, unread } = room.conversation
-          const preview = typing ? '입력 중…' : room.sendFailed ? '보내지 못했어요' : room.last?.text ?? ''
+          const preview = typing ? '입력 중…' : room.sendFailed ? '전송 실패' : room.last?.text ?? ''
           return (
             <li key={room.id}>
               <ListItem data-room={room.id} current={room.id === current}
@@ -50,7 +50,7 @@ export function ChatList({ rooms, current, face, onOpen }: {
                 marks={<>{room.pinned && <Icon name="pin" size={14} />}{room.muted && <Icon name="bell-off" size={14} />}</>}
                 time={room.last && <time dateTime={room.last.at}>{listTime(room.last.at)}</time>}
                 badge={unread > 0 ? (unread > 99 ? '99+' : String(unread)) : undefined}
-                aria-label={[room.name, preview, unread > 0 ? `안 읽은 말 ${unread}개` : '', room.pinned ? '고정' : '',
+                aria-label={[room.name, preview, unread > 0 ? `안 읽은 메시지 ${unread}개` : '', room.pinned ? '상단 고정' : '',
                   room.muted ? '알림 끔' : ''].filter(Boolean).join(', ')}
                 onClick={() => onOpen(room.id)}
                 onContextMenu={(event) => {

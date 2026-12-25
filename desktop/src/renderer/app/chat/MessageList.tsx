@@ -121,7 +121,7 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
 
 /** 크기를 고정해 그림을 읽는 동안 목록이 튀지 않게 한다. */
 function Photo({ photo, onOpen }: { photo: PackPhoto | undefined; onOpen: () => void }) {
-  if (!photo) return <div className="bubble removed">사진을 볼 수 없어요</div>
+  if (!photo) return <div className="bubble removed">사진을 불러올 수 없어요</div>
   return (
     <button type="button" className="photo" data-testid="photo" onClick={onOpen} title="크게 보기">
       {isPlaceholder(photo.desc)
@@ -150,7 +150,7 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
       <div className="bundle">
         <button type="button" className="quiet" aria-expanded={row.open} data-testid="visit-bundle"
           onClick={() => onToggle(row.key)}>
-          {row.place === 'home' ? `${character}네에서` : '가게에서'} · {clock(row.at)} · {row.open ? '접기' : '펼쳐 보기'}
+          {row.place === 'home' ? `${character}네에서` : '가게에서'} · {clock(row.at)} · {row.open ? '접기' : '펼치기'}
         </button>
       </div>
     )
@@ -182,7 +182,7 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
         <span className="face">{row.first && <Avatar src={profile} size={32} />}</span>
         <div className="bubble typing" role="status" data-testid="typing">
           <span className="dots" aria-hidden="true"><i /><i /><i /></span>
-          <span className="visually-hidden">{josa(character, '이/가')} 쓰는 중</span>
+          <span className="visually-hidden">{josa(character, '이/가')} 입력 중</span>
         </div>
       </div>
     )
@@ -192,8 +192,8 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
       <div className={`line you${row.first ? ' first' : ''}`}>
         {row.outgoing.failed && (
           <span className="failed">
-            <span role="status">보내지 못했어요</span>
-            <Button onClick={() => onRetry(row.outgoing)}>다시 보내기</Button>
+            <span role="status">전송 실패</span>
+            <Button onClick={() => onRetry(row.outgoing)}>다시 전송</Button>
           </span>
         )}
         <div className={`bubble${still}${row.outgoing.failed ? '' : ' sending'}`}>{row.outgoing.text}</div>
@@ -219,7 +219,7 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
         <div className={`bubble${still}${message.redacted ? ' removed' : ''}`}
           // 키보드로도 메뉴(Shift+F10·메뉴 키)를 열 수 있어야 한다.
           tabIndex={message.redacted ? undefined : 0} onContextMenu={(event) => onMenu(message, event)}>
-          {message.redacted ? '지운 메시지' : message.text}
+          {message.redacted ? '삭제된 메시지' : message.text}
         </div>
       )}
       {!you && row.last && <span className="meta"><time dateTime={message.at}>{clock(message.at)}</time></span>}

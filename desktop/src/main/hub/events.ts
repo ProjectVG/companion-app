@@ -202,7 +202,7 @@ export class EventHub {
       const response = await run(this.client)
       if (response.type === expected) return { ok: true, data: response }
       return { ok: false, error: { code: 'engine_rejected', detail: String(response.code),
-        retryable: false, userMessage: '지금은 처리할 수 없어요.', action: 'none' } }
+        retryable: false, userMessage: '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.', action: 'none' } }
     } catch {
       return { ok: false, error: unavailable(this.sink.name()) }
     }
@@ -260,5 +260,5 @@ function done(result: Result<unknown>): Result<null> {
 }
 
 function unavailable(name: string): AppError {
-  return { code: 'engine_unavailable', retryable: true, userMessage: `${josa(name, '이/가')} 아직 준비 중이에요.`, action: 'retry' }
+  return { code: 'engine_unavailable', retryable: true, userMessage: `${josa(name, '이/가')} 아직 준비 중이에요. 잠시 후 다시 시도해 주세요.`, action: 'retry' }
 }

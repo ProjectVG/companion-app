@@ -20,7 +20,7 @@ export function Intro({ profile, status, since, suggestions, onSuggest }: {
       <h2>{character}</h2>
       {status && <p className="status">{status}</p>}
       <p className="since">
-        {since ? `${longDate.format(new Date(since))}부터 이야기하고 있어요` : `${josa(character, '과/와')} 나누는 첫 대화예요. 편하게 말을 걸어 보세요.`}
+        {since ? `${longDate.format(new Date(since))}부터 대화 중` : `${josa(character, '과/와')} 첫 대화를 시작해 보세요.`}
       </p>
       {!since && (
         <div className="suggest" role="group" aria-label="첫 인사 제안">

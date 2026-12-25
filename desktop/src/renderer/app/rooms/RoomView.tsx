@@ -51,11 +51,11 @@ export function RoomView({ state, room, active, face, jump, dial, onBack, onProf
               </div>
             </div>
             {room.ok && <CallButtons dial={dial} state={state} roomId={room.id} />}
-            <IconButton icon="ellipsis" label="방 메뉴" aria-haspopup="menu" aria-expanded={!!menu}
+            <IconButton icon="ellipsis" label="채팅방 메뉴" aria-haspopup="menu" aria-expanded={!!menu}
               onClick={(event) => setMenu(below(event.currentTarget))} />
             {menu && <Menu at={menu} onClose={() => setMenu(null)} items={[
-              { label: '찾기', icon: 'search', onSelect: () => setFind(find + 1) },
-              { label: '날짜별 기록', icon: 'calendar', onSelect: onHistory },
+              { label: '검색', icon: 'search', onSelect: () => setFind(find + 1) },
+              { label: '대화 기록', icon: 'calendar', onSelect: onHistory },
               null,
               ...prefItems(room),
               null,
