@@ -29,6 +29,7 @@ export const studyRequest = z.discriminatedUnion('op', [
     changes: z.strictObject({ onboarded: z.boolean(), notificationPreview: z.boolean(), doNotDisturb: z.boolean(),
       theme: z.enum(['system', 'light', 'dark']), model: z.string().regex(/^[\w.:-]{1,100}$/),
       feedNotification: z.boolean(), sttComputeType: z.enum(['int8_float16', 'float16']),
+      sttEngine: z.enum(['openai', 'local']),
       voiceEnabled: z.boolean(), voiceSpeaker: z.string().max(100), voiceVolume: z.number().min(0).max(1),
       voiceSpeed: z.number().min(0.9).max(1.1), overlayScale: z.number().min(0.6).max(1.4),
       overlayOnTop: z.boolean(), overlayOutfit: z.string().max(60),

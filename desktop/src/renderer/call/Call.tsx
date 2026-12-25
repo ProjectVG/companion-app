@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AvatarModel } from '../../shared/avatar'
 import type { EngineEvent } from '../../shared/engine-types'
-import type { Heard } from '../../shared/call'
+import { HEARD_ERROR_TEXT, type Heard } from '../../shared/call'
 import type { MainState } from '../../shared/ipc'
 import { Player } from '../audio/player'
 import { AvatarFrame } from '../character/AvatarFrame'
@@ -196,6 +196,7 @@ function Live({ state }: { state: MainState }) {
     (event: Heard) => {
       const now = flags.current
       now.quietAt = performance.now()
+      if (event.type === 'pending') return
       if (event.type === 'vad') {
         now.userSpeaking = event.state === 'start'
         if (event.state === 'start') now.barged = talk.current!.interrupt()
@@ -212,6 +213,7 @@ function Live({ state }: { state: MainState }) {
         setNotice(`스피커 소리가 섞여서, ${latest.current.app.characterName} 말이 끝나면 들을게요. 헤드폰이면 아래에서 켜 주세요.`)
       }
       now.barged = false
+      if (event.error) setNotice(HEARD_ERROR_TEXT[event.error])
     },
   )
   useEffect(() => {

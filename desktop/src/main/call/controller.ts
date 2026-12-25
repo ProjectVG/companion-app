@@ -15,6 +15,8 @@ export interface CallDeps {
   control(request: Record<string, unknown>, expected: string): Promise<Result<Record<string, unknown>>>
   publish(state: CallState): void
   voice(): VoiceState
+  /** OpenAI 듣기를 골랐는데 저장한 키가 없다. */
+  sttKeyMissing?(): boolean
   /** 내려가 있으면 음성 서버를 올린다. */
   ensureVoice(): void
   /** 말을 멈추고 듣기 상태를 버린다. */
@@ -26,11 +28,12 @@ export interface CallDeps {
   now?(): number
 }
 
-export function callBlock(voice: VoiceState): CallBlock {
+export function callBlock(voice: VoiceState, sttKeyMissing = false): CallBlock {
   if (voice.phase === 'ready') {
     if (!voice.tier) return 'loading' // health를 아직 못 받았다.
     if (voice.tier !== 'full') return 'vram'
-    return voice.listen ? '' : 'stt_missing'
+    if (voice.listen) return ''
+    return sttKeyMissing ? 'key_missing' : 'stt_missing'
   }
   if (voice.phase === 'loading' || voice.detail === 'idle') return 'loading'
   if (voice.phase === 'failed') return voice.detail === 'vram_low' ? 'vram' : 'failed'
@@ -57,7 +60,7 @@ export class CallController {
       this.deps.windows.openCall()
       return ok()
     }
-    const blocked = callBlock(this.deps.voice())
+    const blocked = callBlock(this.deps.voice(), this.deps.sttKeyMissing?.())
     if (blocked) {
       this.deps.ensureVoice()
       return { ok: false, error: refused(blocked) }
@@ -132,7 +135,7 @@ export class CallController {
   }
 
   private publish(change: Partial<CallState>): void {
-    this.call = { ...this.call, ...change, blocked: callBlock(this.deps.voice()), prefs: this.deps.prefs() }
+    this.call = { ...this.call, ...change, blocked: callBlock(this.deps.voice(), this.deps.sttKeyMissing?.()), prefs: this.deps.prefs() }
     this.deps.publish(this.call)
   }
 }
