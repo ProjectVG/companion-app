@@ -21,7 +21,7 @@ function Ringing() {
   useEffect(() => (ring ? tone([660, 880], 2.5, 0.06) : undefined), [ring])
   return (
     <main className="ringing">
-      <Avatar name={name} tone={toneOf(room?.characterId ?? PRIMARY_CHARACTER)} size={48} />
+      <Avatar src={room?.face} name={name} tone={toneOf(room?.characterId ?? PRIMARY_CHARACTER)} size={48} />
       <div className="who">
         <h1>{name}</h1>
         <p>{state?.call.video ? '영상 통화가 왔어요' : '음성 통화가 왔어요'}</p>

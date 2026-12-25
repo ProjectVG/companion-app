@@ -120,7 +120,7 @@ progress::-webkit-progress-value { border-radius: 2px; background: var(--accent-
 .onboarding .lead { margin: 0; font: 400 14px/22px var(--font-ui); color: var(--ink-soft); }
 .onboarding .lead strong { color: var(--ink); }
 .onboarding .group { margin-top: var(--s-5); }
-.onboarding .group + .lead { margin-top: var(--s-4); }
+.onboarding .group + .lead, .onboarding form + .lead { margin-top: var(--s-4); }
 .ai-notice { margin: var(--s-5) 0 0; font: var(--t-caption); color: var(--ink-soft); }
 .onboarding footer { flex: none; border-top: 1px solid var(--line); padding: 14px var(--s-5); }
 .onboarding footer > div { max-width: 520px; margin: 0 auto; display: flex; justify-content: space-between; }

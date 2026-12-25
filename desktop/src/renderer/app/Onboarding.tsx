@@ -2,6 +2,7 @@
 import { useState, type ReactNode } from 'react'
 import type { MainState } from '../../shared/ipc'
 import { fillName, josa, validName } from '../../shared/names'
+import { PORTRAIT_NOTICE } from '../../shared/portrait'
 import { PRIMARY_ROOM } from '../../shared/rooms'
 import { NamesContext, useNames } from '../shared/names'
 import { Button } from '../shared/ui/Button'
@@ -86,6 +87,7 @@ export function Onboarding({ state }: { state: MainState }) {
                 <h1>AI 연결</h1>
                 <p className="lead">답장을 생성하려면 OpenAI API 키가 필요해요. 사용량에 따라 요금이 청구돼요.</p>
                 <ConnectionForm app={state.app} />
+                <p className="lead">{PORTRAIT_NOTICE} 설정의 AI 연결에서 끌 수 있어요.</p>
               </>
             )}
             {step === 2 && (

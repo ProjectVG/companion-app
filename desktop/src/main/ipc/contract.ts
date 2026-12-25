@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { CHANNEL, type WindowKind } from '../../shared/ipc'
 import { validAppName, validName } from '../../shared/names'
+import { PORTRAIT_SIZE } from '../../shared/portrait'
 import { MY_NAME_MAX, ROOM_ID } from '../../shared/rooms'
 
 const id = z.string().min(1).max(100)
@@ -33,7 +34,7 @@ export const studyRequest = z.discriminatedUnion('op', [
   }),
   z.strictObject({
     op: z.literal('app.update'),
-    changes: z.strictObject({ onboarded: z.boolean(), notificationPreview: z.boolean(), doNotDisturb: z.boolean(),
+    changes: z.strictObject({ onboarded: z.boolean(), autoPortrait: z.boolean(), notificationPreview: z.boolean(), doNotDisturb: z.boolean(),
       theme: z.enum(['system', 'light', 'dark']), model: z.string().regex(/^[\w.:-]{1,100}$/),
       feedNotification: z.boolean(), sttComputeType: z.enum(['int8_float16', 'float16']),
       sttEngine: z.enum(['openai', 'local']),
@@ -55,6 +56,14 @@ export const roomsRequest = z.discriminatedUnion('op', [
   z.strictObject({ op: z.enum(['templates', 'me']) }),
   z.strictObject({ op: z.literal('add'), template: z.string().regex(/^[a-z0-9-]{1,40}$/) }),
   z.strictObject({ op: z.literal('setMe'), name: z.string().max(MY_NAME_MAX) }),
+])
+
+export const portraitRequest = z.discriminatedUnion('op', [
+  z.strictObject({ op: z.literal('pick') }),
+  z.strictObject({ op: z.literal('save'), roomId,
+    // 화면이 자른 JPEG. 압축 없는 크기보다 클 수 없다.
+    bytes: z.instanceof(Uint8Array).refine((bytes) => bytes.length <= PORTRAIT_SIZE * PORTRAIT_SIZE * 4) }),
+  z.strictObject({ op: z.enum(['generate', 'remove']), roomId }),
 ])
 
 const place = z.enum(['shop', 'home'])
@@ -81,6 +90,7 @@ export const feedRequest = z.discriminatedUnion('op', [
 export const requests = {
   [CHANNEL.visit]: { windows: ['app'], args: visitRequest },
   [CHANNEL.rooms]: { windows: ['app'], args: roomsRequest },
+  [CHANNEL.portrait]: { windows: ['app'], args: portraitRequest },
   [CHANNEL.feed]: { windows: ['app'], args: feedRequest },
   [CHANNEL.study]: { windows: ['app'], args: studyRequest },
   [CHANNEL.stateSnapshot]: { windows: ['app', 'overlay', 'call', 'ringing'], args: z.undefined() },

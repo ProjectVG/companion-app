@@ -41,7 +41,7 @@ export function Call() {
     const ended = last.current
     return (
       <main className="call ended" role="status">
-        {ended && <Avatar name={ended.room.name} tone={toneOf(ended.room.characterId)} size={96} />}
+        {ended && <Avatar src={ended.room.face} name={ended.room.name} tone={toneOf(ended.room.characterId)} size={96} />}
         {ended && <h1>{ended.room.name}</h1>}
         <p>통화가 끝났어요{ended && ended.seconds > 0 ? ` · ${clockText(ended.seconds)}` : ''}</p>
       </main>
@@ -413,7 +413,9 @@ function Character({ video, state, level }: { video: boolean; state: MainState; 
   const presence = callRoom(state).presence
   return (
     <div className={video ? 'scene' : 'face'} ref={host} data-live={live} data-tone={toneOf(callRoom(state).characterId)}>
-      {!live && <span aria-hidden="true">{Array.from(callRoom(state).name)[0]}</span>}
+      {!live && (callRoom(state).face
+        ? <img className="photo" src={callRoom(state).face!} alt="" draggable={false} />
+        : <span aria-hidden="true">{Array.from(callRoom(state).name)[0]}</span>)}
       {model && (
         <div className="avatar">
           <AvatarFrame key={model.modelUrl} model={model} onReady={setLive}

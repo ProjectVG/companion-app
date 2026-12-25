@@ -50,7 +50,7 @@ engine/
   rooms/<id>/room.sqlite3                      단체방의 대화 원본(5절)
   characters/<id>/
     character.json    페르소나(형식 3)
-    photo.webp        선택
+    photo.jpg         선택([프로필 이미지](portraits.md))
     history/          character.json의 지난 판(최근 10개)
     companion.sqlite3  memory.sqlite3  memlab-cache/
 ```
@@ -147,7 +147,7 @@ engine/
 | 화면 항목 | 필수 | `character.json` |
 |---|---|---|
 | 이름 | ● | 엔진 설정 `character.name` |
-| 사진 | | `photo.webp`(정사각 512px로 줄여 저장). 없으면 이름 첫 글자와 색 |
+| 사진 | | `photo.jpg`(정사각 512px). 없으면 이름 첫 글자와 색. [프로필 이미지](portraits.md) |
 | 한 줄 소개 | ● | `lines.intro`. 사용자에게만 보임 |
 | 나와의 관계, 나를 부르는 말 | ● | `core` |
 | 나이(만 19세 이상), 하는 일 | 나이 ● | `core` |

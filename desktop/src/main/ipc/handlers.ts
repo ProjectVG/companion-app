@@ -9,7 +9,9 @@ import type { OverlayController } from '../overlay/controller'
 import type { VoiceService } from '../voice/service'
 import type { EventHub } from '../hub/events'
 import type { Rooms } from '../rooms/rooms'
-import { PRIMARY_ROOM } from '../../shared/rooms'
+import type { Portraits } from '../portrait/portraits'
+import { imageType, PICK_MAX_BYTES } from '../../shared/portrait'
+import { characterOf, PRIMARY_ROOM } from '../../shared/rooms'
 import { inCall } from '../../shared/call'
 import type { ModelPreparer } from '../models/prepare'
 import type { Study } from '../study/study'
@@ -24,6 +26,9 @@ const refused: AppError = { code: 'internal', retryable: false, userMessage: '�
 type Args<C extends RequestChannel> = z.infer<(typeof requests)[C]['args']>
 
 export function registerHandlers(deps: {
+  portraits: Portraits
+  /** 이미지 파일을 고르게 한다. 닫으면 null. */
+  pickImage: () => Promise<{ size: number; read(): Buffer } | null>
   windows: WindowManager; store: Store; rooms: Rooms; models: ModelPreparer; settings: SettingsStore; study: Study; visit: Visit; restartEngine: () => void; feed: Feed
   /** 화면에 보이는 방. */
   view: (roomId: string | null) => void
@@ -86,7 +91,11 @@ export function registerHandlers(deps: {
         return rooms.templates()
       case 'add': {
         const result = await rooms.add(request.template)
-        if (result.ok) deps.engineSettingsChanged()
+        if (result.ok) {
+          deps.engineSettingsChanged()
+          // 추가와 대화를 막지 않고 뒤에서 만든다.
+          void deps.portraits.added(characterOf(result.data.roomId))
+        }
         return result
       }
       case 'counts':
@@ -95,18 +104,40 @@ export function registerHandlers(deps: {
       case 'reset': {
         // 같이 있기가 열려 있으면 엔진이 지우지 않는다.
         if (request.roomId === PRIMARY_ROOM) await deps.overlay.end()
+        if (request.op === 'remove') deps.portraits.forget(characterOf(request.roomId))
         const result = request.op === 'remove' ? await rooms.remove(request.roomId) : await rooms.reset(request.roomId)
         if (result.ok) deps.engineSettingsChanged()
         return result
       }
       case 'folder':
-        await deps.openFolder(request.roomId.slice(2))
+        await deps.openFolder(characterOf(request.roomId))
         return nothing
       case 'me':
         return rooms.myName()
       case 'setMe':
         return rooms.myName(request.name)
     }
+  })
+  const unfit = (userMessage: string) => ({ ok: false as const, error: { ...refused, userMessage } })
+  handle(CHANNEL.portrait, async (request) => {
+    if (request.op === 'pick') {
+      const file = await deps.pickImage()
+      if (!file) return { ok: true, data: null }
+      if (file.size > PICK_MAX_BYTES) return unfit('이미지가 너무 커요. 10MB 이하 파일을 선택해 주세요.')
+      const bytes = file.read()
+      const type = imageType(bytes)
+      if (!type) return unfit('PNG, JPEG, WebP 이미지만 선택할 수 있어요.')
+      return { ok: true, data: { dataUrl: `data:${type};base64,${bytes.toString('base64')}` } }
+    }
+    if (!rooms.has(request.roomId)) return { ok: false, error: refused }
+    const characterId = characterOf(request.roomId)
+    if (request.op === 'save') {
+      const bytes = Buffer.from(request.bytes)
+      if (!imageType(bytes) || !deps.portraits.save(characterId, bytes)) return unfit('이미지를 저장하지 못했어요. 다른 파일을 선택해 주세요.')
+    } else if (request.op === 'remove') deps.portraits.remove(characterId)
+    // 결과는 상태로 간다. 만드는 동안 화면을 막지 않는다.
+    else void deps.portraits.generate(characterId)
+    return { ok: true, data: null }
   })
   handle(CHANNEL.study, async (request) => {
     if ('roomId' in request && request.roomId !== undefined && !rooms.has(request.roomId)) return { ok: false, error: refused }
