@@ -8,6 +8,7 @@ import os
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 import urllib.error
@@ -123,6 +124,19 @@ class VoiceServerTest(unittest.TestCase):
     def test_vram_tiers(self):
         self.assertEqual([vram.tier(v) for v in (5120, 5119, 3072, 3071, None)],
                          ["full", "voice", "voice", "off", "voice"])
+
+    def test_small_local_stt_model_lowers_the_call_threshold(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(vram.full_mb(folder, "int8_float16"), vram.FULL_MB)   # model.bin이 없다
+            model = Path(folder, "model.bin")
+            for size, compute_type, expected in ((1_600_000_000, "int8_float16", vram.LIGHT_FULL_MB),
+                                                 (1_600_000_000, "float16", vram.FULL_MB),
+                                                 (3_100_000_000, "int8_float16", vram.FULL_MB)):
+                with model.open("wb") as handle:
+                    handle.truncate(size)
+                self.assertEqual(vram.full_mb(folder, compute_type), expected, (size, compute_type))
+        self.assertEqual(vram.full_mb(None, "int8_float16"), vram.FULL_MB)
+        self.assertEqual([vram.tier(v, full=vram.LIGHT_FULL_MB) for v in (4096, 4095)], ["full", "voice"])
 
 
 class QwenLoadTest(unittest.TestCase):
