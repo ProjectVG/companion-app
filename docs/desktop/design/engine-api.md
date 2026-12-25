@@ -196,3 +196,53 @@
 - **사진 첨부는 먼저 온 말에만** 한다. 답에 사진을 붙이는 규칙은 아직 설계에 없다. `reply.completed.messages[i].attachments`는 쓰지 않는다.
 - 오늘 있었던 일은 서하 자신의 기억에 넣는 것과 함께, 답 지시문에도 직접 넣는다(회상에 걸리지 않아도 모든 채널에서 같은 사실).
 - 하루 계획의 가벼운 말은 약속 같은 계기가 없을 때에만 보낸다(같은 하루 횟수를 쓴다).
+
+## 7. 여러 캐릭터 (S1, 2026-12-25)
+
+[여러 캐릭터 설계](characters.md)의 S1. 여기서부터는 1절의 주소를 바꾼다. 본문과 응답 모양은 캐릭터 한 명의 것 그대로다.
+
+### 주소
+
+| 주소 | 하는 일 |
+|---|---|
+| `POST /v1/characters/<id>/{conversation,control}` | 그 캐릭터의 대화·설정·기억 |
+| `GET /v1/characters/<id>/events` (SSE), `/metrics` | 그 캐릭터의 이벤트와 수치 |
+| `GET /v1/characters/<id>/health` | 그 캐릭터의 `session_epoch`(E16). 앱은 SSE를 다시 이은 뒤 이것을 비교한다 |
+| `GET /v1/health` | 엔진 전체(`warmup`, `memory_ready`). `session_epoch`·`config_version`은 열린 첫 캐릭터의 값 |
+| `POST /v1/roster` | 친구 목록과 공용 설정 |
+
+`<id>`는 `[a-z0-9-]{1,40}`. 모양이 다르면 404 `not_found`, 명단에 없으면 404 `unknown_character`, 열 수 없으면 503 `character_unavailable`. 지운 캐릭터의 SSE는 끊긴다. 예전 주소(`/v1/conversation` 등)는 `CompanionServer(companion)`으로 한 명만 띄운 시험·검증 화면에서만 받는다.
+
+### `POST /v1/roster`
+
+모두 `{"v":1,"type":...}`. 거절은 `{"v":1,"type":"rejected","code", "field"?}`.
+
+| type | 요청 필드 | 응답 |
+|---|---|---|
+| `roster.list` | | `roster.list{characters:[{id, ok, name, intro, has_photo, last:{at,text}\|null, in_call}]}` |
+| `roster.templates` | | `roster.templates{templates:[{id, name, intro, added}]}` |
+| `roster.add` | `template` 또는 `profile` 하나만 | `roster.added{id}` |
+| `roster.get` | `id` | `roster.character{id, name, profile, counts:{messages, memories}, has_photo, history}` |
+| `roster.update` | `id`, `changes`(항목, 비우려면 null) | `roster.updated{id}` |
+| `roster.revert` | `id` | `roster.updated{id}`. 이름은 되돌리지 않는다 |
+| `roster.remove` | `id`, `confirm:"DELETE"` | `roster.removed{id}` |
+| `shared.get` | | `shared.state{usage, telemetry, quiet, my_name}` |
+| `shared.update` | `changes:{my_name}`(30자) | `shared.state` |
+| `shared.wipe` | `confirm:"DELETE_ALL"` | `shared.wiped`. 캐릭터·백업·사용 기록을 모두 지우고 첫 실행으로 |
+
+코드: `invalid_request`, `invalid_value`, `unknown_character`, `character_unavailable`, `unknown_template`, `already_added`, `roster_full`(20명), `session_active`, `confirmation_required`, `no_history`, `missing_field`, `unknown_field`, `too_long`(한 항목 500자, 전체 8,000자), `braces_not_allowed`, `invalid_name`, `name_conflict`, `underage`.
+
+`profile` 항목: `name`, `intro`, `relationship`, `call_me`, `age`, `personality[]`, `register`(`banmal`|`jondaet`)가 필수. 선택은 `job`, `length`, `greeting`, `rhythm`(`morning`|`evening`|`always`), `examples`(최대 5개 `{user, reply}`), `habits[]`, `avoid[]`, `background[]`, `likes[]`, `dislikes[]`, `disagree[]`.
+
+### 캐릭터 요청에 더해지거나 달라진 것
+
+- `memory.add{text, kind}` → `memory.updated{memory}`. `text`는 500자까지, `kind`는 `fact|preference|relationship|promise|instruction|episode|event`. 저장은 `evidence:"user_edit"`, `created_by:"user_add"`, `source_seqs:[]`. 코드 `invalid_value`, `unknown_kind`, `unsupported`.
+- `settings.update`의 `usage`, `telemetry`, `proactive.quiet_start`/`quiet_end`는 어느 캐릭터로 보내도 `shared.json`에 저장되고 모두에게 적용된다. `settings.state`도 공용 값을 준다.
+- `session.start{kind:"call"}`, `call.answer`: 다른 캐릭터와 통화 중이면 `call_busy`.
+- `data.wipe`: 그 캐릭터의 대화와 기억만 지운다. 사용 기록은 남는다. 리리아를 지우면 옮기기 백업(`backup/`)도 지운다.
+- 먼저 말 걸기: 모두 합쳐 하루 4번, 60분 간격(`shared_daily_limit`, `shared_interval`). 7일 동안 말이 없던 캐릭터는 약속·기념일이 아니면 먼저 말하지 않는다(`dormant`).
+
+### 실행
+
+- 옮기기에 실패하면 stdout `{"event":"fatal","code":"migration_failed"}`, 종료 코드 6. 원본은 그대로다.
+- 데이터는 `<data-dir>/characters/<id>/`에 있다. `--pack`과 `--disable`은 리리아에게만 적용하고 다른 캐릭터에서는 감춘 기능을 모두 끈다.
