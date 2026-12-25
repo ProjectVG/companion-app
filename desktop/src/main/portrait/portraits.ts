@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { NO_PORTRAIT, type Portrait, type PortraitError, type PortraitSource } from '../../shared/portrait'
-import { PortraitFailure, portraitPrompt, requestPortrait, type ImageRequest, type Subject } from './openai'
+import { PortraitFailure, portraitPrompt, requestPortrait, type ImageRequest, type Subject, type Usage } from './openai'
 
 export const PHOTO_FILE = 'photo.jpg'
 const META_FILE = 'photo.json'
@@ -39,7 +39,8 @@ export interface PortraitDeps {
   packFace(characterId: string, outfit: string | null): string | null
   /** 그 캐릭터의 얼굴이나 생성 상태가 바뀌었다. */
   changed(characterId: string): void
-  log(event: string, detail: { kind: PortraitError; status: number }): void
+  log(event: 'portrait.failed', detail: { kind: PortraitError; status: number }): void
+  log(event: 'portrait.usage', detail: Usage): void
   request: ImageRequest
 }
 
@@ -167,8 +168,10 @@ export class Portraits {
       if (!key) throw new PortraitFailure('key')
       this.deps.changed(characterId)
       const received = await requestPortrait(key, portraitPrompt(subject), job.signal, this.deps.request)
+      // 버리게 된 결과도 청구되므로 먼저 남긴다.
+      if (received.usage) this.deps.log('portrait.usage', received.usage)
       if (!current()) return
-      const image = this.deps.normalize(received)
+      const image = this.deps.normalize(received.image)
       if (!image || !this.write(characterId, image, source)) throw new PortraitFailure('failed')
     } catch (error) {
       if (!current()) return

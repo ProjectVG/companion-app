@@ -5,11 +5,12 @@
 import type { PortraitError } from '../../shared/portrait'
 
 export const IMAGE_MODEL = {
-  id: 'gpt-image-2.6-flare',
+  id: 'gpt-image-2.5-flare',
   quality: 'medium',
-  size: '1024x1024',
-  /** 한 장의 출력 요금(1,449 토큰). 지시문 입력 토큰은 따로 청구된다. */
-  usdPerImage: 0.043,
+  /** 이 모델이 받는 가장 작은 정사각형(총 655,360픽셀 이상, 변은 16의 배수). 저장은 512로 줄인다. */
+  size: '816x816',
+  /** 1024 기준 한 장의 출력 요금(439 토큰). 816은 미확인이며 실제 토큰 수는 로그에 남긴다. */
+  usdAt1024: 0.013,
 } as const
 
 export const IMAGE_URL = 'https://api.openai.com/v1/images/generations'
@@ -27,9 +28,9 @@ export interface Subject {
 
 const STYLE = [
   'A square profile picture of an original fictional adult character for a chat app.',
-  'Style: soft, clean anime-inspired digital illustration with gentle cel shading, warm muted colors, and a plain pastel background.',
-  'Framing: head and shoulders, centered, looking at the viewer, friendly natural expression.',
-  'The character is clearly an adult. Neat, modest everyday clothing.',
+  'Style: Japanese subculture anime and game illustration. Crisp linework, cel shading, finely detailed luminous eyes and hair highlights, vivid but cohesive colors.',
+  'Composition: it is shown as a small circle. Head and shoulders, centered, looking at the viewer. The face fills about half of the image height, with margin at the edges so the head and chin stay inside a circular crop.',
+  'The character has a clearly adult face and body proportions. Neat, modest outfit that fits the character.',
   'No text, letters, logos, or watermarks. Do not imitate any real person, specific artist, or existing work.',
 ].join('\n')
 
@@ -39,7 +40,9 @@ export function portraitPrompt(subject: Subject): string {
     subject.personality.length ? `성격: ${subject.personality.join(', ')}` : '',
     subject.intro ? `소개: ${subject.intro}` : '',
   ].filter(Boolean).join('\n')
-  return `${STYLE}\nCharacter:\n${about.slice(0, 1000)}`
+  // 표정과 배경은 외모 문장이 정한다. 없으면 성격에 맞춰 고르게 한다.
+  const mood = subject.appearance ? '' : '\nChoose a facial expression that fits the personality, and a simple single-color background.'
+  return `${STYLE}${mood}\nCharacter:\n${about.slice(0, 1000)}`
 }
 
 export class PortraitFailure extends Error {
@@ -50,9 +53,12 @@ export class PortraitFailure extends Error {
 
 export type ImageRequest = (url: string, init: RequestInit) => Promise<Response>
 
+/** 요금 확인용 토큰 수. 답에 없으면 null. */
+export interface Usage { inputTokens: number; outputTokens: number }
+
 export async function requestPortrait(
   key: string, prompt: string, signal: AbortSignal, request: ImageRequest,
-): Promise<Buffer> {
+): Promise<{ image: Buffer; usage: Usage | null }> {
   let response: Response
   try {
     response = await request(IMAGE_URL, {
@@ -67,9 +73,11 @@ export async function requestPortrait(
   }
   if (!response.ok) throw new PortraitFailure(await failureOf(response), response.status)
   try {
-    const body = await response.json() as { data?: { b64_json?: unknown }[] }
+    const body = await response.json() as { data?: { b64_json?: unknown }[]; usage?: { input_tokens?: unknown; output_tokens?: unknown } }
     const image = body.data?.[0]?.b64_json
-    if (typeof image === 'string' && image) return Buffer.from(image, 'base64')
+    const { input_tokens: input, output_tokens: output } = body.usage ?? {}
+    const usage = typeof input === 'number' && typeof output === 'number' ? { inputTokens: input, outputTokens: output } : null
+    if (typeof image === 'string' && image) return { image: Buffer.from(image, 'base64'), usage }
   } catch {
     // 아래에서 실패로 처리한다.
   }

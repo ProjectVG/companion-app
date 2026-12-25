@@ -245,7 +245,7 @@ async function main(): Promise<void> {
     },
     packFace: (characterId, outfit) => (characterId === PRIMARY_CHARACTER ? profilePhoto(packFaces, outfit) : null),
     changed: (characterId) => rooms.redress(characterId),
-    log: (event, detail) => logger.warn(event, detail),
+    log: (event, detail) => logger[event === 'portrait.usage' ? 'info' : 'warn'](event, { ...detail }),
     request: offline
       ? (url, init) => (globalThis as { __imageFetch?: typeof fetch }).__imageFetch?.(url, init) ?? Promise.reject(new Error('offline'))
       : (url, init) => fetch(url, init),

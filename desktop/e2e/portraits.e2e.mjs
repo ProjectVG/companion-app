@@ -126,7 +126,7 @@ try {
   await until('첫 설정을 마치면 한 번 만든다', count, 1)
   await until('첫 친구의 이미지 파일', async () => existsSync(photoFile('liria')))
   const first = (await calls())[0]
-  check('정한 모델과 품질', first.body.model === 'gpt-image-2.6-flare' && first.body.quality === 'medium', JSON.stringify(first.body))
+  check('정한 모델, 품질, 크기', first.body.model === 'gpt-image-2.5-flare' && first.body.quality === 'medium' && first.body.size === '816x816', JSON.stringify(first.body))
   const appearance = JSON.parse(readFileSync(join(root, '..', 'engine', 'characters', 'liria.json'), 'utf8')).appearance
   check('캐릭터의 외모를 보낸다', first.body.prompt.includes(appearance))
 

@@ -209,11 +209,24 @@ describe('보내는 내용', () => {
     const [{ url, init, body }] = calls as [(typeof calls)[number]]
     expect(url).toBe(IMAGE_URL)
     expect(init.headers).toEqual({ Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' })
-    expect(body).toEqual({ model: IMAGE_MODEL.id, quality: 'medium', size: '1024x1024', n: 1,
+    expect(body).toEqual({ model: IMAGE_MODEL.id, quality: 'medium', size: '816x816', n: 1,
       output_format: 'png', background: 'opaque', prompt: portraitPrompt(SUBJECT) })
     expect(body.prompt).toContain(SUBJECT.appearance)
     expect(body.prompt).not.toContain(SUBJECT.intro)
     expect(logs).toEqual([])
+  })
+
+  it('응답의 토큰 수만 로그에 남긴다', async () => {
+    const { portraits, logs } = setup({ respond: () => new Response(JSON.stringify({
+      data: [{ b64_json: Buffer.from('raw').toString('base64') }],
+      usage: { input_tokens: 210, output_tokens: 300, total_tokens: 510 } })) })
+    await portraits.generate('jiwoo')
+    expect(logs).toEqual([['portrait.usage', { inputTokens: 210, outputTokens: 300 }]])
+  })
+
+  it('외모가 있으면 표정과 배경을 외모 문장에 맡긴다', () => {
+    expect(portraitPrompt(SUBJECT)).not.toMatch(/background|expression/)
+    expect(portraitPrompt({ ...SUBJECT, appearance: '' })).toMatch(/expression that fits the personality.*background/)
   })
 
   it('외모가 없으면 나이, 성격, 소개로 만든다', () => {
