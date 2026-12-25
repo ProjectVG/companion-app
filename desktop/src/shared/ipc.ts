@@ -1,6 +1,6 @@
 /** main ↔ renderer 계약의 유일한 원본. 채널 이름은 `영역:동작`. */
 import type { CharacterLines } from './lines'
-import type { CallPrefs, CallState, Heard, CallEntry, ListenFlags, Spoken } from './call'
+import type { CallPrefs, CallState, Heard, CallList, ListenFlags, Spoken } from './call'
 import type { EngineDelta, EngineEvent, SearchHit } from './engine-types'
 import type { VisitApi } from './visit'
 import type { Room, RoomsRequest, RoomsResults } from './rooms'
@@ -406,8 +406,8 @@ export interface CallApi {
   prefs(change: Partial<CallPrefs>): Promise<Result<null>>
   /** 통화 창의 캐릭터. */
   config(): Promise<Result<OverlayConfig>>
-  /** 통화 탭의 목록(최근 것부터). */
-  list(): Promise<Result<CallEntry[]>>
+  /** 통화 탭의 목록. 하나도 읽지 못하면 실패다. */
+  list(): Promise<Result<CallList>>
 }
 
 export interface FeedApi {

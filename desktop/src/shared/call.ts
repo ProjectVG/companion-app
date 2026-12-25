@@ -42,10 +42,10 @@ export const CALL_BLOCK_TEXT: Record<Exclude<CallBlock, ''>, string> = {
   busy: '지금 다른 친구와 통화 중이에요. 끊고 다시 걸어 주세요',
 }
 
-/** 통화 탭의 한 줄(엔진 call.list). */
 /** 통화 중(벨이 울리는 중 포함)인 방인가. 그 친구는 지우거나 새로 시작하지 않는다. */
 export const inCall = (call: CallState, roomId: string): boolean => call.phase !== 'idle' && call.roomId === roomId
 
+/** 통화 탭의 한 줄(엔진 call.list). */
 export interface CallEntry {
   /** 누구와의 통화였는가. */
   roomId: string
@@ -58,6 +58,14 @@ export interface CallEntry {
   /** 그 통화에서 처음 오간 말. 없으면 null. */
   first_seq: number | null
   first_at?: string
+}
+
+/** 통화 탭의 목록. 통화 기록은 캐릭터마다 있어 일부만 읽을 수 있다. */
+export interface CallList {
+  /** 최근 것부터. */
+  calls: CallEntry[]
+  /** 기록을 읽지 못한 방. */
+  unread: string[]
 }
 
 export interface ListenFlags {

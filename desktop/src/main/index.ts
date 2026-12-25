@@ -10,7 +10,7 @@ import { loadConfig } from './config/env'
 import { Feed } from './feed/feed'
 import { Rooms } from './rooms/rooms'
 import { PRIMARY_ROOM, primaryRoom } from '../shared/rooms'
-import type { CallEntry } from '../shared/call'
+import { collectCalls } from './call/list'
 import { registerHandlers } from './ipc/handlers'
 import { Logger } from './log/logger'
 import { ModelPreparer, modelsReady } from './models/prepare'
@@ -370,15 +370,8 @@ async function main(): Promise<void> {
     await appChanged()
   }
 
-  /** 통화 기록은 캐릭터마다 있어 모아서 최근 것부터 보인다. */
-  async function callList() {
-    const found: CallEntry[] = []
-    for (const room of Object.values(store.current.rooms)) {
-      const result = room.ok ? await rooms.hub(room.id)?.control({ type: 'call.list', limit: 100 }, 'call.list') : undefined
-      if (result?.ok) found.push(...(result.data.calls as CallEntry[]).map((call) => ({ ...call, roomId: room.id })))
-    }
-    return { ok: true as const, data: found.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 100) }
-  }
+  const callList = () => collectCalls(Object.values(store.current.rooms),
+    (roomId, limit) => rooms.hub(roomId)?.control({ type: 'call.list', limit }, 'call.list'))
 
   const callPrefs = (): CallPrefs => {
     const current = settings.current
