@@ -10,6 +10,8 @@ import time
 
 SAMPLE_RATE = 24000
 _CHUNK = SAMPLE_RATE // 10   # 100ms
+# 생성 캐시를 미리 잡는 칸 수. 서버가 한 문장을 120자·32초(12Hz로 384칸)에서 끊으므로 글 토큰을 더해도 남는다.
+MAX_SEQ_LEN = 768
 
 
 class FakeTts:
@@ -57,7 +59,7 @@ class QwenTts:
 
         progress("tts")
         self._model = FasterQwen3TTS.from_pretrained(
-            self.model_dir, device="cuda", dtype=torch.bfloat16, attn_implementation="sdpa", max_seq_len=2048)
+            self.model_dir, device="cuda", dtype=torch.bfloat16, attn_implementation="sdpa", max_seq_len=MAX_SEQ_LEN)
         if not self.ref_audio:
             # 음성 코덱의 encoder는 참조 음성을 토큰으로 바꿀 때만 쓴다. 화자 이름으로 말하면 내려 GPU 메모리를 돌려준다.
             self._model.model.model.speech_tokenizer.model.encoder = None

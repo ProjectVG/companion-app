@@ -20,8 +20,8 @@ SOURCE = Path(__file__).resolve().parents[1] / "src"
 sys.path.insert(0, str(SOURCE))
 
 from companion_voice import frames, vram  # noqa: E402
-from companion_voice.server import VoiceServer, VoiceState, max_bytes  # noqa: E402
-from companion_voice.tts import FakeTts, QwenTts  # noqa: E402
+from companion_voice.server import MAX_TEXT, VoiceServer, VoiceState, max_bytes  # noqa: E402
+from companion_voice.tts import MAX_SEQ_LEN, SAMPLE_RATE, FakeTts, QwenTts  # noqa: E402
 
 
 def parse(data):
@@ -145,6 +145,13 @@ class QwenLoadTest(unittest.TestCase):
         codec, _ = self.load(speaker="si")
         self.assertIsNone(codec.encoder)
         self.assertIsNotNone(codec.decoder)
+
+    def test_cache_holds_the_longest_sentence_the_server_allows(self):
+        _, options = self.load(speaker="si")
+        audio_frames = max_bytes("가" * MAX_TEXT) / 2 / SAMPLE_RATE * 12    # 코덱은 1초에 12칸
+        prompt_tokens = MAX_TEXT + 32                                       # 글 토큰과 틀(넉넉히)
+        self.assertEqual(options["max_seq_len"], MAX_SEQ_LEN)
+        self.assertGreaterEqual(MAX_SEQ_LEN, audio_frames + prompt_tokens)
 
     def test_cloning_keeps_codec_encoder(self):
         codec, _ = self.load(ref_audio="ref.wav")
