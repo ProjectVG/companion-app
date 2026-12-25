@@ -1,0 +1,72 @@
+# 프로필 이미지 (2026-12-25)
+
+소유자 결정: 캐릭터 이미지를 정하지 않았으면 AI가 만든다. 친구를 추가할 때 한 번, 사용자의 OpenAI 키를 쓴다. 키가 없으면 기본 그림이고, 직접 바꿀 수도 있다. [여러 캐릭터](characters.md) 4.1절의 "사진"을 이 문서가 대신한다(파일은 `photo.webp`가 아니라 `photo.jpg`).
+
+## 1. 동작
+
+- **보이는 순서:** 사용자가 정한 것 → 리리아 팩의 옷별 얼굴 → 자동으로 만든 것 → 색 바탕과 첫 글자. "AI로 생성"은 사용자가 누른 것이라 "정한 것"이다. 그래서 팩이 있는 리리아에게도 보인다.
+- **보이는 곳:** 친구 목록, 채팅 목록, 방 머리와 말풍선, 프로필, 통화 창, 벨 창, 통화 목록, Windows 알림(직접 정했거나 만든 이미지만. 팩의 WebP는 알림에 넣지 않는다). 아직 추가하지 않은 친구는 첫 글자다.
+- **자동 생성:** 친구를 추가했을 때와 첫 설정을 마쳤을 때(첫 친구)만 시작한다. 켤 때 명단을 훑지 않으므로 업데이트한 사용자의 친구에게는 요금이 나가지 않는다. 키가 없거나, 설정에서 껐거나, 이미 보이는 얼굴이 있으면 만들지 않고 나중에도 만들지 않는다.
+- **한 번만:** 부르기 전에 캐릭터 폴더의 `photo.json`에 시도한 표시를 남긴다. 실패하거나 중간에 꺼져도 다시 부르지 않는다. 엔진이 아직 준비되지 않았으면 앱 설정 `portraitPending`에 두었다가 준비되면 시작한다. 한 캐릭터는 동시에 한 번만 부른다. 친구를 지웠다가 다시 추가하면 새 친구다.
+- **프로필:** 이미지 선택(PNG·JPEG·WebP, 10MB 이하, 정사각형으로 자르기), AI로 생성·다시 생성(누를 때마다 요금), 이미지 제거.
+- **안내:** 첫 설정의 키 입력 자리와 친구 추가 자리에 요금 안내, 설정 > AI 연결에 "자동 생성" 스위치(기본 켬).
+
+## 2. 모델과 요금
+
+`desktop/src/main/portrait/openai.ts`의 `IMAGE_MODEL` 한 곳에 있다. 2026-12-25에 [이미지 생성 가이드](https://developers.openai.com/api/docs/guides/image-generation), [요청 형식](https://developers.openai.com/api/reference/resources/images/methods/generate), [요금](https://developers.openai.com/api/docs/pricing), [오류 코드](https://developers.openai.com/api/docs/guides/error-codes)에서 확인했다.
+
+| 모델(중간 품질 1024×1024) | 출력 토큰 | 한 장 출력 요금 |
+|---|---|---|
+| **`gpt-image-2.6-flare`(선택)** | 1,449 | $0.043 |
+| `gpt-image-2.5-flare` | 439 | $0.013 |
+
+지시문 입력 토큰($5/100만)은 따로 붙는데 수백 토큰이라 $0.01보다 훨씬 작다. 2.6 flare를 고른 것은 시작할 때 정한 값이다. 요금이 부담되면 상수만 `gpt-image-2.5-flare`로 바꾼다.
+
+요청: `POST /v1/images/generations`에 `model, prompt, n:1, size, quality:"medium", output_format:"png", background:"opaque"`. 답은 `data[0].b64_json`.
+
+| 상황 | 가리는 법 | 안내 |
+|---|---|---|
+| 키 오류 | 401 | 키 확인 |
+| 조직 인증 | 4xx이고 오류 문장에 "verif". **코드는 문서에 없다** | 콘솔에서 인증 |
+| 모델 권한 | 403, 404, `model_not_found` | 콘솔에서 권한 확인 |
+| 한도·잔액 | 429 `insufficient_quota`·`*_limit_exceeded`, `billing_hard_limit_reached` | 결제 설정 |
+| 요청 과다 | 그 밖의 429 | 잠시 후 |
+| 안전 거부 | `moderation_blocked` | 다시 시도하거나 직접 선택 |
+| 연결 끊김 | 요청 실패, 180초 초과 | 연결 확인 |
+
+## 3. 지시문
+
+화풍은 하나다: 부드러운 애니메이션풍 그림, 옅은 배경, 가슴 위 구도, 성인, 단정한 옷, 글자·로고 없음, 실존 인물·작가·작품 흉내 금지.
+
+캐릭터 부분은 캐릭터 파일의 `appearance`다. 없으면 나이·성격·소개를 쓴다. 엔진의 `roster.portrait`가 이 네 항목만 돌려준다. **이름, 호칭, 대화, 기억, 내 이름은 보내지 않는다.** `appearance`는 답장 지시문(`persona_prompt.py`)이 읽지 않는 항목이라 말투에 영향이 없다. 사용자가 직접 만든 캐릭터는 사용자가 적은 성격·소개가 그대로 간다.
+
+리리아와 지우는 원본에 `appearance`를 더하고 `version`을 1.1.0으로 올렸다. 그래야 이미 있는 친구의 바탕이 바뀌어 "AI로 생성"이 외모를 쓴다.
+
+## 4. 저장
+
+- `engine/characters/<id>/photo.jpg`(512×512 JPEG)와 `photo.json`(누가 정했는지, 자동 시도 여부). main이 쓴다. 친구 삭제와 모든 데이터 삭제는 폴더를 지우므로 함께 사라지고, 대화 초기화는 남긴다.
+- 받은 파일은 앞 바이트로 형식을 보고(SVG 거절), 화면의 canvas에서 자른 뒤 main이 다시 인코딩한다. EXIF 같은 메타데이터는 남지 않는다.
+- 화면은 경로를 모른다. `pack://face/<id>?v=<시각>`으로만 읽는다.
+- **내보내기에는 넣지 않는다.** 지금 내보내기는 대화와 기억의 JSON이고, 화면의 설명도 그렇게 적혀 있다. 이미지는 데이터 폴더에 파일로 있다.
+- 로그에는 실패 종류와 상태 코드만 남긴다. 진단 파일에도 이미지·지시문·키가 들어가지 않는다.
+
+## 5. 고른 방법
+
+| 정할 것 | 고른 것 | 다른 방법 | 이유 |
+|---|---|---|---|
+| 저장 | main이 캐릭터 폴더에 씀 | 엔진 요청으로 보냄 | 삭제가 폴더와 함께 끝나고, 이미지를 HTTP로 나를 일이 없음 |
+| 이미지 처리 | canvas로 자르고 [`nativeImage`](https://www.electronjs.org/docs/latest/api/native-image)로 JPEG | `sharp` 의존성 | 네이티브 패키지를 늘리지 않음. `nativeImage`는 PNG·JPEG만 읽어 WebP는 화면이 풀어 줌 |
+| 화면에 주기 | 지금의 `pack:` 방식에 `face` 주소 추가 | 상태에 data URL | CSP를 그대로 두고, 상태 전달이 가벼움 |
+| 자르기 | 작은 canvas 대화상자 | 자르기 라이브러리 | 정사각 하나뿐이라 코드가 짧음 |
+| 호출 | main의 `fetch` | OpenAI SDK | 요청 하나뿐이고, 앱의 연결 테스트와 같은 방식 |
+| 자동 생성 시작 | 추가·첫 설정 사건 | 켤 때 이미지 없는 친구 찾기 | 훑으면 기존 사용자에게 몰래 요금이 나감 |
+
+## 6. 시험
+
+- 시험 화면(`COMPANION_TEST_DISPLAY`)이나 echo 응답기에서는 main이 OpenAI로 나가지 않는다. 시험은 `globalThis.__imageFetch`에 가짜 응답을 넣는다.
+- `desktop/tests/unit/portraits.test.ts`, `engine/tests/test_portrait_subject.py`, `desktop/e2e/portraits.e2e.mjs`(CI에 포함).
+- **확인하지 못한 것:** 실제 OpenAI 호출(그림 품질, 조직 인증 오류의 실제 모양), Windows 알림의 이미지, 벨 창의 이미지(코드는 같은 부품).
+
+## 7. 화면
+
+시험에서 찍은 것이다. 그림은 코드로 칠한 도형이다: [친구 목록](mockup/portraits/2-friends.png), [프로필](mockup/portraits/5-profile-error.png), [자르기](mockup/portraits/6-crop.png), [설정](mockup/portraits/7-settings-ai.png), [통화](mockup/portraits/8-call.png).
