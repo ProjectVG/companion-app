@@ -8,18 +8,21 @@ import os
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 SOURCE = Path(__file__).resolve().parents[1] / "src"
 sys.path.insert(0, str(SOURCE))
 
 from companion_voice import frames, vram  # noqa: E402
-from companion_voice.server import VoiceServer, VoiceState, max_bytes  # noqa: E402
-from companion_voice.tts import FakeTts  # noqa: E402
+from companion_voice.server import MAX_TEXT, VoiceServer, VoiceState, max_bytes  # noqa: E402
+from companion_voice.tts import MAX_SEQ_LEN, SAMPLE_RATE, FakeTts, QwenTts  # noqa: E402
 
 
 def parse(data):
@@ -121,6 +124,52 @@ class VoiceServerTest(unittest.TestCase):
     def test_vram_tiers(self):
         self.assertEqual([vram.tier(v) for v in (5120, 5119, 3072, 3071, None)],
                          ["full", "voice", "voice", "off", "voice"])
+
+    def test_small_local_stt_model_lowers_the_call_threshold(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(vram.full_mb(folder, "int8_float16"), vram.FULL_MB)   # model.bin이 없다
+            model = Path(folder, "model.bin")
+            for size, compute_type, expected in ((1_600_000_000, "int8_float16", vram.LIGHT_FULL_MB),
+                                                 (1_600_000_000, "float16", vram.FULL_MB),
+                                                 (3_100_000_000, "int8_float16", vram.FULL_MB)):
+                with model.open("wb") as handle:
+                    handle.truncate(size)
+                self.assertEqual(vram.full_mb(folder, compute_type), expected, (size, compute_type))
+        self.assertEqual(vram.full_mb(None, "int8_float16"), vram.FULL_MB)
+        self.assertEqual([vram.tier(v, full=vram.LIGHT_FULL_MB) for v in (4096, 4095)], ["full", "voice"])
+
+
+class QwenLoadTest(unittest.TestCase):
+    """torch와 faster_qwen3_tts 자리에 가짜를 넣고, GPU에 무엇을 남기는지만 본다."""
+
+    def load(self, **voice):
+        codec = SimpleNamespace(encoder=object(), decoder=object())
+        model = mock.MagicMock()
+        model.model.model.speech_tokenizer.model = codec
+        model.generate_custom_voice_streaming.return_value = []
+        model.generate_voice_clone_streaming.return_value = []
+        library = SimpleNamespace(FasterQwen3TTS=mock.Mock())
+        library.FasterQwen3TTS.from_pretrained.return_value = model
+        modules = {"torch": mock.MagicMock(), "numpy": mock.MagicMock(), "faster_qwen3_tts": library}
+        with mock.patch.dict(sys.modules, modules):
+            QwenTts("model", **voice).load(lambda stage: None)
+        return codec, library.FasterQwen3TTS.from_pretrained.call_args.kwargs
+
+    def test_named_speaker_drops_codec_encoder(self):
+        codec, _ = self.load(speaker="si")
+        self.assertIsNone(codec.encoder)
+        self.assertIsNotNone(codec.decoder)
+
+    def test_cache_holds_the_longest_sentence_the_server_allows(self):
+        _, options = self.load(speaker="si")
+        audio_frames = max_bytes("가" * MAX_TEXT) / 2 / SAMPLE_RATE * 12    # 코덱은 1초에 12칸
+        prompt_tokens = MAX_TEXT + 32                                       # 글 토큰과 틀(넉넉히)
+        self.assertEqual(options["max_seq_len"], MAX_SEQ_LEN)
+        self.assertGreaterEqual(MAX_SEQ_LEN, audio_frames + prompt_tokens)
+
+    def test_cloning_keeps_codec_encoder(self):
+        codec, _ = self.load(ref_audio="ref.wav")
+        self.assertIsNotNone(codec.encoder)
 
 
 class ManagedRunTest(unittest.TestCase):
