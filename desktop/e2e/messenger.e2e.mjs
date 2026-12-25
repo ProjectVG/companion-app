@@ -5,7 +5,7 @@
 // - 응답기는 echo(모델 호출 없음). 데이터는 --out/data에만 쓰고 팩은 읽기만 한다(기본: 엔진 시험 팩).
 // - 사용자 화면을 가리지 않는다: COMPANION_E2E_WINDOWS로 보조 디스플레이에 포커스 없이 띄우거나, 없으면 숨기고
 //   webContents.capturePage로 캡처한다. 입력은 Playwright(CDP)만 쓰고 OS 마우스·키보드는 쓰지 않는다.
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -112,8 +112,12 @@ try {
     const files = join(data, 'e2e-files'); mkdirSync(files, { recursive: true })
     await app.evaluate(({ dialog, shell }, dir) => {
       globalThis.opened = []
+      globalThis.saves = 0
       dialog.showOpenDialog = async (...args) => ({ canceled: false, filePaths: [args.at(-1).properties[0] === 'openFile' ? `${dir}\\python.exe` : dir] })
-      dialog.showSaveDialog = async (...args) => ({ canceled: false, filePath: `${dir}\\${args.at(-1).defaultPath.split(/[\\\\/]/).at(-1)}` })
+      dialog.showSaveDialog = async (...args) => {
+        globalThis.saves += 1
+        return { canceled: false, filePath: `${dir}\\${args.at(-1).defaultPath.split(/[\\\\/]/).at(-1)}` }
+      }
       shell.openPath = async (path) => { globalThis.opened.push(path); return '' }
       shell.openExternal = async (url) => { globalThis.opened.push(url) }
     }, files)
@@ -195,9 +199,34 @@ try {
     await page.locator('.app[data-connected="true"]').waitFor({ timeout: 60_000 })
 
     await category('data')
-    const exists = (pattern) => async () => readdirSync(files).some((name) => pattern.test(name))
-    await works('데이터 내보내기', press('데이터 내보내기'), exists(/^companion-data-.*json$/), true)
-    await works('진단 내보내기', press('진단 정보 내보내기'), exists(/^companion-diagnostics-.*zip$/), true)
+    // 압축은 느린 PC에서 몇 초 걸린다. 화면이 끝났다고 하거나 이유를 보일 때까지 기다린 뒤 파일을 본다.
+    const exports = async (name, pattern) => {
+      const row = page.locator('.srow', { has: page.getByRole('button', { name, exact: true }) })
+      const asked = await app.evaluate(() => globalThis.saves)
+      const from = Date.now()
+      await press(name)()
+      // 진행이 보이는 동안 한 번 더 눌러 본다. 데이터 내보내기는 금방 끝나서 보이지 않을 수 있다.
+      const busy = await row.getByText('내보내는 중…').waitFor({ timeout: 1000 }).then(() => true, () => false)
+      if (busy) await row.getByRole('button').evaluate((button) => { if (button.getAttribute('aria-disabled') === 'true') button.click() })
+      await row.getByText('내보냈어요.').or(row.getByRole('alert')).waitFor({ timeout: 30_000 }).catch(() => {})
+      const shown = await row.innerText()
+      const saves = await app.evaluate(() => globalThis.saves) - asked
+      const file = readdirSync(files).find((entry) => pattern.test(entry))
+      check(`파일로 저장된다: ${name}`, shown.includes('내보냈어요.') && !!file && statSync(join(files, file)).size > 0,
+        JSON.stringify({ ms: Date.now() - from, file: file ?? null, shown }))
+      check(`내보내는 동안 다시 눌리지 않는다: ${name}`, saves === 1, `저장 창 ${saves}번`)
+      return busy
+    }
+    await exports('데이터 내보내기', /^companion-data-.*json$/)
+    check('진단 정보를 압축하는 동안 진행이 보인다', await exports('진단 정보 내보내기', /^companion-diagnostics-.*zip$/))
+    // 저장하지 못하는 곳이면 됐다고 하지 않고 이유를 보인다.
+    await app.evaluate(({ dialog }, dir) => {
+      const real = dialog.showSaveDialog
+      dialog.showSaveDialog = async () => { dialog.showSaveDialog = real; return { canceled: false, filePath: `${dir}\\none\\x.zip` } }
+    }, files)
+    await press('진단 정보 내보내기')()
+    check('내보내지 못하면 이유가 보인다', await page.getByRole('alert').filter({ hasText: '진단 정보를 내보내지 못했어요' })
+      .waitFor({ timeout: 30_000 }).then(() => true, () => false))
     await works('데이터 폴더 열기', press('데이터 폴더 열기'), opened, data)
     await press('모든 데이터 삭제')()
     const wipe = page.locator('dialog').getByRole('button', { name: '삭제', exact: true })
