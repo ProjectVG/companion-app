@@ -35,6 +35,16 @@ def valid_id(value):
     return isinstance(value, str) and bool(ID_PATTERN.fullmatch(value))
 
 
+def _mood(value):
+    """캐릭터 파일의 mood: 그림의 항목마다 어울리는 말 목록. 형식이 다른 것은 뺀다."""
+    found = {}
+    for key, words in (value.items() if isinstance(value, dict) else ()):
+        kept = [word for word in words if isinstance(word, str) and word] if isinstance(words, list) else []
+        if kept:
+            found[key] = kept
+    return found
+
+
 def templates():
     """준비된 캐릭터 {id: 페르소나}. 리리아는 COMPANION_CHARACTER가 있으면 그 파일이다."""
     found = {}
@@ -495,7 +505,8 @@ class Roster:
         intro = (persona.get("lines") or {}).get("intro", "")
         return {"type": "roster.portrait", "id": entry.id, "subject": {
             "appearance": str(persona.get("appearance") or ""), "age": (stored.get("profile") or {}).get("age"),
-            "personality": [str(trait) for trait in traits if trait], "intro": intro.replace("{name}", "")}}
+            "personality": [str(trait) for trait in traits if trait], "intro": intro.replace("{name}", ""),
+            "mood": _mood(persona.get("mood"))}}
 
     def _r_roster_update(self, request):
         entry = self._find(request)
