@@ -1,7 +1,9 @@
-/** 모델 연결: API 키와 모델 ID, 연결 확인. 첫 실행과 설정에서 같이 쓴다. */
+/** 모델 연결: API 키와 모델 ID, 연결 확인. 첫 실행과 설정에서 같이 쓴다. 둘을 함께 확인해야 해서 여기만 "저장"이 있다. */
 import { useEffect, useState } from 'react'
 import type { AppInfo, ModelCheckResult } from '../../../shared/ipc'
-import { ask } from './api'
+import { Button } from '../../shared/ui/Button'
+import { Group, SettingRow, StateText, useRow } from '../../shared/ui/Rows'
+import { attempt } from './api'
 
 const CHECKS: Record<ModelCheckResult, string> = {
   ok: '연결됐어요.',
@@ -11,44 +13,67 @@ const CHECKS: Record<ModelCheckResult, string> = {
   failed: '확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.',
 }
 
-export function ConnectionForm({ app, onError }: { app: AppInfo; onError: (message: string) => void }) {
+type Status = { tone: 'ok' | 'wait' | 'bad'; text: string } | null
+
+export function ConnectionForm({ app }: { app: AppInfo }) {
   const [key, setKey] = useState('')
   const [model, setModel] = useState(app.model)
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useState<Status>(null)
   useEffect(() => setModel(app.model), [app.model])
+  const failed = (text: string) => setStatus({ tone: 'bad', text })
 
   async function save() {
-    setStatus('')
-    if (model.trim() && model.trim() !== app.model
-        && !(await ask({ op: 'app.update', changes: { model: model.trim() } }, onError))) return
+    setStatus(null)
+    if (model.trim() && model.trim() !== app.model) {
+      const error = await attempt({ op: 'app.update', changes: { model: model.trim() } })
+      if (error) return failed(error)
+    }
     if (key.trim()) {
-      if (!(await ask({ op: 'key.save', key: key.trim() }, onError))) return
+      const error = await attempt({ op: 'key.save', key: key.trim() })
+      if (error) return failed(error)
       setKey('')
     }
-    setStatus('저장했어요.')
+    setStatus({ tone: 'ok', text: '저장했어요.' })
   }
 
   async function check() {
-    setStatus('확인하는 중…')
-    const result = await ask({ op: 'model.check' }, onError)
-    setStatus(result ? CHECKS[result.data] : '')
+    setStatus({ tone: 'wait', text: '확인하는 중…' })
+    const result = await window.companion.study!.request({ op: 'model.check' })
+    if (!result.ok) return failed(result.error.userMessage)
+    setStatus({ tone: result.data === 'ok' ? 'ok' : 'bad', text: CHECKS[result.data] })
+  }
+
+  async function clear() {
+    const error = await attempt({ op: 'key.clear' })
+    if (error) return failed(error)
+    setStatus({ tone: 'ok', text: '키를 지웠어요.' })
   }
 
   return (
-    <form className="fields" onSubmit={(event) => { event.preventDefault(); void save() }}>
-      <label>API 키
-        <input type="password" value={key} autoComplete="off" placeholder={app.hasKey ? '저장돼 있어요 (바꿀 때만 입력)' : 'sk-…'}
-          onChange={(event) => setKey(event.target.value)} />
-      </label>
-      <label>모델 ID
-        <input value={model} spellCheck={false} onChange={(event) => setModel(event.target.value)} />
-      </label>
-      <div className="row">
-        <button type="submit" className="primary" disabled={!key.trim() && model.trim() === app.model}>저장</button>
-        <button type="button" disabled={!app.hasKey} onClick={() => void check()}>연결 확인</button>
-        {app.hasKey && <button type="button" className="quiet" onClick={() => void ask({ op: 'key.clear' }, onError)}>키 지우기</button>}
-        <span role="status">{status}</span>
-      </div>
+    <form onSubmit={(event) => { event.preventDefault(); void save() }}>
+      <Group title="모델 연결">
+        <SettingRow name="API 키" wide
+          desc={app.hasKey ? '이 PC에 암호화해 저장돼 있어요. 바꿀 때만 새로 넣어 주세요.' : '키가 있어야 답을 만들 수 있어요. 이 PC에 암호화해 저장해요.'}>
+          <Field type="password" value={key} placeholder={app.hasKey ? '새 키' : 'sk-…'} onChange={setKey} />
+        </SettingRow>
+        <SettingRow name="모델 ID" wide><Field value={model} onChange={setModel} /></SettingRow>
+        <div className="srow connection">
+          <div className="srow-name" role="status">{status && <StateText tone={status.tone}>{status.text}</StateText>}</div>
+          <div className="srow-control">
+            {app.hasKey && <Button kind="quiet" onClick={() => void clear()}>키 지우기</Button>}
+            <Button disabled={!app.hasKey} onClick={() => void check()}>연결 확인</Button>
+            <Button type="submit" kind="primary" disabled={!key.trim() && model.trim() === app.model}>저장</Button>
+          </div>
+        </div>
+      </Group>
     </form>
   )
+}
+
+function Field({ type = 'text', value, placeholder, onChange }: {
+  type?: 'text' | 'password'; value: string; placeholder?: string; onChange: (value: string) => void
+}) {
+  const row = useRow()
+  return <input type={type} className="text wide" id={row?.control} aria-describedby={row?.described} autoComplete="off" spellCheck={false}
+    value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
 }

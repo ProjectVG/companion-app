@@ -11,6 +11,12 @@ export async function ask<R extends StudyRequest>(
   return null
 }
 
+/** 바로 저장하는 줄(SettingRow의 save)에 맡기는 요청. 성공하면 null, 실패하면 이유. */
+export async function attempt(request: StudyRequest): Promise<string | null> {
+  const result = await window.companion.study!.request(request)
+  return result.ok ? null : result.error.userMessage
+}
+
 /** 화면을 열 때와 연결이 바뀔 때 읽는다. */
 export function useLoaded<R extends StudyRequest>(request: R, key: string | null, onError: (message: string) => void) {
   const [data, setData] = useState<StudyResults[R['op']] | null>(null)
