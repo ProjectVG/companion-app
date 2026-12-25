@@ -6,8 +6,9 @@ import { join } from 'node:path'
 import type { AppSettings } from '../settings/app-settings'
 
 /** 쓰던 말, 사용자 이름이 드러날 수 있는 폴더 경로, 사용자가 지은 이름은 뺀다. */
-export function withoutPrivate(settings: AppSettings): Omit<AppSettings, 'draft' | 'packDir' | 'appName' | 'characterName'> {
-  const { draft: _draft, packDir: _packDir, appName: _appName, characterName: _characterName, ...rest } = settings
+export function withoutPrivate(settings: AppSettings): Omit<AppSettings, 'draft' | 'packDir' | 'appName' | 'characterName' | 'rooms'> {
+  // 방 설정에는 쓰던 글과 캐릭터 이름이 있다.
+  const { draft: _draft, packDir: _packDir, appName: _appName, characterName: _characterName, rooms: _rooms, ...rest } = settings
   return rest
 }
 

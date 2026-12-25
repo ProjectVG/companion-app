@@ -12,7 +12,7 @@ const STALE_RING_MS = 35_000
 export interface CallDeps {
   /** 영상 통화 기능이 켜져 있다. 꺼져 있으면 음성으로 건다. */
   videoAllowed: boolean
-  control(request: Record<string, unknown>, expected: string): Promise<Result<Record<string, unknown>>>
+  control(roomId: string, request: Record<string, unknown>, expected: string): Promise<Result<Record<string, unknown>>>
   publish(state: CallState): void
   voice(): VoiceState
   /** OpenAI 듣기를 골랐는데 저장한 키가 없다. */
@@ -54,8 +54,10 @@ export class CallController {
     this.publish({})
   }
 
-  async dial(wanted: boolean): Promise<Result<null>> {
+  async dial(roomId: string, wanted: boolean): Promise<Result<null>> {
     const video = wanted && this.deps.videoAllowed
+    // 통화는 앱 전체에서 하나다. 벨이 울리는 동안에도 다른 친구에게 걸지 않는다.
+    if (this.call.phase !== 'idle' && this.call.roomId !== roomId) return { ok: false, error: refused('busy') }
     if (this.call.phase === 'active') {
       this.deps.windows.openCall()
       return ok()
@@ -65,48 +67,48 @@ export class CallController {
       this.deps.ensureVoice()
       return { ok: false, error: refused(blocked) }
     }
-    const result = await this.deps.control({ type: 'session.start', kind: 'call', video }, 'session.started')
-    if (!result.ok) return result
+    const result = await this.deps.control(roomId, { type: 'session.start', kind: 'call', video }, 'session.started')
+    if (!result.ok) return result.error.detail === 'call_busy' ? { ok: false, error: refused('busy') } : result
     this.deps.windows.closeRinging()
-    this.open({ sessionId: String(result.data.session_id), video, direction: 'out' })
+    this.open({ roomId, sessionId: String(result.data.session_id), video, direction: 'out' })
     return ok()
   }
 
   async answer(accept: boolean): Promise<Result<null>> {
     if (this.call.phase !== 'ringing') return ok()
-    const { sessionId, video } = this.call
+    const { roomId, sessionId, video } = this.call
     this.deps.windows.closeRinging()
-    const result = await this.deps.control({ type: 'call.answer', session_id: sessionId, accept }, 'call.ack')
+    const result = await this.deps.control(roomId, { type: 'call.answer', session_id: sessionId, accept }, 'call.ack')
     if (this.call.phase !== 'ringing' || this.call.sessionId !== sessionId) return ok()
     if (!accept || !result.ok) {
       this.reset()
       return result.ok ? ok() : result
     }
     this.deps.ensureVoice()
-    this.open({ sessionId, video, direction: 'in' })
+    this.open({ roomId, sessionId, video, direction: 'in' })
     return ok()
   }
 
   async hangup(): Promise<void> {
-    const { phase, sessionId } = this.call
+    const { phase, roomId, sessionId } = this.call
     if (phase === 'ringing') {
       await this.answer(false)
       return
     }
     if (phase !== 'active') return
     this.finish(sessionId)
-    await this.deps.control({ type: 'session.end', session_id: sessionId }, 'session.ack')
+    await this.deps.control(roomId, { type: 'session.end', session_id: sessionId }, 'session.ack')
   }
 
-  onEvents(events: EngineEvent[]): void {
+  onEvents(roomId: string, events: EngineEvent[]): void {
     const now = this.deps.now?.() ?? Date.now()
     for (const event of events) {
       const session = event.session_id ?? ''
       if (event.type === 'call.ringing') {
         if (this.call.phase !== 'idle' || now - Date.parse(event.at) > STALE_RING_MS) continue
-        this.publish({ phase: 'ringing', sessionId: session, video: !!event.video, direction: 'in', startedAt: event.at })
+        this.publish({ phase: 'ringing', roomId, sessionId: session, video: !!event.video, direction: 'in', startedAt: event.at })
         this.deps.windows.openRinging()
-      } else if (session !== this.call.sessionId) {
+      } else if (roomId !== this.call.roomId || session !== this.call.sessionId) {
         continue
       } else if (event.type === 'call.missed' || event.type === 'call.declined') {
         if (this.call.phase === 'ringing') this.reset()
@@ -116,21 +118,21 @@ export class CallController {
     }
   }
 
-  private open(call: Pick<CallState, 'sessionId' | 'video' | 'direction'>): void {
+  private open(call: Pick<CallState, 'roomId' | 'sessionId' | 'video' | 'direction'>): void {
     this.publish({ ...call, phase: 'active', startedAt: new Date(this.deps.now?.() ?? Date.now()).toISOString() })
     this.deps.windows.openCall()
     this.deps.changed()
   }
 
   private finish(sessionId: string): void {
-    this.publish({ phase: 'idle', sessionId: '' })
+    this.publish({ phase: 'idle', roomId: '', sessionId: '' })
     this.deps.stopVoice(sessionId)
     this.deps.windows.closeCall()
     this.deps.changed()
   }
 
   private reset(): void {
-    this.publish({ phase: 'idle', sessionId: '' })
+    this.publish({ phase: 'idle', roomId: '', sessionId: '' })
     this.deps.windows.closeRinging()
   }
 

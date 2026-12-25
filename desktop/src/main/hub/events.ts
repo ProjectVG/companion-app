@@ -1,19 +1,38 @@
-/** 엔진 관리 실행 → SSE → 상태 저장소 → 창 배포를 잇는다. electron에 기대지 않아 시험에서 그대로 쓴다. */
+/**
+ * 캐릭터 한 명의 연결: 요청, SSE, 그 방의 상태. 캐릭터마다 하나씩 둔다(characters.md 7절).
+ * 이어받기 위치와 초기화가 캐릭터마다 다르기 때문이다. electron에 기대지 않아 시험에서 그대로 쓴다.
+ */
 import type { Spoken } from '../../shared/call'
 import type { EngineDelta, EngineEvent, Presence, SearchHit } from '../../shared/engine-types'
 import type { AppError, Page, Result, SendReceipt } from '../../shared/ipc'
 import { josa } from '../../shared/names'
+import type { Room, RoomConversation } from '../../shared/rooms'
 import { EngineClient } from '../clients/engine'
 import { EventConnection, type SseOptions } from '../clients/sse'
-import type { Store } from '../state/store'
-import type { ProcessSupervisor, Status } from '../supervisor/process'
+import type { Status } from '../supervisor/process'
 
 const RECENT_LIMIT = 300
+/** 방 목록의 마지막 말이 되는 이벤트(엔진 roster.list와 같다). */
+const SAID = new Set(['input.accepted', 'reply.completed', 'proactive.sent'])
+
+/** 이 방의 상태를 읽고 쓴다. 상태의 원본은 main의 저장소다. */
+export interface RoomSink {
+  name(): string
+  conversation(): RoomConversation
+  setConversation(change: Partial<RoomConversation>): void
+  setPresence(presence: Presence | null): void
+  setLast(last: Room['last']): void
+  setSendFailed(failed: boolean): void
+  memoryReady(ready: boolean): void
+  /** 여기까지 읽었다(ISO 시각). 비어 있으면 아직 아무것도 읽지 않았다. */
+  readAt(): string
+  read(at: string): void
+}
 
 export interface Outbox {
   events(events: EngineEvent[]): void
   delta(delta: EngineDelta): void
-  /** 사용자가 대화 화면을 보고 있는가. 아니면 새 말을 안 읽음으로 센다. */
+  /** 사용자가 이 방을 보고 있는가. 아니면 새 말을 안 읽음으로 센다. */
   watching?(): boolean
 }
 
@@ -25,43 +44,44 @@ export interface Availability {
   voice_ready: boolean
 }
 
+export const IDLE_AVAILABILITY: Availability = { dnd: false, locked: false, fullscreen: false, voice_ready: false }
+
 export class EventHub {
   private client: EngineClient | null = null
   private port: number | null = null
   private recent: EngineEvent[] = []
-  private availability: Availability = { dnd: false, locked: false, fullscreen: false, voice_ready: false }
-  /** 처음 받는 tail은 지난 기록이라 안 읽음으로 세지 않는다. */
-  private liveSince = Date.now()
+  private availability = IDLE_AVAILABILITY
+  /** 받은 캐릭터 말 중 가장 늦은 시각. 방을 열면 여기까지 읽은 것이다. */
+  private latest = ''
+  private last: (NonNullable<Room['last']> & { seq: number }) | null = null
   private readonly connection: EventConnection
 
   constructor(
-    supervisor: ProcessSupervisor,
-    private readonly store: Store,
+    readonly characterId: string,
+    private readonly sink: RoomSink,
     private readonly outbox: Outbox,
     options: SseOptions = {},
-    /** 앱을 켜기 전에 마지막으로 알린 말의 시각(ms). */
-    private readonly seenUntil: () => number = () => Date.now(),
   ) {
     this.connection = new EventConnection({
       onEvents: (events) => this.accept(events),
       onDelta: (delta) => this.outbox.delta(delta),
-      onPresence: (presence) => this.store.replace('presence', { current: presence }),
+      onPresence: (presence) => this.sink.setPresence(presence),
       onReset: () => {
         this.recent = []
-        this.store.update('conversation', { lastSeq: 0, typing: false, unread: 0 })
+        this.latest = ''
+        this.last = null
+        this.sink.setLast(null)
+        this.sink.setConversation({ lastSeq: 0, typing: false, unread: 0 })
       },
-      onConnection: (connected, epoch) => {
-        this.store.update('conversation', { connected })
-        if (connected) this.store.update('engine', { sessionEpoch: epoch })
-      },
+      onConnection: (connected, epoch) => this.sink.setConversation(connected ? { connected, sessionEpoch: epoch } : { connected }),
     }, options)
-    supervisor.on('status', (status) => this.follow(status))
   }
 
   async send(text: string, message_id: string, channel: 'messenger' | 'overlay' | 'call' = 'messenger',
     context?: Record<string, unknown>): Promise<Result<SendReceipt>> {
     const result = await this.call((client) => client.conversation(
       { type: 'input.submit', message_id, text, channel, ...(context ? { context } : {}) }), 'input.receipt')
+    this.sink.setSendFailed(!result.ok)
     return result.ok
       ? { ok: true, data: { message_id, status: result.data.status as SendReceipt['status'] } }
       : result
@@ -93,14 +113,9 @@ export class EventHub {
     return { ok: true, data: { events, has_more: result.data.has_more as boolean } }
   }
 
-  /** 서재와 첫 실행의 엔진 제어 요청. 기대한 응답이 아니면 실패다. */
+  /** 서랍과 설정의 엔진 제어 요청. 기대한 응답이 아니면 실패다. */
   control(request: Record<string, unknown>, expected: string): Promise<Result<Record<string, unknown>>> {
     return this.call((client) => client.control(request), expected)
-  }
-
-  /** 모두 지우기: 모든 캐릭터의 대화·기억과 사용 기록, 옮기기 백업까지 지운다. */
-  wipeAll(): Promise<Result<Record<string, unknown>>> {
-    return this.call((client) => client.roster({ type: 'shared.wipe', confirm: 'DELETE_ALL' }), 'shared.wiped')
   }
 
   metrics(): Promise<unknown> {
@@ -128,8 +143,10 @@ export class EventHub {
       'history.redact.receipt'))
   }
 
+  /** 이 방을 봤다. */
   seen(): void {
-    this.store.update('conversation', { unread: 0 })
+    if (this.latest > this.sink.readAt()) this.sink.read(this.latest)
+    this.sink.setConversation({ unread: 0 })
   }
 
   setAvailability(change: Partial<Availability>): void {
@@ -148,20 +165,16 @@ export class EventHub {
     this.client = null
     this.port = null
     this.connection.disconnect()
+    this.sink.setConversation({ connected: false, typing: false })
   }
 
-  private follow(status: Status): void {
+  /** 관리 실행의 상태를 따라간다. */
+  follow(status: Status): void {
     const { endpoint } = status
-    this.store.update('engine', { phase: status.phase, detail: status.detail,
-      ...(status.phase === 'ready' ? {} : { memoryReady: false }) })
-    if (!endpoint) {
-      this.close()
-      this.store.update('conversation', { connected: false, typing: false })
-      return
-    }
+    if (!endpoint) return this.close()
     if (this.port !== endpoint.port) {
       this.port = endpoint.port
-      this.client = new EngineClient(endpoint)
+      this.client = new EngineClient(endpoint, this.characterId)
       this.connection.connect(this.client)
     }
     // ready 줄은 예열이 실패해도 온다. 실제 결과는 health가 말한다.
@@ -169,14 +182,11 @@ export class EventHub {
       this.tellAvailability()
       this.client?.control({ type: 'presence.get' }).then(
         (response) => {
-          if (response.type === 'presence') this.store.replace('presence', { current: response.presence as Presence | null })
+          if (response.type === 'presence') this.sink.setPresence(response.presence as Presence | null)
         },
         () => {},
       )
-      this.client?.health().then(
-        (health) => this.store.update('engine', { memoryReady: health.memory_ready }),
-        () => {},
-      )
+      this.client?.health().then((health) => this.sink.memoryReady(health.memory_ready), () => {})
     }
   }
 
@@ -187,22 +197,15 @@ export class EventHub {
   private async call(
     run: (client: EngineClient) => Promise<Record<string, unknown>>, expected: string,
   ): Promise<Result<Record<string, unknown>>> {
-    const name = () => this.store.current.app.characterName
-    if (!this.client) return { ok: false, error: unavailable(name()) }
+    if (!this.client) return { ok: false, error: unavailable(this.sink.name()) }
     try {
       const response = await run(this.client)
       if (response.type === expected) return { ok: true, data: response }
       return { ok: false, error: { code: 'engine_rejected', detail: String(response.code),
         retryable: false, userMessage: '지금은 처리할 수 없어요.', action: 'none' } }
     } catch {
-      return { ok: false, error: unavailable(name()) }
+      return { ok: false, error: unavailable(this.sink.name()) }
     }
-  }
-
-  /** 따라잡기로 온 말은 지난 시각이어도 아직 알리지 않은 것이면 새 말이다. */
-  private isNew(event: EngineEvent): boolean {
-    const since = event.backfilled ? this.seenUntil() : this.liveSince
-    return Date.parse(event.at) > since
   }
 
   private accept(events: EngineEvent[]): void {
@@ -211,18 +214,44 @@ export class EventHub {
     this.recent = [...this.recent, ...events].slice(-RECENT_LIMIT).map((event) => (erased.has(event.seq)
       ? { ...event, text: undefined, messages: undefined, redacted: true }
       : event))
-    let { typing, unread } = this.store.current.conversation
+    let { typing, unread } = this.sink.conversation()
     const watching = this.outbox.watching?.() ?? true
+    let read = ''
     for (const event of events) {
       if (event.type === 'turn.started') typing = true
       if (event.type === 'reply.completed' || event.type === 'turn.failed') typing = false
       if ((event.type === 'reply.completed' || event.type === 'proactive.sent')
-          && event.channel !== 'call' && event.channel !== 'visit' && !watching && this.isNew(event)) {
-        unread += event.messages?.length ?? 1
+          && event.channel !== 'call' && event.channel !== 'visit') {
+        if (event.at > this.latest) this.latest = event.at
+        // 읽은 시각 뒤의 말만 센다. 그래서 다시 켜도 안 읽은 수가 남는다.
+        if (Date.parse(event.at) <= (Date.parse(this.sink.readAt()) || 0)) continue
+        if (watching) read = event.at > read ? event.at : read
+        else unread += event.messages?.length ?? 1
       }
     }
-    this.store.update('conversation', { lastSeq: this.connection.cursor, typing, unread })
+    if (read) this.sink.read(read)
+    this.sink.setConversation({ lastSeq: this.connection.cursor, typing, unread })
+    this.trackLast(events, erased)
     this.outbox.events(events)
+  }
+
+  private trackLast(events: EngineEvent[], erased: ReadonlySet<number | undefined>): void {
+    const said = (event: EngineEvent) => SAID.has(event.type) && !event.redacted && !!event.text
+    const take = (event: EngineEvent) => {
+      if (said(event) && (!this.last || Date.parse(event.at) >= Date.parse(this.last.at))) {
+        this.last = { at: event.at, text: event.text!, seq: event.seq }
+      }
+    }
+    // 마지막 말을 지웠으면 남은 것에서 다시 고른다.
+    if (this.last && erased.has(this.last.seq)) {
+      this.last = null
+      this.recent.forEach(take)
+      if (!this.last) this.sink.setLast(null)
+    } else {
+      events.forEach(take)
+    }
+    const last = this.last as { at: string; text: string } | null
+    if (last) this.sink.setLast({ at: last.at, text: last.text })
   }
 }
 

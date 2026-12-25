@@ -1,14 +1,14 @@
-/** 기록: 날짜별 메시지 수. 날짜를 누르면 메시지 화면의 그 날짜로 간다. */
+/** 날짜별 기록: 날짜별 메시지 수. 날짜를 누르면 방의 그 날짜로 간다. */
+import { useState } from 'react'
+import type { Room } from '../../../shared/rooms'
 import { useLoaded } from './api'
 
-export function HistoryTab({ epoch, onOpen, onError }: {
-  epoch: string | null
-  onOpen: (date: string) => void
-  onError: (message: string) => void
-}) {
-  const { data } = useLoaded({ op: 'history.days' }, epoch, onError)
+export function HistoryTab({ room, onOpen }: { room: Room; onOpen: (date: string) => void }) {
+  const [error, setError] = useState('')
+  const { data } = useLoaded({ op: 'history.days', roomId: room.id }, room.conversation.sessionEpoch, setError)
   return (
-    <section aria-label="기록">
+    <section className="drawer" aria-label="기록">
+      {error && <p className="banner error" role="alert">{error}</p>}
       {data?.length === 0 && <p className="note">아직 기록이 없어요.</p>}
       <ul className="list">
         {(data ?? []).map((day) => (

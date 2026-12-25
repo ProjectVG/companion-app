@@ -1,4 +1,5 @@
 /** 피드(screens.md 4절): 두 계정, 좋아요·댓글. 새 글·댓글 이벤트가 오면 다시 읽는다. */
+import { PRIMARY_ROOM, primaryRoom } from '../../../shared/rooms'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FeedAccount, FeedList, FeedPost, FeedRequest, FeedResults } from '../../../shared/feed'
 import type { MainState } from '../../../shared/ipc'
@@ -53,8 +54,9 @@ export function FeedScreen({ state, profile }: { state: MainState; profile: stri
   const reload = useCallback(() => void Promise.all([load('shop'), load('personal')]), [load])
 
   const ready = state.engine.phase === 'ready' || state.engine.phase === 'warming'
-  useEffect(() => { if (ready) reload() }, [ready, state.engine.sessionEpoch, reload])
-  useEffect(() => window.companion.conv!.onEvents((events) => {
+  useEffect(() => { if (ready) reload() }, [ready, primaryRoom(state).conversation.sessionEpoch, reload])
+  useEffect(() => window.companion.conv!.onEvents((events, roomId) => {
+    if (roomId !== PRIMARY_ROOM) return
     if (events.some((event) => event.type.startsWith('sns.') || event.type === 'history.redacted')) reload()
   }), [reload])
   useEffect(() => { if (state.feed.unseen) void ask({ op: 'seen' }) }, [state.feed.unseen])

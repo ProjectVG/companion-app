@@ -1,8 +1,9 @@
 /** main ↔ renderer 계약의 유일한 원본. 채널 이름은 `영역:동작`. */
 import type { CharacterLines } from './lines'
 import type { CallPrefs, CallState, Heard, CallEntry, ListenFlags, Spoken } from './call'
-import type { EngineDelta, EngineEvent, Presence, SearchHit } from './engine-types'
+import type { EngineDelta, EngineEvent, SearchHit } from './engine-types'
 import type { VisitApi } from './visit'
+import type { Room, RoomsRequest, RoomsResults } from './rooms'
 import type { Features } from './features'
 import type { FeedRequest, FeedResults } from './feed'
 import type { AvatarMap } from './pack-schema'
@@ -18,6 +19,7 @@ export const CHANNEL = {
   convDraft: 'conv:draft',
   convSeen: 'conv:seen',
   engineRestart: 'engine:restart',
+  rooms: 'rooms:request',
   convEvents: 'conv:events',
   convDelta: 'conv:delta',
   study: 'study:request',
@@ -79,6 +81,8 @@ export interface AppInfo {
   version: string
   /** 알림을 누를 때마다 늘어난다. 메시지 화면으로 옮긴다. */
   openChat: number
+  /** openChat을 늘린 알림의 방. 여러 방이거나 지운 친구면 비어 있다(채팅 목록을 연다). */
+  openRoom: string
   /** 서하의 새 글을 PC 알림으로도 알린다(기본 끔). */
   feedNotification: boolean
   voiceEnabled: boolean
@@ -158,10 +162,14 @@ export interface EngineSettings {
   character: { name: string; former: string[] }
 }
 
+export type MemoryKind = 'fact' | 'preference' | 'relationship' | 'promise' | 'instruction' | 'episode' | 'event'
+
 export interface Memory {
   id: string
   text: string
   kind: string
+  /** 검색 모델이 없을 때의 저장소는 kind가 아니라 여기에 직접 적은 종류를 둔다. */
+  category?: string | null
   /** active | archived | superseded */
   status: string
   superseded?: boolean
@@ -188,13 +196,14 @@ export type ModelCheckResult = 'ok' | 'auth_failed' | 'model_not_found' | 'netwo
 
 /** 서재와 첫 실행의 요청. op마다 돌려주는 값이 정해져 있다. */
 export type StudyRequest =
-  | { op: 'memory.list' }
-  | { op: 'memory.correct'; memoryId: string; text: string }
-  | { op: 'memory.archive' | 'memory.restore' | 'memory.deletePreview'; memoryId: string }
-  | { op: 'memory.delete'; memoryId: string; redactSources: boolean }
-  | { op: 'history.days' }
-  | { op: 'engine.settings' }
-  | { op: 'engine.update'; changes: Partial<{ [K in Exclude<keyof EngineSettings, 'character'>]: Partial<EngineSettings[K]> }
+  | { op: 'memory.list'; roomId: string }
+  | { op: 'memory.add'; roomId: string; text: string; kind: MemoryKind }
+  | { op: 'memory.correct'; roomId: string; memoryId: string; text: string }
+  | { op: 'memory.archive' | 'memory.restore' | 'memory.deletePreview'; roomId: string; memoryId: string }
+  | { op: 'memory.delete'; roomId: string; memoryId: string; redactSources: boolean }
+  | { op: 'history.days'; roomId: string }
+  | { op: 'engine.settings'; roomId: string }
+  | { op: 'engine.update'; roomId: string; changes: Partial<{ [K in Exclude<keyof EngineSettings, 'character'>]: Partial<EngineSettings[K]> }
       & { character: { name: string | null } }> }
   | { op: 'app.update'; changes: Partial<Pick<AppInfo, 'onboarded' | 'notificationPreview' | 'doNotDisturb' | 'theme' | 'model' | 'feedNotification'
       | 'voiceEnabled' | 'voiceSpeaker' | 'sttEngine' | 'sttComputeType'> & { voiceVolume: number; voiceSpeed: number; overlayScale: number; overlayOnTop: boolean; overlayOutfit: string
@@ -203,7 +212,8 @@ export type StudyRequest =
   | { op: 'key.save'; key: string }
   | { op: 'key.clear' }
   | { op: 'model.check' }
-  | { op: 'data.export' }
+  /** 방을 주면 그 캐릭터만, 없으면 모두. */
+  | { op: 'data.export'; roomId?: string }
   | { op: 'data.wipe'; clearKey: boolean }
   | { op: 'diagnostics.export' }
   | { op: 'folder.open' }
@@ -213,6 +223,7 @@ export type StudyRequest =
 
 export interface StudyResults {
   'memory.list': Memory[]
+  'memory.add': Memory
   'memory.correct': Memory
   'memory.archive': null
   'memory.restore': null
@@ -247,10 +258,11 @@ export interface MainState {
   features: Features
   app: AppInfo
   models: ModelsState
-  engine: { phase: EnginePhase; detail?: string; memoryReady: boolean; sessionEpoch: string | null }
-  /** unread는 창을 보지 않는 동안 온 서하의 말 수. */
-  conversation: { lastSeq: number; connected: boolean; typing: boolean; unread: number }
-  presence: { current: Presence | null }
+  engine: { phase: EnginePhase; detail?: string; memoryReady: boolean }
+  /** 방 번호 → 방. 대화·지금 하는 일·이름은 방마다 다르다. */
+  rooms: Record<string, Room>
+  /** 마지막에 보던 방. 친구가 없으면 비어 있다. */
+  activeRoom: string
   /** unseen은 안 본 새 글, unlockSeen은 개인 계정이 열렸다는 띠를 닫았는가. */
   feed: { unseen: boolean; unlockSeen: boolean }
   voice: VoiceState
@@ -312,20 +324,24 @@ export interface StateApi {
 
 export interface ConvApi {
   /** 다시 보내기는 같은 messageId를 써서 두 번 저장되지 않게 한다. */
-  send(text: string, messageId: string, channel?: 'overlay' | 'call'): Promise<Result<SendReceipt>>
+  send(roomId: string, text: string, messageId: string, channel?: 'overlay' | 'call'): Promise<Result<SendReceipt>>
   /** beforeAt이 없으면 최근 말과 진행 중인 턴의 이벤트. */
-  page(limit: number, beforeAt?: string): Promise<Result<Page>>
+  page(roomId: string, limit: number, beforeAt?: string): Promise<Result<Page>>
   /** 실패한 답을 다시 만든다. */
-  retry(turnId: string, attempt: number): Promise<Result<null>>
-  search(query: string): Promise<Result<SearchHit[]>>
+  retry(roomId: string, turnId: string, attempt: number): Promise<Result<null>>
+  search(roomId: string, query: string): Promise<Result<SearchHit[]>>
   /** 말의 원문을 지운다. 되돌릴 수 없다. */
-  remove(seq: number): Promise<Result<null>>
-  /** 인자가 없으면 저장해 둔 입력을 돌려준다. */
-  draft(text?: string): Promise<Result<string>>
-  /** 화면을 보고 있으니 안 읽음 수를 지운다. */
-  seen(): Promise<Result<null>>
-  onEvents(listener: (events: EngineEvent[]) => void): Unsubscribe
-  onDelta(listener: (delta: EngineDelta) => void): Unsubscribe
+  remove(roomId: string, seq: number): Promise<Result<null>>
+  /** text가 없으면 그 방에 저장해 둔 입력을 돌려준다. */
+  draft(roomId: string, text?: string): Promise<Result<string>>
+  /** 지금 화면에 보이는 방(없으면 null). 창이 앞에 있으면 그 방의 안 읽음을 지운다. */
+  seen(roomId: string | null): Promise<Result<null>>
+  onEvents(listener: (events: EngineEvent[], roomId: string) => void): Unsubscribe
+  onDelta(listener: (delta: EngineDelta, roomId: string) => void): Unsubscribe
+}
+
+export interface RoomsApi {
+  request<R extends RoomsRequest>(request: R): Promise<Result<RoomsResults[R['op']]>>
 }
 
 export interface ModelsApi {
@@ -381,7 +397,7 @@ export interface VoiceApi {
 }
 
 export interface CallApi {
-  dial(video: boolean): Promise<Result<null>>
+  dial(roomId: string, video: boolean): Promise<Result<null>>
   answer(accept: boolean): Promise<Result<null>>
   hangup(): Promise<Result<null>>
   /** 16kHz PCM16 조각. 앞 조각의 결과를 받은 뒤에 다음을 보낸다. */
@@ -402,6 +418,7 @@ export interface FeedApi {
 export interface CompanionApi {
   state: StateApi
   conv?: ConvApi
+  rooms?: RoomsApi
   models?: ModelsApi
   study?: StudyApi
   overlay?: OverlayApi

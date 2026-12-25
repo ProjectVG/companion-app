@@ -2,19 +2,26 @@
 import { z } from 'zod'
 import { CHANNEL, type WindowKind } from '../../shared/ipc'
 import { validAppName, validName } from '../../shared/names'
+import { MY_NAME_MAX, ROOM_ID } from '../../shared/rooms'
 
 const id = z.string().min(1).max(100)
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 
+/** 명단에 있는지는 처리기가 본다. */
+const roomId = z.string().regex(ROOM_ID)
+const kind = z.enum(['fact', 'preference', 'relationship', 'promise', 'instruction', 'episode', 'event'])
+
 export const studyRequest = z.discriminatedUnion('op', [
-  z.strictObject({ op: z.literal('memory.list') }),
-  z.strictObject({ op: z.literal('memory.correct'), memoryId: id, text: z.string().min(1).max(500) }),
-  z.strictObject({ op: z.enum(['memory.archive', 'memory.restore', 'memory.deletePreview']), memoryId: id }),
-  z.strictObject({ op: z.literal('memory.delete'), memoryId: id, redactSources: z.boolean() }),
-  z.strictObject({ op: z.literal('history.days') }),
-  z.strictObject({ op: z.literal('engine.settings') }),
+  z.strictObject({ op: z.literal('memory.list'), roomId }),
+  z.strictObject({ op: z.literal('memory.add'), roomId, text: z.string().max(500).refine((text) => text.trim().length > 0), kind }),
+  z.strictObject({ op: z.literal('memory.correct'), roomId, memoryId: id, text: z.string().min(1).max(500) }),
+  z.strictObject({ op: z.enum(['memory.archive', 'memory.restore', 'memory.deletePreview']), roomId, memoryId: id }),
+  z.strictObject({ op: z.literal('memory.delete'), roomId, memoryId: id, redactSources: z.boolean() }),
+  z.strictObject({ op: z.literal('history.days'), roomId }),
+  z.strictObject({ op: z.literal('engine.settings'), roomId }),
   z.strictObject({
     op: z.literal('engine.update'),
+    roomId,
     changes: z.strictObject({
       proactive: z.strictObject({ enabled: z.boolean(), max_per_day: z.int().min(0).max(24),
         quiet_start: hhmm, quiet_end: hhmm }).partial(),
@@ -37,8 +44,17 @@ export const studyRequest = z.discriminatedUnion('op', [
   }),
   z.strictObject({ op: z.literal('key.save'), key: z.string().min(8).max(500).regex(/^\S+$/) }),
   z.strictObject({ op: z.literal('data.wipe'), clearKey: z.boolean() }),
-  z.strictObject({ op: z.enum(['key.clear', 'model.check', 'data.export', 'diagnostics.export', 'folder.open', 'releases.open',
+  z.strictObject({ op: z.literal('data.export'), roomId: roomId.optional() }),
+  z.strictObject({ op: z.enum(['key.clear', 'model.check', 'diagnostics.export', 'folder.open', 'releases.open',
     'pack.choose', 'pack.clear', 'voice.choosePython', 'voice.chooseExtra', 'voice.chooseModel', 'voice.chooseStt']) }),
+])
+
+export const roomsRequest = z.discriminatedUnion('op', [
+  z.strictObject({ op: z.enum(['open', 'counts', 'remove', 'reset', 'folder']), roomId }),
+  z.strictObject({ op: z.literal('prefs'), roomId, pinned: z.boolean().optional(), muted: z.boolean().optional() }),
+  z.strictObject({ op: z.enum(['templates', 'me']) }),
+  z.strictObject({ op: z.literal('add'), template: z.string().regex(/^[a-z0-9-]{1,40}$/) }),
+  z.strictObject({ op: z.literal('setMe'), name: z.string().max(MY_NAME_MAX) }),
 ])
 
 const place = z.enum(['shop', 'home'])
@@ -64,12 +80,14 @@ export const feedRequest = z.discriminatedUnion('op', [
 
 export const requests = {
   [CHANNEL.visit]: { windows: ['app'], args: visitRequest },
+  [CHANNEL.rooms]: { windows: ['app'], args: roomsRequest },
   [CHANNEL.feed]: { windows: ['app'], args: feedRequest },
   [CHANNEL.study]: { windows: ['app'], args: studyRequest },
   [CHANNEL.stateSnapshot]: { windows: ['app', 'overlay', 'call', 'ringing'], args: z.undefined() },
   [CHANNEL.convSend]: {
     windows: ['app', 'overlay', 'call'],
     args: z.strictObject({
+      roomId,
       text: z.string().max(4000).refine((text) => text.trim().length > 0),
       messageId: z.uuid(),
       channel: z.enum(['overlay', 'call']).optional(),
@@ -77,16 +95,16 @@ export const requests = {
   },
   [CHANNEL.convPage]: {
     windows: ['app'],
-    args: z.strictObject({ limit: z.int().min(1).max(200), beforeAt: z.string().max(40).optional() }),
+    args: z.strictObject({ roomId, limit: z.int().min(1).max(200), beforeAt: z.string().max(40).optional() }),
   },
   [CHANNEL.convRetry]: {
     windows: ['app', 'overlay'],
-    args: z.strictObject({ turnId: z.string().min(1).max(100), attempt: z.int().min(1) }),
+    args: z.strictObject({ roomId, turnId: z.string().min(1).max(100), attempt: z.int().min(1) }),
   },
-  [CHANNEL.convSearch]: { windows: ['app'], args: z.strictObject({ query: z.string().min(1).max(200) }) },
-  [CHANNEL.convDelete]: { windows: ['app'], args: z.strictObject({ seq: z.int().min(1) }) },
-  [CHANNEL.convDraft]: { windows: ['app'], args: z.strictObject({ text: z.string().max(4000).optional() }) },
-  [CHANNEL.convSeen]: { windows: ['app'], args: z.undefined() },
+  [CHANNEL.convSearch]: { windows: ['app'], args: z.strictObject({ roomId, query: z.string().min(1).max(200) }) },
+  [CHANNEL.convDelete]: { windows: ['app'], args: z.strictObject({ roomId, seq: z.int().min(1) }) },
+  [CHANNEL.convDraft]: { windows: ['app'], args: z.strictObject({ roomId, text: z.string().max(4000).optional() }) },
+  [CHANNEL.convSeen]: { windows: ['app'], args: z.strictObject({ roomId: roomId.nullable() }) },
   [CHANNEL.engineRestart]: { windows: ['app'], args: z.undefined() },
   [CHANNEL.modelsPrepare]: { windows: ['app'], args: z.undefined() },
   [CHANNEL.modelsCancel]: { windows: ['app'], args: z.undefined() },
@@ -104,7 +122,7 @@ export const requests = {
     args: z.strictObject({ streamId: z.string().regex(/^[\w.:-]{1,80}$/), text: z.string().min(1).max(120) }),
   },
   [CHANNEL.voiceStop]: { windows: ['overlay', 'call'], args: z.undefined() },
-  [CHANNEL.callDial]: { windows: ['app'], args: z.strictObject({ video: z.boolean() }) },
+  [CHANNEL.callDial]: { windows: ['app'], args: z.strictObject({ roomId, video: z.boolean() }) },
   [CHANNEL.callAnswer]: { windows: ['ringing'], args: z.strictObject({ accept: z.boolean() }) },
   [CHANNEL.callHangup]: { windows: ['call'], args: z.undefined() },
   [CHANNEL.callListen]: {

@@ -1,8 +1,6 @@
-import { EventEmitter } from 'node:events'
 import { describe, expect, it } from 'vitest'
-import { EventHub } from '../../src/main/hub/events'
-import { Store } from '../../src/main/state/store'
-import type { ProcessSupervisor } from '../../src/main/supervisor/process'
+import { EventHub, type RoomSink } from '../../src/main/hub/events'
+import { blankRoom } from '../../src/shared/rooms'
 import type { EngineEvent } from '../../src/shared/engine-types'
 
 const SECRET = '지울 말 표식'
@@ -11,11 +9,21 @@ const input = (seq: number, text: string): EngineEvent => ({ seq, type: 'input.a
 const erased = (seq: number): EngineEvent => ({ seq, type: 'input.accepted', at, redacted: true, message_id: `${seq}` })
 const marker = (seq: number, target_seq: number): EngineEvent => ({ seq, type: 'history.redacted', at, target_seq })
 
+/** 방 하나의 상태. */
+function sink(seenUntil = '') {
+  const state = { conversation: blankRoom('liria').conversation, readAt: seenUntil }
+  const value: RoomSink = {
+    name: () => '리리아', conversation: () => state.conversation,
+    setConversation: (change) => { state.conversation = { ...state.conversation, ...change } },
+    setPresence: () => {}, setLast: () => {}, setSendFailed: () => {}, memoryReady: () => {},
+    readAt: () => state.readAt, read: (at) => { state.readAt = at },
+  }
+  return { state, value }
+}
+
 /** 엔진의 history.page 응답만 흉내 내고, SSE로 받은 것은 accept로 넣는다. */
 function setup(stored: EngineEvent[]) {
-  const hub = new EventHub(new EventEmitter() as unknown as ProcessSupervisor, new Store(() => {}), {
-    events: () => {}, delta: () => {},
-  })
+  const hub = new EventHub('liria', sink().value, { events: () => {}, delta: () => {} })
   hub['client'] = { conversation: async () => ({ type: 'history.page', events: stored, has_more: false }) } as never
   const page = async () => {
     const result = await hub.page(100)
@@ -49,14 +57,13 @@ describe('지운 원문은 다시 보이지 않는다', () => {
 })
 
 describe('안 읽음', () => {
-  it('따라잡기로 온 지난 말은 알린 적이 없으면 센다', () => {
-    const store = new Store(() => {})
-    const hub = new EventHub(new EventEmitter() as unknown as ProcessSupervisor, store,
-      { events: () => {}, delta: () => {}, watching: () => false }, {}, () => Date.parse('2026-12-10T00:00:00Z'))
+  it('읽은 곳 뒤의 말만 센다. 따라잡기로 온 지난 말도 읽은 적이 없으면 센다', () => {
+    const room = sink('2026-12-10T00:00:00Z')
+    const hub = new EventHub('liria', room.value, { events: () => {}, delta: () => {}, watching: () => false })
     const said = (seq: number, when: string, backfilled?: boolean): EngineEvent =>
       ({ seq, type: 'proactive.sent', at: when, text: '말', backfilled })
     ;(hub as unknown as { accept(events: EngineEvent[]): void }).accept([
       said(1, '2026-12-09T00:00:00Z', true), said(2, '2026-12-11T00:00:00Z', true), said(3, '2026-12-11T00:00:00Z')])
-    expect(store.current.conversation.unread).toBe(1)
+    expect(room.state.conversation.unread).toBe(2)
   })
 })

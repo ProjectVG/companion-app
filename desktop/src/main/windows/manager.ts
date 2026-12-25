@@ -102,7 +102,7 @@ function windowOptions(kind: WindowKind): BrowserWindowConstructorOptions {
   const floating = { frame: false, resizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true }
   switch (kind) {
     case 'app':
-      return { width: 1100, height: 760, minWidth: 760, minHeight: 560, ...(quiet() ? { x: area.x + 20, y: area.y + 20 } : {}) }
+      return { width: 1100, height: 760, minWidth: 380, minHeight: 560, ...(quiet() ? { x: area.x + 20, y: area.y + 20 } : {}) }
     case 'overlay':
       return { ...corner(420, 640), ...floating, transparent: true, hasShadow: false, skipTaskbar: true,
         backgroundColor: '#00000000' }

@@ -1,4 +1,5 @@
 /** 장소 고르기(screens.md 5절). 고르면 방문 세션을 열고 장면으로 넘긴다. */
+import { primaryRoom } from '../../../shared/rooms'
 import { useCallback, useEffect, useState } from 'react'
 import type { MainState } from '../../../shared/ipc'
 import { josa } from '../../../shared/names'
@@ -30,13 +31,13 @@ export function VisitScreen({ scenes, state, onEnter }: {
     void refresh()
     const timer = setInterval(() => void refresh(), 30_000)
     return () => clearInterval(timer)
-  }, [refresh, state.presence.current?.activity, state.engine.sessionEpoch])
+  }, [refresh, primaryRoom(state).presence?.activity, primaryRoom(state).conversation.sessionEpoch])
 
   async function enter(scene: Scene) {
     if (entering) return
     setEntering(true)
     setNotice('')
-    const base = state.conversation.lastSeq
+    const base = primaryRoom(state).conversation.lastSeq
     const result = await api.request({ op: 'enter', place: scene.place })
     setEntering(false)
     if (!result.ok) {

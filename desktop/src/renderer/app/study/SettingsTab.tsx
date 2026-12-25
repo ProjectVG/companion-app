@@ -1,7 +1,7 @@
-/** 설정: 이름, 모델 연결, 연락(먼저 연락·조용한 시간·답장 속도·전화), 알림과 화면, 검색 모델, 데이터. */
+/** 설정: 앱 이름, 모델 연결, 조용한 시간·호출 상한, 알림과 화면, 검색 모델, 데이터. */
 import { useState } from 'react'
 import type { EngineSettings, MainState, StudyRequest } from '../../../shared/ipc'
-import { APP_NAME_MAX, DEFAULT_APP_NAME, josa, validAppName, validName } from '../../../shared/names'
+import { APP_NAME_MAX, DEFAULT_APP_NAME, josa, validAppName } from '../../../shared/names'
 import { useNames } from '../../shared/names'
 import { Confirm } from '../../shared/ui/Confirm'
 import { ModelsPanel } from '../ModelsPanel'
@@ -13,7 +13,11 @@ type Changes = Extract<StudyRequest, { op: 'engine.update' }>['changes']
 const WIPE_PHRASE = '모두 지우기'
 
 export function SettingsTab({ state, onError }: { state: MainState; onError: (message: string) => void }) {
-  const { data: settings, setData } = useLoaded({ op: 'engine.settings' }, state.engine.sessionEpoch, onError)
+  // 함께 쓰는 설정도 엔진에는 친구의 요청으로 읽고 쓴다. 열려 있는 첫 친구를 쓴다.
+  const room = Object.values(state.rooms).find((entry) => entry.ok)
+  const roomId = room?.id ?? ''
+  const { data: settings, setData } = useLoaded({ op: 'engine.settings', roomId },
+    room?.conversation.connected ? `${roomId}:${room.conversation.sessionEpoch}` : null, onError)
   const [saved, setSaved] = useState('')
   const [wiping, setWiping] = useState(false)
   const { character, app } = useNames()
@@ -25,7 +29,7 @@ export function SettingsTab({ state, onError }: { state: MainState; onError: (me
   }
 
   async function update(changes: Changes) {
-    const result = await ask({ op: 'engine.update', changes }, onError)
+    const result = await ask({ op: 'engine.update', roomId, changes }, onError)
     if (result) setData(result.data)
     setSaved(result ? '저장됨' : '')
   }
@@ -38,10 +42,7 @@ export function SettingsTab({ state, onError }: { state: MainState; onError: (me
   return (
     <div>
       <section>
-        <h2>이름</h2>
-        <NameField label="캐릭터 이름" value={character} disabled={state.engine.phase !== 'ready'}
-          validate={validName} invalid={nameError()}
-          save={(name) => rename({ op: 'engine.update', changes: { character: { name } } })} />
+        <h2>앱 이름</h2>
         <NameField label="앱 이름" value={app} validate={validAppName} invalid={nameError(undefined, APP_NAME_MAX)}
           save={(appName) => rename({ op: 'app.update', changes: { appName } })} />
         <p className="note left">Windows 앱 목록에는 {DEFAULT_APP_NAME}로 보여요.</p>
@@ -50,7 +51,7 @@ export function SettingsTab({ state, onError }: { state: MainState; onError: (me
         <h2>모델 연결</h2>
         <ConnectionForm app={state.app} onError={onError} />
       </section>
-      {settings && <Contact video={state.features.video} settings={settings} update={(changes) => void update(changes)} />}
+      {settings && <Shared settings={settings} update={(changes) => void update(changes)} />}
       <label className="check">
         <input type="checkbox" checked={state.call.prefs.ringSound} onChange={(event) =>
           void window.companion.call!.prefs({ ringSound: event.target.checked })} />
@@ -96,24 +97,12 @@ export function SettingsTab({ state, onError }: { state: MainState; onError: (me
   )
 }
 
-function Contact({ settings, video, update }: { settings: EngineSettings; video: boolean; update: (changes: Changes) => void }) {
-  const { proactive, world, calls, usage } = settings
-  const { character } = useNames()
-  const count = (value: number, max: number) => Number.isInteger(value) && value >= 0 && value <= max
+/** 모든 친구에게 함께 적용되는 값. 어느 친구의 요청으로 바꿔도 같다. */
+function Shared({ settings, update }: { settings: EngineSettings; update: (changes: Changes) => void }) {
+  const { proactive, usage } = settings
   return (
     <section>
-      <h2>연락</h2>
-      <label className="check">
-        <input type="checkbox" checked={proactive.enabled}
-          onChange={(event) => update({ proactive: { enabled: event.target.checked } })} />
-        {josa(character, '이/가')} 먼저 메시지를 보내요
-      </label>
-      <label>하루에 먼저 보내는 횟수
-        <input type="number" min={0} max={24} defaultValue={proactive.max_per_day} onBlur={(event) => {
-          const value = event.target.valueAsNumber
-          if (count(value, 24)) update({ proactive: { max_per_day: value } })
-        }} />
-      </label>
+      <h2>모든 친구</h2>
       <div className="row">
         <label>조용한 시간 시작
           <input type="time" defaultValue={proactive.quiet_start}
@@ -124,41 +113,10 @@ function Contact({ settings, video, update }: { settings: EngineSettings; video:
             onBlur={(event) => event.target.value && update({ proactive: { quiet_end: event.target.value } })} />
         </label>
       </div>
-      <label>답장 속도
-        <select value={world.reply_pace}
-          onChange={(event) => update({ world: { reply_pace: event.target.value as 'realistic' | 'fast' } })}>
-          <option value="realistic">현실적 (바쁘면 늦게 읽어요)</option>
-          <option value="fast">빠르게</option>
-        </select>
-      </label>
-      <label className="check">
-        <input type="checkbox" checked={calls.enabled}
-          onChange={(event) => update({ calls: { enabled: event.target.checked } })} />
-        {josa(character, '이/가')} 전화해도 돼요
-      </label>
-      {calls.enabled && (
-        <>
-          <div className="row">
-            <label>전화 허용 시작
-              <input type="time" defaultValue={calls.from}
-                onBlur={(event) => event.target.value && update({ calls: { from: event.target.value } })} />
-            </label>
-            <label>끝
-              <input type="time" defaultValue={calls.to}
-                onBlur={(event) => event.target.value && update({ calls: { to: event.target.value } })} />
-            </label>
-          </div>
-          {video && <label className="check">
-            <input type="checkbox" checked={calls.video}
-              onChange={(event) => update({ calls: { video: event.target.checked } })} />
-            저녁에는 영상 통화로 걸 수 있어요
-          </label>}
-        </>
-      )}
       <label>하루 모델 호출 상한
         <input type="number" min={0} max={100000} defaultValue={usage.daily_call_limit} onBlur={(event) => {
           const value = event.target.valueAsNumber
-          if (count(value, 100_000)) update({ usage: { daily_call_limit: value } })
+          if (Number.isInteger(value) && value >= 0 && value <= 100_000) update({ usage: { daily_call_limit: value } })
         }} />
       </label>
     </section>
@@ -168,11 +126,10 @@ function Contact({ settings, video, update }: { settings: EngineSettings; video:
 function Wipe({ onClose, onError }: { onClose: () => void; onError: (message: string) => void }) {
   const [phrase, setPhrase] = useState('')
   const [clearKey, setClearKey] = useState(false)
-  const { character } = useNames()
   return (
     <Confirm title="모두 지울까요?" confirm="지우기" disabled={phrase !== WIPE_PHRASE} onCancel={onClose}
       onConfirm={() => void ask({ op: 'data.wipe', clearKey }, onError).then(onClose)}>
-      <p>대화, 기억, {josa(character, '과/와')}의 관계, 설정을 모두 지워요. 되돌릴 수 없어요. 검색 모델은 남아요. 필요하면 먼저 데이터를 내보내 주세요.</p>
+      <p>모든 친구의 대화와 기억, 설정을 지우고 처음 상태로 돌려요. 되돌릴 수 없어요. 검색 모델은 남아요. 필요하면 먼저 데이터를 내보내 주세요.</p>
       <label className="check">
         <input type="checkbox" checked={clearKey} onChange={(event) => setClearKey(event.target.checked)} />
         API 키도 지우고 처음부터 시작
