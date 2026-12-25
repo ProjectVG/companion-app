@@ -1,0 +1,14 @@
+# workflow의 action은 커밋 SHA로 고정한다. 갱신은 Dependabot이 PR로 제안한다(SHA와 옆의 버전 주석을 함께 바꾼다).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: chore(ci)
