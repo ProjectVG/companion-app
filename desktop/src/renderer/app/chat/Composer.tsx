@@ -85,11 +85,10 @@ export function Composer({ draft, onDraft, onSend, ref }: {
           else if (ref) ref.current = node
         }} rows={1} value={draft} maxLength={4000} aria-label="메시지 입력" placeholder="메시지 입력"
           autoFocus onChange={(event) => onDraft(event.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
-        <button type="submit" className="send" disabled={empty} aria-label="보내기" title="보내기 (Enter)">
+        <button type="submit" className="send" disabled={empty} aria-label="보내기" title="보내기 (Enter), 줄 바꿈 (Shift+Enter)">
           <Icon name="arrow-up" size={18} />
         </button>
       </div>
-      <p className="hint" aria-hidden="true">Enter 보내기 · Shift+Enter 줄 바꿈</p>
     </form>
   )
 }

@@ -3,9 +3,10 @@
  * 바닥을 보고 있을 때만 새 말을 따라 내려가고, 위에 옛 말을 붙여도 보던 자리를 지킨다(anchorTo: 'end').
  */
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useCallback, useLayoutEffect, useMemo, useRef, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type MouseEvent, type ReactNode } from 'react'
 import type { PackPhoto } from '../../../shared/ipc'
 import { Avatar } from '../../shared/ui/Avatar'
+import { Button } from '../../shared/ui/Button'
 import { Icon } from '../../shared/ui/Icon'
 import { isPlaceholder } from '../placeholder'
 import { dateLabel } from './dateLabel'
@@ -76,6 +77,13 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
     return () => cancelAnimationFrame(frame)
   }, [active]) // eslint-disable-line react-hooks/exhaustive-deps -- 방이 보이게 될 때만 옮긴다.
 
+  // 위에 안내 띠가 뜨거나 입력칸이 자라 높이가 줄어도, 끝을 보고 있었으면 마지막 말이 가려지지 않게 한다.
+  useEffect(() => {
+    const observer = new ResizeObserver(() => { if (atEnd.current && started.current) list.current!.scrollTop = list.current!.scrollHeight })
+    observer.observe(list.current!)
+    return () => observer.disconnect()
+  }, [])
+
   const { character } = useNames()
   // 캐릭터가 읽은 마지막 내 말에만 "읽음"을 붙인다(카카오톡처럼 끝의 하나).
   const readKey = useMemo(() => {
@@ -97,7 +105,7 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
     <div className="messages" ref={list} onScroll={onScroll} tabIndex={0} aria-label={`${josa(character, '과/와')} 나눈 메시지`}>
       {hasMore && <button type="button" className="quiet older" onClick={onOlder}>이전 메시지 보기</button>}
       {!hasMore && intro}
-      <div className="rows" ref={sizer} style={{ height: virtualizer.getTotalSize() }}>
+      <div className="thread" ref={sizer} style={{ height: virtualizer.getTotalSize() }}>
         {virtualizer.getVirtualItems().map((item) => (
           <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} className="row-slot"
             style={{ transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)` }}>
@@ -156,7 +164,7 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
       : call.status === 'active' ? `${kind} 중`
         : `${kind} · ${Math.floor(call.durationS / 60)}분 ${call.durationS % 60}초`
     return (
-      <div className="date call-record" data-testid="call-record" data-status={call.status}>
+      <div className="call-record" data-testid="call-record" data-status={call.status}>
         <span><Icon name={call.status === 'missed' ? 'phone-missed' : call.video ? 'video' : 'phone'} size={14} />
           {text} · <time dateTime={call.at}>{clock(call.at)}</time></span>
         {row.count > 0 && (
@@ -183,9 +191,10 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
     return (
       <div className={`line you${row.first ? ' first' : ''}`}>
         {row.outgoing.failed && (
-          <button type="button" className="quiet failed" onClick={() => onRetry(row.outgoing)}>
-            <span className="dot" aria-hidden="true" />보내지 못했어요 · 다시 보내기
-          </button>
+          <span className="failed">
+            <span role="status">보내지 못했어요</span>
+            <Button onClick={() => onRetry(row.outgoing)}>다시 보내기</Button>
+          </span>
         )}
         <div className={`bubble${still}${row.outgoing.failed ? '' : ' sending'}`}>{row.outgoing.text}</div>
       </div>

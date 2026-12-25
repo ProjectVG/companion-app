@@ -3,7 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import type { EngineEvent, SearchHit } from '../../../shared/engine-types'
 import type { MainState } from '../../../shared/ipc'
 import { PRIMARY_ROOM, type Room } from '../../../shared/rooms'
+import { Button, IconButton } from '../../shared/ui/Button'
 import { Confirm } from '../../shared/ui/Confirm'
+import { atPointer, Menu, type MenuAt } from '../../shared/ui/Menu'
+import { Strip } from '../../shared/ui/Pane'
 import { josa } from '../../../shared/names'
 import { useNames } from '../../shared/names'
 import { statusText } from '../profile'
@@ -61,9 +64,8 @@ export function ChatScreen({ state, room, active, find, profile, jump, onMemory,
   const [notice, setNotice] = useState('')
   const [highlight, setHighlight] = useState<number | null>(null)
   const [searching, setSearching] = useState(false)
-  const [menu, setMenu] = useState<{ message: ChatMessage; x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<{ message: ChatMessage; at: MenuAt } | null>(null)
   const [removing, setRemoving] = useState<ChatMessage | null>(null)
-  const opener = useRef<HTMLElement | null>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
   const [openBundles, setOpenBundles] = useState<ReadonlySet<string>>(new Set())
   const loadingOlder = useRef(false)
@@ -218,16 +220,9 @@ export function ChatScreen({ state, room, active, find, profile, jump, onMemory,
   function openMenu(message: ChatMessage, event: MouseEvent) {
     event.preventDefault()
     if (message.redacted) return
-    opener.current = event.currentTarget as HTMLElement
-    setMenu({ message, x: event.clientX, y: event.clientY })
+    ;(event.currentTarget as HTMLElement).focus() // 닫으면 이 말로 초점이 돌아온다.
+    setMenu({ message, at: atPointer(event) })
   }
-
-  // 메뉴를 닫으면 열었던 말로 초점을 돌려준다(다른 화면이나 확인 창이 떴으면 아무 일도 없다).
-  useEffect(() => {
-    if (menu) return
-    opener.current?.focus()
-    opener.current = null
-  }, [menu])
 
   async function remove(message: ChatMessage) {
     const result = await conv.remove(roomId, message.seq)
@@ -236,36 +231,29 @@ export function ChatScreen({ state, room, active, find, profile, jump, onMemory,
   }
 
   const failed = status.failed
+  /** 설정에서 풀 수 있는 이유. */
+  const fixable = ['auth_failed', 'missing_api_key', 'model_unavailable', 'model_not_found'].includes(failed?.detail ?? '')
   return (
     <section className="chat" aria-label="메시지">
       {state.engine.phase === 'failed' && (
-        <div className="banner error" role="alert">
-          <span>{ENGINE_FAILURES[state.engine.detail ?? ''] ?? `${josa(character, '을/를')} 부르지 못했어요.`}</span>
-          {state.engine.detail === 'schema_too_new'
-            ? <button type="button" onClick={() => void window.companion.study!.request({ op: 'releases.open' })}>
-                새 버전 확인
-              </button>
-            : <button type="button" onClick={() => void window.companion.models!.restartEngine()}>다시 시도</button>}
-        </div>
+        <Strip tone="error" actions={state.engine.detail === 'schema_too_new'
+          ? <Button kind="primary" onClick={() => void window.companion.study!.request({ op: 'releases.open' })}>새 버전 확인</Button>
+          : <Button kind="primary" onClick={() => void window.companion.models!.restartEngine()}>다시 시도</Button>}>
+          {ENGINE_FAILURES[state.engine.detail ?? ''] ?? `${josa(character, '을/를')} 부르지 못했어요.`}
+        </Strip>
       )}
       {failed && (
-        <div className="banner warn" role="alert" data-testid="reply-failed">
-          <span>{failed.detail === 'auth_failed' ? `API 키를 확인해 주세요. ${character}의 답을 만들 수 없어요.`
-            : FAILURES[failed.detail ?? ''] ?? `${character}의 답을 만들지 못했어요.`}</span>
-          {['auth_failed', 'missing_api_key', 'model_unavailable', 'model_not_found'].includes(failed.detail ?? '') && (
-            <button type="button" onClick={onSettings}>설정 열기</button>
-          )}
-          {failed.retryable && (
-            <button type="button" onClick={() => void conv.retry(roomId, failed.turnId, failed.attempt)}>다시 시도</button>
-          )}
-        </div>
+        <Strip tone="error" testId="reply-failed" actions={(
+          <>
+            {failed.retryable && (
+              <Button kind={fixable ? undefined : 'primary'} onClick={() => void conv.retry(roomId, failed.turnId, failed.attempt)}>다시 시도</Button>
+            )}
+            {fixable && <Button kind="primary" onClick={onSettings}>설정 열기</Button>}
+          </>
+        )}>{failed.detail === 'auth_failed' ? `API 키를 확인해 주세요. ${character}의 답을 만들 수 없어요.`
+          : FAILURES[failed.detail ?? ''] ?? `${character}의 답을 만들지 못했어요.`}</Strip>
       )}
-      {notice && (
-        <div className="banner" role="status">
-          <span>{notice}</span>
-          <button type="button" className="quiet" onClick={() => setNotice('')}>닫기</button>
-        </div>
-      )}
+      {notice && <Strip tone="info" actions={<Button kind="quiet" onClick={() => setNotice('')}>닫기</Button>}>{notice}</Strip>}
       {searching && (
         <SearchBar roomId={roomId} onJump={jumpTo} onDate={jumpToDate} onClose={() => { setSearching(false); setHighlight(null) }} />
       )}
@@ -283,23 +271,12 @@ export function ChatScreen({ state, room, active, find, profile, jump, onMemory,
       <div className="visually-hidden" aria-live="polite">{lastSeoha && liveAfter !== null && lastSeoha.seq > liveAfter ? lastSeoha.text : ''}</div>
       <Composer ref={composer} draft={draft} onDraft={changeDraft} onSend={send} />
       {menu && (
-        <>
-          <div className="menu-backdrop" onClick={() => setMenu(null)} />
-          <div className="menu" role="menu" style={{ left: menu.x, top: menu.y }}>
-            <button type="button" role="menuitem" className="quiet" autoFocus onClick={() => {
-              void navigator.clipboard.writeText(menu.message.text)
-              setMenu(null)
-            }}>복사</button>
-            <button type="button" role="menuitem" className="quiet" onClick={() => {
-              onMemory(menu.message.seq)
-              setMenu(null)
-            }}>이 말 기억 보기</button>
-            <button type="button" role="menuitem" className="quiet" onClick={() => {
-              setRemoving(menu.message)
-              setMenu(null)
-            }}>지우기</button>
-          </div>
-        </>
+        <Menu at={menu.at} onClose={() => setMenu(null)} items={[
+          { label: '복사', icon: 'copy', onSelect: () => void navigator.clipboard.writeText(menu.message.text) },
+          { label: '이 말 기억 보기', icon: 'brain', onSelect: () => onMemory(menu.message.seq) },
+          null,
+          { label: '지우기…', icon: 'trash-2', danger: true, onSelect: () => setRemoving(menu.message) },
+        ]} />
       )}
       {removing && <ConfirmRemove message={removing} onCancel={() => setRemoving(null)} onConfirm={() => void remove(removing)} />}
     </section>
@@ -323,9 +300,9 @@ function SearchBar({ roomId, onJump, onDate, onClose }: {
       }}>
         <input value={query} autoFocus aria-label="찾을 말" placeholder="지난 말 찾기"
           onChange={(event) => setQuery(event.target.value)} />
-        <button type="submit">찾기</button>
+        <Button type="submit">찾기</Button>
         <input type="date" aria-label="날짜로 이동" onChange={(event) => event.target.value && onDate(event.target.value)} />
-        <button type="button" className="quiet" onClick={onClose}>닫기</button>
+        <IconButton icon="x" label="닫기" size={18} onClick={onClose} />
       </form>
       {hits && (
         <ul data-testid="search-hits">
