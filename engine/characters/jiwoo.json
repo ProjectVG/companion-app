@@ -2,10 +2,12 @@
   "format": 3,
   "id": "jiwoo",
   "name": "지우",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "changelog": [
+    {"date": "2026-12-25", "version": "1.1.0", "change": "프로필 이미지 생성에 쓰는 외모(appearance) 추가. 대화 지시문에는 넣지 않음", "why": "친구마다 프로필 이미지를 만듦(docs/desktop/design/portraits.md)"},
     {"date": "2026-12-25", "version": "1.0.0", "change": "두 번째 준비된 캐릭터. 장난 많은 동갑 여자 친구(연인이 아닌 친구)", "why": "메이드 한 명뿐이라 아쉽다는 소유자 의견(docs/desktop/design/characters.md 6절)"}
   ],
+  "appearance": "스물여섯 살 여성 대학원생. 턱선 길이의 짙은 갈색 단발에 장난기 있는 웃음을 짓는다. 편한 크림색 후드티를 입고 목에 헤드폰을 걸었다.",
   "greeting": "야 왔냐 ㅋㅋ 뭐 해?",
 
   "lines": {
