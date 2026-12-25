@@ -4,6 +4,7 @@
   {"event":"listening","port":N} → {"event":"loading","stage":"tts|warmup"} … → {"event":"ready"}
   쓸 수 없으면 {"event":"fatal","code":"vram_low|load_failed"}를 내고 끝난다.
 stdin이 닫히면 끝낸다. 환경변수 COMPANION_TOKEN이 있으면 요청에 Bearer 토큰이 필요하다.
+--stt openai의 키는 환경변수 OPENAI_API_KEY로만 받는다(명령줄에 남지 않게).
 """
 
 import argparse
@@ -16,7 +17,7 @@ import time
 
 from . import vram
 from .server import VoiceServer, VoiceState
-from .stt import COMPUTE_TYPES, FakeStt, WhisperStt
+from .stt import COMPUTE_TYPES, FakeStt, OpenAiStt, WhisperStt
 from .tts import FakeTts, QwenTts
 
 
@@ -65,6 +66,9 @@ def _build_stt(args, tier):
         return None
     if args.engine == "fake":
         return FakeStt()
+    if args.stt == "openai":
+        key = os.environ.pop("OPENAI_API_KEY", "").strip()      # 읽은 뒤에는 환경에 남기지 않는다.
+        return OpenAiStt(key) if key else None
     return WhisperStt(args.stt_model_dir, compute_type=args.stt_compute_type) if args.stt_model_dir else None
 
 
@@ -80,6 +84,7 @@ def _parser():
     serve.add_argument("--language", default="Korean")
     serve.add_argument("--ref-audio")
     serve.add_argument("--ref-text", default="")
+    serve.add_argument("--stt", choices=("whisper", "openai"), default="whisper", help="듣기를 돌리는 곳")
     serve.add_argument("--stt-model-dir", help="faster-whisper 모델 폴더. 없으면 듣기를 올리지 않는다")
     serve.add_argument("--stt-compute-type", choices=COMPUTE_TYPES, default="int8_float16")
     serve.add_argument("--vram-free-mb", type=int, help="시험용: 잰 값 대신 쓴다")
@@ -106,7 +111,7 @@ def main(argv=None):
     if free is None and args.engine != "fake":
         free = vram.free_mb()
     # 가짜 엔진은 GPU를 쓰지 않으므로 통화까지 연다.
-    tier = "full" if free is None and args.engine == "fake" else vram.tier(free)
+    tier = "full" if free is None and args.engine == "fake" else vram.tier(free, local_stt=args.stt == "whisper")
     if tier == "off":
         emit(event="fatal", code="vram_low")
         return 3

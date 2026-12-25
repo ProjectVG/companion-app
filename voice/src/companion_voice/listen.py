@@ -5,10 +5,11 @@
 """
 
 import collections
+import logging
 import re
 import time
 
-from .stt import FRAME_BYTES, SAMPLE_RATE, rms
+from .stt import FRAME_BYTES, SAMPLE_RATE, SttError, rms
 
 FRAME_MS = 32
 START_MS = 200                   # 이만큼 이어지면 말의 시작
@@ -19,6 +20,7 @@ PREROLL_MS = 300
 MAX_UTTERANCE_MS = 25_000
 MIN_PTT_MS = 300
 ECHO_OVERLAP = 0.7
+log = logging.getLogger("companion_voice.listen")
 
 
 def _frames(ms):
@@ -46,6 +48,7 @@ class Listener:
         self.vad = vad
         self.noise = 100.0
         self._rest = b""
+        self.pending = collections.deque()      # 아직 받아 적는 중인 말(말한 순서)
         self._preroll = collections.deque(maxlen=_frames(PREROLL_MS) + _frames(START_SPEAKER_MS))
         self._reset()
 
@@ -110,11 +113,20 @@ class Listener:
         return events, utterance if len(utterance) >= SAMPLE_RATE * 2 * MIN_PTT_MS // 1000 else None
 
 
-def recognize(stt, listener, utterance, spoken):
-    """{"text", "ms"}. 에코면 text가 비어 있다."""
+def recognize(stt, utterance, echo_possible, spoken):
+    """{"text", "ms"}. 에코면 text가 비어 있다. 알아듣지 못했으면 error가 붙는다."""
     began = time.monotonic()
-    text = stt.transcribe(utterance)
-    if text and listener.echo_possible and is_echo(text, spoken):
-        text = ""
-    listener.echo_possible = False
-    return {"type": "final", "text": text, "ms": int((time.monotonic() - began) * 1000)}
+    result = {"type": "final", "text": ""}
+    try:
+        text = stt.transcribe(utterance)
+    except SttError as error:
+        log.warning("stt failed (%s)", error.code)
+        result["error"] = error.code
+    else:
+        if not text:
+            if stt.remote:
+                result["error"] = "empty"
+        elif not (echo_possible and is_echo(text, spoken)):
+            result["text"] = text
+    result["ms"] = int((time.monotonic() - began) * 1000)
+    return result
