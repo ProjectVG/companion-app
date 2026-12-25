@@ -8,6 +8,9 @@ import type { Feed } from '../feed/feed'
 import type { OverlayController } from '../overlay/controller'
 import type { VoiceService } from '../voice/service'
 import type { EventHub } from '../hub/events'
+import type { Rooms } from '../rooms/rooms'
+import { PRIMARY_ROOM } from '../../shared/rooms'
+import { inCall } from '../../shared/call'
 import type { ModelPreparer } from '../models/prepare'
 import type { Study } from '../study/study'
 import type { Visit } from '../visit/visit'
@@ -21,12 +24,22 @@ const refused: AppError = { code: 'internal', retryable: false, userMessage: '�
 type Args<C extends RequestChannel> = z.infer<(typeof requests)[C]['args']>
 
 export function registerHandlers(deps: {
-  windows: WindowManager; store: Store; hub: EventHub; models: ModelPreparer; settings: SettingsStore; study: Study; visit: Visit; seen: () => void; restartEngine: () => void; feed: Feed
+  windows: WindowManager; store: Store; rooms: Rooms; models: ModelPreparer; settings: SettingsStore; study: Study; visit: Visit; restartEngine: () => void; feed: Feed
+  /** 화면에 보이는 방. */
+  view: (roomId: string | null) => void
+  callList: () => Promise<Result<unknown>>
+  openFolder: (characterId: string) => Promise<void>
   overlay: OverlayController; voice: VoiceService; calls: CallController; callPrefs: (change: Partial<CallPrefs>) => void; overlayConfig: () => OverlayConfig; openApp: () => void; overlayMenu: () => void
   engineSettingsChanged: () => void
   features: Features
 }): void {
-  const { windows, store, hub } = deps
+  const { windows, store, rooms } = deps
+
+  /** 화면이 준 방 번호는 명단에 있어야 한다. */
+  const inRoom = <T>(roomId: string, run: (hub: EventHub) => T) => {
+    const hub = rooms.hub(roomId)
+    return hub ? run(hub) : { ok: false as const, error: refused }
+  }
 
   function handle<C extends RequestChannel>(channel: C, run: (args: Args<C>) => Result<unknown> | Promise<Result<unknown>>): void {
     ipcMain.handle(channel, async (event, raw) => {
@@ -41,18 +54,62 @@ export function registerHandlers(deps: {
   }
 
   handle(CHANNEL.stateSnapshot, () => ({ ok: true, data: store.snapshot() }))
-  handle(CHANNEL.convSend, ({ text, messageId, channel }) => hub.send(text, messageId, channel,
+  handle(CHANNEL.convSend, ({ roomId, text, messageId, channel }) => inRoom(roomId, (hub) => hub.send(text, messageId, channel,
     channel === 'overlay' ? deps.overlay.context()
-      : channel === 'call' ? { session_id: deps.calls.state.sessionId } : undefined))
-  handle(CHANNEL.convPage, ({ limit, beforeAt }) => hub.page(limit, beforeAt))
-  handle(CHANNEL.convRetry, ({ turnId, attempt }) => hub.retry(turnId, attempt))
-  handle(CHANNEL.convSearch, ({ query }) => hub.search(query))
-  handle(CHANNEL.convDelete, ({ seq }) => hub.remove(seq))
-  handle(CHANNEL.convDraft, ({ text }) => {
-    if (text !== undefined) deps.settings.update({ draft: text })
-    return { ok: true, data: deps.settings.current.draft }
+      : channel === 'call' ? { session_id: deps.calls.state.sessionId } : undefined)))
+  handle(CHANNEL.convPage, ({ roomId, limit, beforeAt }) => inRoom(roomId, (hub) => hub.page(limit, beforeAt)))
+  handle(CHANNEL.convRetry, ({ roomId, turnId, attempt }) => inRoom(roomId, (hub) => hub.retry(turnId, attempt)))
+  handle(CHANNEL.convSearch, ({ roomId, query }) => inRoom(roomId, (hub) => hub.search(query)))
+  handle(CHANNEL.convDelete, ({ roomId, seq }) => inRoom(roomId, (hub) => hub.remove(seq)))
+  handle(CHANNEL.convDraft, ({ roomId, text }) => {
+    if (!rooms.has(roomId)) return { ok: false, error: refused }
+    if (text !== undefined) deps.settings.room(roomId, { draft: text })
+    return { ok: true, data: deps.settings.current.rooms[roomId]?.draft ?? '' }
+  })
+  handle(CHANNEL.rooms, async (request) => {
+    if ('roomId' in request && !rooms.has(request.roomId)) return { ok: false, error: refused }
+    // 통화 중인 친구는 지우거나 새로 시작하지 않는다(characters.md 7.1절).
+    if ((request.op === 'remove' || request.op === 'reset') && inCall(deps.calls.state, request.roomId)) {
+      return { ok: false, error: { ...refused, code: 'engine_rejected', detail: 'session_active',
+        userMessage: '통화를 끝낸 뒤에 할 수 있어요.' } }
+    }
+    const nothing = { ok: true, data: null } as const
+    switch (request.op) {
+      case 'open':
+        rooms.open(request.roomId)
+        return nothing
+      case 'prefs':
+        rooms.setPrefs(request.roomId, { ...(request.pinned === undefined ? {} : { pinned: request.pinned }),
+          ...(request.muted === undefined ? {} : { muted: request.muted }) })
+        return nothing
+      case 'templates':
+        return rooms.templates()
+      case 'add': {
+        const result = await rooms.add(request.template)
+        if (result.ok) deps.engineSettingsChanged()
+        return result
+      }
+      case 'counts':
+        return rooms.counts(request.roomId)
+      case 'remove':
+      case 'reset': {
+        // 같이 있기가 열려 있으면 엔진이 지우지 않는다.
+        if (request.roomId === PRIMARY_ROOM) await deps.overlay.end()
+        const result = request.op === 'remove' ? await rooms.remove(request.roomId) : await rooms.reset(request.roomId)
+        if (result.ok) deps.engineSettingsChanged()
+        return result
+      }
+      case 'folder':
+        await deps.openFolder(request.roomId.slice(2))
+        return nothing
+      case 'me':
+        return rooms.myName()
+      case 'setMe':
+        return rooms.myName(request.name)
+    }
   })
   handle(CHANNEL.study, async (request) => {
+    if ('roomId' in request && request.roomId !== undefined && !rooms.has(request.roomId)) return { ok: false, error: refused }
     const result = await deps.study.handle(request)
     if ((request.op === 'engine.update' || request.op === 'data.wipe') && result.ok) deps.engineSettingsChanged()
     return result
@@ -61,9 +118,8 @@ export function registerHandlers(deps: {
     // 장면 목록에는 프로필 얼굴이 들어 있어 놀러 가기를 감춰도 읽는다.
     deps.features.visit || request.op === 'scenes' ? deps.visit.handle(request) : { ok: false, error: refused })
   handle(CHANNEL.feed, (request) => deps.features.feed ? deps.feed.handle(request) : { ok: false, error: refused })
-  handle(CHANNEL.convSeen, () => {
-    hub.seen()
-    deps.seen()
+  handle(CHANNEL.convSeen, ({ roomId }) => {
+    deps.view(roomId && rooms.has(roomId) ? roomId : null)
     return { ok: true, data: null }
   })
   handle(CHANNEL.engineRestart, () => {
@@ -78,7 +134,13 @@ export function registerHandlers(deps: {
     await deps.models.cancel()
     return { ok: true, data: null }
   })
-  handle(CHANNEL.overlayConfig, () => ({ ok: true, data: deps.overlayConfig() }))
+  ipcMain.handle(CHANNEL.overlayConfig, (event) => {
+    const kind = windows.kindOf(event.sender)
+    if (!kind || !allowed(CHANNEL.overlayConfig, kind)) return { ok: false, error: refused }
+    // 팩의 모델은 첫 캐릭터의 것이다. 다른 친구의 통화 화면은 사진 자리(첫 글자)로 둔다.
+    const none = kind === 'call' && deps.calls.state.roomId !== PRIMARY_ROOM
+    return { ok: true, data: none ? { modelUrl: null, avatarMap: null } : deps.overlayConfig() }
+  })
   const done = (run: () => unknown): Result<null> => {
     run()
     return { ok: true, data: null }
@@ -101,7 +163,8 @@ export function registerHandlers(deps: {
       .then((end) => windows.send([kind], CHANNEL.audioEnd, { streamId, ...end }))
     return { ok: true, data: null }
   })
-  handle(CHANNEL.callDial, ({ video }) => deps.calls.dial(video))
+  handle(CHANNEL.callDial, ({ roomId, video }) =>
+    rooms.has(roomId) ? deps.calls.dial(roomId, video) : { ok: false, error: refused })
   handle(CHANNEL.callAnswer, ({ accept }) => deps.calls.answer(accept))
   handle(CHANNEL.callHangup, () => done(() => void deps.calls.hangup()))
   handle(CHANNEL.callListen, async ({ pcm, ...flags }) => {
@@ -109,11 +172,8 @@ export function registerHandlers(deps: {
     if (phase !== 'active') return { ok: false, error: refused }
     return { ok: true, data: await deps.voice.listen(sessionId, pcm, flags) }
   })
-  handle(CHANNEL.callInterrupt, (spoken) => hub.interrupt(spoken))
-  handle(CHANNEL.callList, async () => {
-    const result = await hub.control({ type: 'call.list', limit: 100 }, 'call.list')
-    return result.ok ? { ok: true, data: result.data.calls } : result
-  })
+  handle(CHANNEL.callInterrupt, (spoken) => inRoom(deps.calls.state.roomId, (hub) => hub.interrupt(spoken)))
+  handle(CHANNEL.callList, () => deps.callList())
   handle(CHANNEL.voiceDictate, async ({ pcm, end }) => ({
     ok: true, data: await deps.voice.listen('dictate', pcm, { speaking: false, headphones: true, ptt: true, end }),
   }))

@@ -1,4 +1,5 @@
 /** 장면 화면(screens.md 5절): 배경, 물건, 먼지, 캐릭터, 말풍선 3개, 입력칸, 나가기. 창 전체를 덮는다. */
+import { PRIMARY_ROOM, primaryRoom } from '../../../shared/rooms'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AvatarModel } from '../../../shared/avatar'
 import type { EngineEvent } from '../../../shared/engine-types'
@@ -58,7 +59,8 @@ export function SceneView({ scene, avatar, sessionId, base, state, leaving, onLe
   useEffect(() => {
     const add = (fresh: EngineEvent[]) =>
       setEvents((previous) => mergeEvents(previous, fresh.filter((event) => event.seq > base)))
-    const off = conv.onEvents((fresh) => {
+    const off = conv.onEvents((fresh, roomId) => {
+      if (roomId !== PRIMARY_ROOM) return
       if (fresh.some((event) => event.type === 'visit.ended' && event.session_id === session.current)) {
         closed.current = true
         // 초대 때문에 끝났으면 같은 묶음에 invite.started가 온다(겹침 규칙, engine-api L9).
@@ -67,12 +69,12 @@ export function SceneView({ scene, avatar, sessionId, base, state, leaving, onLe
       add(fresh)
     })
     // 화면이 뜨기 전에 온 인사도 놓치지 않는다.
-    void conv.page(20).then((result) => result.ok && add(result.data.events))
+    void conv.page(PRIMARY_ROOM, 20).then((result) => result.ok && add(result.data.events))
     return off
   }, [conv, base])
 
   // 엔진이 다시 떴으면 지난 세션은 닫혀 있다.
-  const epoch = state.engine.sessionEpoch
+  const epoch = primaryRoom(state).conversation.sessionEpoch
   const firstEpoch = useRef(epoch)
   useEffect(() => {
     if (epoch !== firstEpoch.current) {
@@ -92,7 +94,7 @@ export function SceneView({ scene, avatar, sessionId, base, state, leaving, onLe
     void refresh()
     const timer = setInterval(() => void refresh(), REFRESH_MS)
     return () => clearInterval(timer)
-  }, [refresh, state.presence.current?.activity])
+  }, [refresh, primaryRoom(state).presence?.activity])
   useEffect(() => {
     if (!caption) return
     const timer = setTimeout(() => setCaption(''), CAPTION_MS)
@@ -198,7 +200,7 @@ export function SceneView({ scene, avatar, sessionId, base, state, leaving, onLe
   }, [scene.place])
   useEffect(() => ambience.current?.setVolume(volume), [volume])
   useEffect(() => ambience.current?.setRain(raining), [raining])
-  const outfit = state.presence.current?.outfit ?? (scene.place === 'shop' ? 'shop' : 'home')
+  const outfit = primaryRoom(state).presence?.outfit ?? (scene.place === 'shop' ? 'shop' : 'home')
   const away = place !== null && !place.present
   const [width, height] = scene.size
 
@@ -221,7 +223,7 @@ export function SceneView({ scene, avatar, sessionId, base, state, leaving, onLe
             {place?.present && (
               <>
                 <SceneCharacter scene={scene} outfit={outfit} asleep={place.asleep} speaking={revealing}
-                  label={place.label} avatar={avatar} presence={state.presence.current} />
+                  label={place.label} avatar={avatar} presence={primaryRoom(state).presence} />
               </>
             )}
           </div>

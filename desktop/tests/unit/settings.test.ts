@@ -19,7 +19,7 @@ describe('앱 설정과 비밀값', () => {
   it('저장한 값을 다시 읽고, 깨진 파일은 남겨 두고 기본값으로 시작한다', () => {
     const path = join(dir, 'app-settings.json')
     new SettingsStore(path).update({ onboarded: true, draft: '쓰던 말' })
-    expect(new SettingsStore(path).current).toMatchObject({ onboarded: true, draft: '쓰던 말', notificationPreview: false })
+    expect(new SettingsStore(path).current).toMatchObject({ onboarded: true, rooms: { 'c:liria': { draft: '쓰던 말' } }, notificationPreview: false })
     writeFileSync(path, '{')
     expect(new SettingsStore(path).current.onboarded).toBe(false)
     expect(existsSync(`${path}.broken`)).toBe(true)

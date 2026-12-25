@@ -12,7 +12,7 @@
 .rail .nav[aria-current='page'] .glyph, .rail .nav[aria-pressed='true'] .glyph { background: var(--accent-tint); }
 .rail .nav[aria-current='page'] .icon { stroke-width: 1.9; }
 .rail .nav:first-child { margin-top: 0; }
-.rail .nav.toggle { margin-top: auto; }
+.rail .nav.toggle, .rail .nav.last { margin-top: auto; }
 .rail .nav.toggle + .nav { margin-top: 0; }
 .badge { position: absolute; top: -4px; right: -2px; min-width: 18px; height: 18px; display: grid; place-items: center;
   border-radius: 9px; padding: 0 5px; background: var(--amber); color: var(--paper-raised); font: 600 11px/1 var(--font-ui);
@@ -20,12 +20,12 @@
 .dot { position: absolute; top: -1px; right: 3px; width: 9px; height: 9px; border-radius: 50%; background: var(--amber);
   box-shadow: 0 0 0 2px var(--paper-sunk); }
 .avatar { flex: none; display: inline-grid; place-items: center; border-radius: 50%; overflow: hidden;
-  background: linear-gradient(150deg, #36A3FF, var(--accent-fill));
+  background: linear-gradient(150deg, var(--tone-a, #36A3FF), var(--tone-b, var(--accent-fill)));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 28%, transparent);
   color: var(--accent-ink); font-family: var(--font-ui); font-weight: 600; user-select: none; }
 .avatar img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; display: block; }
 .icon { flex: none; display: block; }
-.app > main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0; }
+.app > main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0; }
 header { display: flex; align-items: center; gap: var(--s-3); min-height: 60px; padding: var(--s-2) var(--s-5);
   border-bottom: 1px solid var(--line); background: var(--paper); }
 header .who { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
@@ -37,7 +37,68 @@ header .call-buttons .iconbtn { width: 36px; height: 36px; padding: 0; display: 
   color: var(--ink-soft); }
 header .call-buttons .iconbtn:hover:not(:disabled) { background: var(--accent-tint); color: var(--accent); }
 .screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.screen[hidden] { display: none; }
+/* 겹쳐 두고 보이는 것만 켠다. display:none과 달리 스크롤 자리와 잰 높이가 남는다. */
+.stack { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--paper); }
+.stack[data-active='false'] { visibility: hidden; }
+.stack.split { flex-direction: row; }
+.listpane { width: 300px; flex: none; min-height: 0; display: flex; flex-direction: column; overflow-y: auto;
+  border-right: 1px solid var(--line); }
+.panehead { padding: var(--s-4) var(--s-4) var(--s-2); }
+.pane-empty { padding: var(--s-4); }
+.detail { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.detail > .placeholder { margin: auto; }
+.detail > .scroll { flex: 1; min-height: 0; overflow-y: auto; }
+header .iconbtn { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border-radius: 50%; flex: none; }
+header .back { display: none; }
+header .who .to-profile { padding: 0; border: 0; border-radius: 50%; flex: none; }
+header .more { position: relative; margin-left: auto; }
+header .call-buttons + .more { margin-left: 0; }
+.menu.below { position: absolute; right: 0; top: 100%; left: auto; min-width: 140px; }
+
+/* 채팅·친구 목록 */
+.roomlist { list-style: none; margin: 0; padding: 0 var(--s-2) var(--s-2); }
+.roomrow { display: flex; align-items: center; gap: var(--s-3); width: 100%; padding: var(--s-2); text-align: left;
+  border: 0; background: none; border-radius: var(--r-photo); }
+.roomrow[aria-current='true'] { background: var(--accent-tint); }
+.roomlist .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.roomlist .top, .roomlist .bottom { display: flex; align-items: center; gap: var(--s-1); min-width: 0; }
+.roomlist strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roomlist time { margin-left: auto; font: var(--t-caption); color: var(--ink-soft); font-variant-numeric: tabular-nums; flex: none; }
+.roomlist .preview { flex: 1; min-width: 0; font: var(--t-body-s); color: var(--ink-soft); overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.roomlist .preview.typing { color: var(--accent); }
+.roomlist .preview.bad { color: var(--danger); }
+.roomlist .count { flex: none; min-width: 18px; height: 18px; display: grid; place-items: center; border-radius: 9px; padding: 0 5px;
+  background: var(--amber); color: var(--paper-raised); font: 600 11px/1 var(--font-ui); }
+.roomlist .addrow { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2); }
+.roomlist .about { font: var(--t-caption); color: var(--ink-soft); }
+.friends h2 { padding: var(--s-3) var(--s-4) var(--s-1); font: var(--t-body-s); font-weight: 600; color: var(--ink-soft); }
+.friends .me { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-4); }
+.friends .me input { min-width: 0; flex: 1; }
+
+/* 프로필·서랍·기록 */
+.profile, .drawer { width: 100%; max-width: 640px; margin: 0 auto; padding: var(--s-4) var(--s-5) var(--s-6); }
+.profile section { margin-bottom: var(--s-5); }
+.profile section > h2 { margin-bottom: var(--s-3); }
+.profile .card { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); text-align: center; margin-bottom: var(--s-5); }
+.profile .card p { margin: 0; }
+.profile .card .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); margin-top: var(--s-2); }
+.profile .card .actions button { display: inline-flex; align-items: center; gap: var(--s-2); }
+.drawer > input[type='search'] { width: 100%; margin-bottom: var(--s-3); }
+.drawer .boxes { display: flex; flex-wrap: wrap; gap: var(--s-1); margin-bottom: var(--s-3); }
+.drawer .boxes button { border-radius: 999px; }
+.drawer .boxes button[aria-selected='true'] { background: var(--accent-tint); color: var(--ink); font-weight: 600; }
+.drawer .write { display: flex; gap: var(--s-2); margin-bottom: var(--s-3); }
+.drawer .write input { flex: 1; min-width: 0; }
+.broken { padding: var(--s-5); }
+
+/* 좁은 창: 목록과 상세를 한 칸씩 보인다. */
+@media (max-width: 719px) {
+  .listpane { width: 100%; border-right: 0; }
+  .split[data-detail='false'] .detail { display: none; }
+  .split[data-detail='true'] .listpane { display: none; }
+  header .back { display: grid; }
+}
 /* 서재(서재의 결): 조용하고 정돈된 관리 공간. 가운데 한 줄 칸에 카드 목록. */
 .study { flex: 1; overflow-y: auto; padding: var(--s-4) var(--s-5) var(--s-6); }
 .study > * { max-width: 720px; margin-left: auto; margin-right: auto; }
@@ -62,6 +123,7 @@ header .call-buttons .iconbtn:hover:not(:disabled) { background: var(--accent-ti
 .study .note:only-child, .study section > .note { padding: var(--s-5) 0; text-align: center; }
 label { display: flex; flex-direction: column; gap: var(--s-1); margin-bottom: var(--s-3); font: var(--t-body-s); }
 label.check { flex-direction: row; align-items: center; gap: var(--s-2); }
+label.check input { flex: none; }
 .row { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2); margin-bottom: var(--s-3); }
 .fields { display: block; margin-bottom: var(--s-4); } /* 공통 form의 가로 배치를 푼다. */
 .name-field label { margin-bottom: 0; }

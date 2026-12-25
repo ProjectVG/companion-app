@@ -5,6 +5,23 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { z } from 'zod'
+import { PRIMARY_ROOM } from '../../shared/rooms'
+
+/** 방마다 두는 것(characters.md 7절). */
+const room = z.object({
+  draft: z.string().max(4000).default(''),
+  /** 마지막으로 알린 캐릭터 말의 시각. */
+  notifiedAt: z.string().max(40).default(''),
+  /** 여기까지 읽었다. */
+  readAt: z.string().max(40).default(''),
+  pinned: z.boolean().default(false),
+  muted: z.boolean().default(false),
+  /** 엔진이 뜨기 전 화면에 쓰는 사본. */
+  name: z.string().max(40).default(''),
+  intro: z.string().max(600).default(''),
+})
+
+export type RoomSettings = z.infer<typeof room>
 
 const schema = z.object({
   version: z.literal(1).default(1),
@@ -19,6 +36,7 @@ const schema = z.object({
   doNotDisturb: z.boolean().default(false),
   theme: z.enum(['system', 'light', 'dark']).default('dark'),
   packDir: z.string().max(1000).nullable().default(null),
+  /** 방이 하나이던 때의 값. 리리아의 방으로 옮기고 비운다. */
   draft: z.string().max(4000).default(''),
   voiceEnabled: z.boolean().default(false),
   /** CUDA torch가 있는 파이썬 실행 파일과, 설치 없이 넣을 폴더(faster-qwen3-tts) */
@@ -45,8 +63,11 @@ const schema = z.object({
   overlayPosition: z.object({ x: z.number(), y: z.number() }).nullable().default(null),
   overlayDock: z.enum(['', 'left', 'right']).default(''),
   overlayGreeted: z.boolean().default(false),
-  /** 마지막으로 알린 캐릭터 말의 시각. */
+  /** 방이 하나이던 때의 값. 리리아의 방으로 옮기고 비운다. */
   notifiedAt: z.string().max(40).default(''),
+  rooms: z.record(z.string().max(50), room).default({}).catch({}),
+  /** 마지막에 보던 방. */
+  activeRoom: z.string().max(50).default('').catch(''),
   feedNotification: z.boolean().default(false),
   /** 피드를 마지막으로 본 새 글의 시각. */
   feedSeenAt: z.string().max(40).default(''),
@@ -58,8 +79,9 @@ export type AppSettings = z.infer<typeof schema>
 export class SettingsStore {
   private value: AppSettings
 
-  constructor(private readonly path: string) {
+  constructor(private readonly path: string, now: () => Date = () => new Date()) {
     this.value = read(path)
+    this.moveSingleRoom(now)
   }
 
   get current(): Readonly<AppSettings> {
@@ -72,6 +94,29 @@ export class SettingsStore {
     writeFileSync(`${this.path}.tmp`, JSON.stringify(this.value, null, 2), 'utf8')
     renameSync(`${this.path}.tmp`, this.path)
     return this.value
+  }
+
+  /** 방 하나의 설정을 바꾼다. */
+  room(roomId: string, change: Partial<RoomSettings>): void {
+    const next = room.parse({ ...this.value.rooms[roomId], ...change })
+    if (JSON.stringify(next) === JSON.stringify(this.value.rooms[roomId])) return
+    this.update({ rooms: { ...this.value.rooms, [roomId]: next } })
+  }
+
+  forgetRoom(roomId: string): void {
+    const { [roomId]: gone, ...rest } = this.value.rooms
+    if (gone) this.update({ rooms: rest })
+  }
+
+  /**
+   * 방이 하나이던 때의 쓰던 글과 읽은 곳을 리리아의 방으로 옮긴다. 알린 적이 없으면 지난 말은 모두 읽은 것으로 본다.
+   * 첫 실행 전에는 옮길 것이 없고 첫 인사가 새 말이 된다.
+   */
+  private moveSingleRoom(now: () => Date): void {
+    const { rooms, draft, notifiedAt, onboarded } = this.value
+    if (rooms[PRIMARY_ROOM] || Object.keys(rooms).length || !(onboarded || draft || notifiedAt)) return
+    this.update({ draft: '', notifiedAt: '', rooms: {
+      [PRIMARY_ROOM]: room.parse({ draft, notifiedAt, readAt: notifiedAt || now().toISOString() }) } })
   }
 }
 

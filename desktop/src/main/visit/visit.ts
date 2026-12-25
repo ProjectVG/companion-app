@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AppError, Result } from '../../shared/ipc'
 import type { PlacesState, PlaceState, Scenes, VisitRequest } from '../../shared/visit'
-import type { EventHub } from '../hub/events'
+import type { Rooms } from '../rooms/rooms'
 
 const refusals = (name: string): Record<string, string> => ({
   place_closed: '가게는 문을 닫았어요.',
@@ -12,7 +12,7 @@ const refusals = (name: string): Record<string, string> => ({
 })
 
 export class Visit {
-  constructor(private readonly hub: EventHub, private readonly scenes: () => Scenes,
+  constructor(private readonly hub: Pick<Rooms['primary'], 'control' | 'sendInVisit'>, private readonly scenes: () => Scenes,
     private readonly characterName: () => string = () => '') {}
 
   /**

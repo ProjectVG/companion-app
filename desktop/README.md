@@ -41,7 +41,7 @@ $env:COMPANION_PACK_DIR = "$PWD\tests\fixtures\scene-pack"; $env:COMPANION_RESPO
 - 말은 `shared/avatar.ts`의 `load`·`state`·`speech`·`resize` 네 가지뿐이고 zod로 검사한다. 대화 글은 넘기지 않는다. 아바타는 `load`의 성공 여부만 답한다.
 - 팩에 모델이 없거나 Cubism Core가 없으면 담는 화면의 정지 그림이 그대로 남는다.
 
-## 화면 E2E (메신저·통화·피드·서재)
+## 화면 E2E (친구·채팅·통화·피드·설정)
 
 ```powershell
 npm run build; node e2e/messenger.e2e.mjs --out <결과 폴더>

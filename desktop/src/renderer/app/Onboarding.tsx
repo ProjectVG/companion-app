@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import type { MainState } from '../../shared/ipc'
 import { fillName, josa, validName } from '../../shared/names'
+import { PRIMARY_ROOM } from '../../shared/rooms'
 import { NamesContext, useNames } from '../shared/names'
 import { Logo } from '../shared/ui/Logo'
 import { ModelsPanel } from './ModelsPanel'
@@ -25,7 +26,7 @@ export function Onboarding({ state }: { state: MainState }) {
 
   /** 저장에 성공했으면 true. */
   async function saveName(value: string): Promise<boolean> {
-    const result = await window.companion.study!.request({ op: 'engine.update', changes: { character: { name: value } } })
+    const result = await window.companion.study!.request({ op: 'engine.update', roomId: PRIMARY_ROOM, changes: { character: { name: value } } })
     if (!result.ok) setError(nameError(result.error))
     return result.ok
   }
@@ -39,7 +40,7 @@ export function Onboarding({ state }: { state: MainState }) {
   async function finish() {
     // 첫 화면에서 저장하지 못한 이름. 거부되면 이름을 다시 고치게 한다.
     if (chosen && chosen !== names.character && !(await saveName(chosen))) return setStep(0)
-    const saved = await ask({ op: 'engine.update', changes: {
+    const saved = await ask({ op: 'engine.update', roomId: PRIMARY_ROOM, changes: {
       proactive: { enabled: proactive, quiet_start: quiet.start, quiet_end: quiet.end },
       calls: { enabled: calls },
     } }, setError)

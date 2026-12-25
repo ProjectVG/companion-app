@@ -12,10 +12,12 @@ export interface CallPrefs {
 }
 
 /** 지금 통화할 수 없는 이유. 빈 값이면 할 수 있다. */
-export type CallBlock = '' | 'voice_off' | 'loading' | 'vram' | 'stt_missing' | 'key_missing' | 'failed'
+export type CallBlock = '' | 'voice_off' | 'loading' | 'vram' | 'stt_missing' | 'key_missing' | 'failed' | 'busy'
 
 export interface CallState {
   phase: 'idle' | 'ringing' | 'active'
+  /** 누구와의 통화인가. 통화는 앱 전체에서 하나다. */
+  roomId: string
   sessionId: string
   video: boolean
   direction: 'in' | 'out'
@@ -26,7 +28,7 @@ export interface CallState {
 }
 
 export const IDLE_CALL: CallState = {
-  phase: 'idle', sessionId: '', video: false, direction: 'out', startedAt: '', blocked: 'voice_off',
+  phase: 'idle', roomId: '', sessionId: '', video: false, direction: 'out', startedAt: '', blocked: 'voice_off',
   prefs: { micId: '', headphones: false, talkMode: 'open', subtitles: true, ringSound: true },
 }
 
@@ -37,10 +39,16 @@ export const CALL_BLOCK_TEXT: Record<Exclude<CallBlock, ''>, string> = {
   stt_missing: '통화에 쓸 듣기 모델 폴더를 설정에서 골라 주세요',
   key_missing: '통화에서 OpenAI 듣기를 쓰려면 설정에 API 키를 넣어 주세요',
   failed: '목소리 기능을 켜지 못했어요',
+  busy: '지금 다른 친구와 통화 중이에요. 끊고 다시 걸어 주세요',
 }
 
 /** 통화 탭의 한 줄(엔진 call.list). */
+/** 통화 중(벨이 울리는 중 포함)인 방인가. 그 친구는 지우거나 새로 시작하지 않는다. */
+export const inCall = (call: CallState, roomId: string): boolean => call.phase !== 'idle' && call.roomId === roomId
+
 export interface CallEntry {
+  /** 누구와의 통화였는가. */
+  roomId: string
   session_id: string
   at: string
   status: 'active' | 'ended' | 'missed' | 'declined'

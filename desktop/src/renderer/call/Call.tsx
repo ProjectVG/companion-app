@@ -10,6 +10,7 @@ import { moodKey } from '../character/parts'
 import { useMainState } from '../shared/useCompanion'
 import { fillName, josa } from '../../shared/names'
 import type { CharacterLines } from '../../shared/lines'
+import { blankRoom, characterOf, toneOf, type Room } from '../../shared/rooms'
 import { NamesContext } from '../shared/names'
 import { Closing } from './closing'
 import { openMic, tone } from './sound'
@@ -26,12 +27,17 @@ export function Call() {
   useEffect(() => { if (character) document.title = `${josa(character, '과/와')} 통화` }, [character])
   if (!state) return <main className="call">연결하는 중…</main>
   if (state.call.phase !== 'active') return <main className="call">통화가 끝났어요</main>
+  const room = callRoom(state)
   return (
-    <NamesContext value={{ character: state.app.characterName, app: state.app.appName }}>
+    <NamesContext value={{ character: room.name, app: state.app.appName, tone: toneOf(room.characterId) }}>
       <Live key={state.call.sessionId} state={state} />
     </NamesContext>
   )
 }
+
+/** 지금 통화 중인 친구의 방. */
+const callRoom = (state: MainState): Room =>
+  state.rooms[state.call.roomId] ?? blankRoom(characterOf(state.call.roomId))
 
 function Live({ state }: { state: MainState }) {
   const call = state.call
@@ -39,7 +45,7 @@ function Live({ state }: { state: MainState }) {
   const latest = useRef(state)
   latest.current = state
   const line = (key: Exclude<keyof CharacterLines, 'suggestions'>) =>
-    fillName(latest.current.app.lines[key], latest.current.app.characterName)
+    fillName(callRoom(latest.current).lines[key], callRoom(latest.current).name)
 
   const [ringing, setRinging] = useState(call.direction === 'out')
   const [subtitle, setSubtitle] = useState('')
@@ -62,10 +68,11 @@ function Live({ state }: { state: MainState }) {
     speak: (text, onStart) => new Promise<void>((resolve) => {
       const audio = player.current
       const streamId = crypto.randomUUID()
-      const { overlay, presence } = latest.current
+      const { overlay } = latest.current
+      const presence = callRoom(latest.current).presence
       audio.volume = overlay.volume
       // 자다가 받은 전화는 느리게 말한다.
-      audio.speed = overlay.speed * (presence.current?.awake === false ? 0.92 : 1)
+      audio.speed = overlay.speed * (presence?.awake === false ? 0.92 : 1)
       audio.begin()
       let started = false
       const finish = () => {
@@ -106,7 +113,7 @@ function Live({ state }: { state: MainState }) {
       return total > 0 ? Math.min(1, played / total) : 0
     },
     send: async (text) => {
-      const result = await window.companion.conv!.send(text, crypto.randomUUID(), 'call')
+      const result = await window.companion.conv!.send(call.roomId, text, crypto.randomUUID(), 'call')
       if (!result.ok) setNotice(result.error.userMessage)
     },
     cancel: async (spoken) => {
@@ -119,7 +126,8 @@ function Live({ state }: { state: MainState }) {
   // 캐릭터의 답(통화 채널만).
   useEffect(() => {
     const since = Date.parse(call.startedAt) - 2000
-    const onEvents = (events: EngineEvent[]) => {
+    const onEvents = (events: EngineEvent[], roomId: string) => {
+      if (roomId !== call.roomId) return
       for (const event of events) {
         if (event.channel !== 'call' || Date.parse(event.at) < since) continue
         if (event.type === 'turn.started') {
@@ -135,14 +143,14 @@ function Live({ state }: { state: MainState }) {
       }
     }
     const offEvents = window.companion.conv!.onEvents(onEvents)
-    const offDelta = window.companion.conv!.onDelta((delta) => {
-      if (delta.channel === 'call') talk.current!.feed(delta.turn_id, delta.attempt, delta.messages, false)
+    const offDelta = window.companion.conv!.onDelta((delta, roomId) => {
+      if (roomId === call.roomId && delta.channel === 'call') talk.current!.feed(delta.turn_id, delta.attempt, delta.messages, false)
     })
     return () => {
       offEvents()
       offDelta()
     }
-  }, [call.startedAt])
+  }, [call.startedAt, call.roomId])
 
   // 전화를 건 쪽이면 신호음 뒤에 받는다. 자고 있으면 더 늦게 받는다.
   useEffect(() => {
@@ -150,7 +158,7 @@ function Live({ state }: { state: MainState }) {
       talk.current!.say(line('call_incoming'))
       return
     }
-    const presence = latest.current.presence.current
+    const presence = callRoom(latest.current).presence
     const asleep = presence?.awake === false
     const busy = !asleep && (presence?.busy ?? 0) >= 2
     const stop = tone([440, 480], 2, 0.05)
@@ -210,7 +218,7 @@ function Live({ state }: { state: MainState }) {
       } else if (now.barged && !latest.current.call.prefs.headphones && ++now.emptyBarges >= 2) {
         // 스피커 소리에 자꾸 끊기면 캐릭터의 말이 끝난 뒤에 듣는다.
         now.halfDuplex = true
-        setNotice(`스피커 소리가 섞여서, ${latest.current.app.characterName} 말이 끝나면 들을게요. 헤드폰이면 아래에서 켜 주세요.`)
+        setNotice(`스피커 소리가 섞여서, ${callRoom(latest.current).name} 말이 끝나면 들을게요. 헤드폰이면 아래에서 켜 주세요.`)
       }
       now.barged = false
       if (event.error) setNotice(HEARD_ERROR_TEXT[event.error])
@@ -278,7 +286,7 @@ function Live({ state }: { state: MainState }) {
       }
       const quiet = !now.ringing && !now.away && !now.userSpeaking && !talk.current!.busy
       const step = closing.current.tick(performance.now(), Date.now() - Date.parse(call.startedAt),
-        latest.current.presence.current?.awake === false, quiet)
+        callRoom(latest.current).presence?.awake === false, quiet)
       if (step === 'ask') return void talk.current!.say(line('call_closing'))
       if (step === 'bye') return goodbye()
       if (quiet && !closing.current.active && now.nudges < MAX_NUDGES
@@ -292,17 +300,17 @@ function Live({ state }: { state: MainState }) {
 
   useEffect(() => () => { player.current.stop() }, [])
 
-  const place = state.presence.current?.place === 'shop' ? 'shop' : 'home'
+  const place = callRoom(state).presence?.place === 'shop' ? 'shop' : 'home'
   const hour = new Date().getHours()
   const light = hour >= 6 && hour < 17 ? 'day' : hour >= 17 && hour < 20 ? 'dusk' : 'night'
   const clock = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`
-  const status = ringing ? '거는 중…' : away ? `${josa(state.app.characterName, '이/가')} 잠깐 자리를 비웠어요` : micError ? '' : prefs.talkMode === 'ptt'
+  const status = ringing ? '거는 중…' : away ? `${josa(callRoom(state).name, '이/가')} 잠깐 자리를 비웠어요` : micError ? '' : prefs.talkMode === 'ptt'
     ? (holding ? '듣는 중' : '스페이스를 누르고 말하세요') : muted ? '음소거' : '듣는 중'
 
   return (
     <main className="call" data-video={call.video || undefined} data-place={place} data-light={light}>
       <header>
-        <h1>{state.app.characterName}</h1>
+        <h1>{callRoom(state).name}</h1>
         <p>{ringing ? status : clock}</p>
       </header>
       <Character video={call.video} state={state} level={() => player.current.level()} />
@@ -374,10 +382,10 @@ function Character({ video, state, level }: { video: boolean; state: MainState; 
     return () => cancelAnimationFrame(frame)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- level은 ref만 읽는다.
 
-  const presence = state.presence.current
+  const presence = callRoom(state).presence
   return (
     <div className={video ? 'scene' : 'face'} ref={host} data-live={live}>
-      {!live && <span aria-hidden="true">{Array.from(state.app.characterName)[0]}</span>}
+      {!live && <span aria-hidden="true">{Array.from(callRoom(state).name)[0]}</span>}
       {model && (
         <div className="avatar">
           <AvatarFrame key={model.modelUrl} model={model} onReady={setLive}

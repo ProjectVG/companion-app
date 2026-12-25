@@ -9,6 +9,7 @@ import { CHANNEL, type VoiceState } from '../../src/shared/ipc'
 import { IDLE_CALL, type CallState, type ListenFlags, type Spoken } from '../../src/shared/call'
 import type { EngineEvent } from '../../src/shared/engine-types'
 
+const ROOM = 'c:liria'
 const NOW = Date.parse('2026-12-15T20:00:00Z')
 const READY: VoiceState = { phase: 'ready', tier: 'full', listen: true }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -18,10 +19,12 @@ const event = (type: string, fields: Partial<EngineEvent> = {}): EngineEvent =>
 function controller(voice: VoiceState = READY, videoAllowed = true) {
   const log: string[] = []
   const videos: unknown[] = []
+  const rooms: string[] = []
   let state: CallState = IDLE_CALL
   const deps: CallDeps = {
     videoAllowed,
-    control: async (request) => {
+    control: async (roomId, request) => {
+      rooms.push(roomId)
       log.push(`${request.type}${'accept' in request ? `:${request.accept}` : ''}`)
       if ('video' in request) videos.push(request.video)
       return { ok: true, data: { session_id: 's-7' } }
@@ -36,18 +39,36 @@ function controller(voice: VoiceState = READY, videoAllowed = true) {
     changed: () => {},
     now: () => NOW,
   }
-  return { calls: new CallController(deps), log, videos, state: () => state }
+  return { calls: new CallController(deps), log, videos, rooms, state: () => state }
 }
 
 describe('통화 상태', () => {
   it('영상 통화를 감추면 음성으로 건다', async () => {
     const off = controller(READY, false)
-    await off.calls.dial(true)
+    await off.calls.dial(ROOM, true)
     expect(off.videos).toEqual([false])
     expect(off.state().video).toBe(false)
     const on = controller()
-    await on.calls.dial(true)
+    await on.calls.dial(ROOM, true)
     expect(on.videos).toEqual([true])
+  })
+
+  it('통화 중에는 다른 친구에게 걸지 않고, 걸려 온 통화의 요청은 그 친구에게 간다', async () => {
+    const { calls, log, rooms, state } = controller()
+    calls.onEvents('c:jiwoo', [event('call.ringing', { session_id: 's-3', video: false })])
+    expect(state()).toMatchObject({ phase: 'ringing', roomId: 'c:jiwoo' })
+    const busy = await calls.dial(ROOM, false)
+    expect(busy.ok ? '' : busy.error.detail).toBe('busy')
+    await calls.answer(true)
+    expect(rooms).toEqual(['c:jiwoo'])
+    const again = await calls.dial(ROOM, false)
+    expect(again.ok ? '' : again.error.detail).toBe('busy')
+    // 다른 방의 통화 이벤트는 이 통화를 끝내지 않는다.
+    calls.onEvents(ROOM, [event('call.ended', { session_id: 's-3' })])
+    expect(state().phase).toBe('active')
+    await calls.hangup()
+    expect(rooms).toEqual(['c:jiwoo', 'c:jiwoo'])
+    expect(log).toContain('session.end')
   })
 
   it('못 거는 이유를 가린다', () => {
@@ -61,14 +82,14 @@ describe('통화 상태', () => {
 
   it('목소리가 없으면 세션을 만들지 않는다', async () => {
     const { calls, log } = controller({ phase: 'off' })
-    const result = await calls.dial(false)
+    const result = await calls.dial(ROOM, false)
     expect(result.ok ? '' : result.error.detail).toBe('voice_off')
     expect(log).toEqual(['ensure'])
   })
 
   it('걸고 끊는다', async () => {
     const { calls, log, state } = controller()
-    await calls.dial(true)
+    await calls.dial(ROOM, true)
     expect(state()).toMatchObject({ phase: 'active', sessionId: 's-7', video: true, direction: 'out' })
     await calls.hangup()
     expect(state().phase).toBe('idle')
@@ -77,23 +98,23 @@ describe('통화 상태', () => {
 
   it('걸려 온 전화를 받거나, 놓치면 창을 닫는다', async () => {
     const answered = controller()
-    answered.calls.onEvents([event('call.ringing', { session_id: 's-3', video: false })])
+    answered.calls.onEvents(ROOM, [event('call.ringing', { session_id: 's-3', video: false })])
     expect(answered.state().phase).toBe('ringing')
     await answered.calls.answer(true)
     expect(answered.log).toEqual(['ring', 'unring', 'call.answer:true', 'ensure', 'open'])
 
     const missed = controller()
-    missed.calls.onEvents([event('call.ringing', { session_id: 's-3' })])
-    missed.calls.onEvents([event('call.missed', { session_id: 's-3' })])
+    missed.calls.onEvents(ROOM, [event('call.ringing', { session_id: 's-3' })])
+    missed.calls.onEvents(ROOM, [event('call.missed', { session_id: 's-3' })])
     expect([missed.state().phase, missed.log]).toEqual(['idle', ['ring', 'unring']])
   })
 
   it('다시 연결하며 받은 지난 벨은 울리지 않고, 엔진이 끝낸 통화는 창을 닫는다', async () => {
     const { calls, log, state } = controller()
-    calls.onEvents([event('call.ringing', { session_id: 's-1', at: new Date(NOW - 60_000).toISOString() })])
+    calls.onEvents(ROOM, [event('call.ringing', { session_id: 's-1', at: new Date(NOW - 60_000).toISOString() })])
     expect(log).toEqual([])
-    await calls.dial(false)
-    calls.onEvents([event('call.ended', { session_id: 's-7' })])
+    await calls.dial(ROOM, false)
+    calls.onEvents(ROOM, [event('call.ended', { session_id: 's-7' })])
     expect([state().phase, log.at(-1)]).toEqual(['idle', 'close'])
   })
 

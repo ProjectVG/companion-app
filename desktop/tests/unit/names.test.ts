@@ -47,7 +47,7 @@ describe('이름 규칙', () => {
   })
 
   it('요청 계약은 정리한 이름만 받는다', () => {
-    const update = (op: 'engine.update' | 'app.update', changes: object) => studyRequest.safeParse({ op, changes }).success
+    const update = (op: 'engine.update' | 'app.update', changes: object) => studyRequest.safeParse({ op, changes, ...(op === 'engine.update' ? { roomId: 'c:liria' } : {}) }).success
     expect(update('engine.update', { character: { name: '지호' } })).toBe(true)
     expect(update('engine.update', { character: { name: null } })).toBe(true)
     expect(update('engine.update', { character: { name: '지호!' } })).toBe(false)

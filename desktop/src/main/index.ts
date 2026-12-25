@@ -8,7 +8,9 @@ import type { CallPrefs } from '../shared/call'
 import { CallController } from './call/controller'
 import { loadConfig } from './config/env'
 import { Feed } from './feed/feed'
-import { EventHub } from './hub/events'
+import { Rooms } from './rooms/rooms'
+import { PRIMARY_ROOM, primaryRoom } from '../shared/rooms'
+import type { CallEntry } from '../shared/call'
 import { registerHandlers } from './ipc/handlers'
 import { Logger } from './log/logger'
 import { ModelPreparer, modelsReady } from './models/prepare'
@@ -94,8 +96,11 @@ async function main(): Promise<void> {
     app: settings.current.appName ?? DEFAULT_APP_NAME,
     character: settings.current.characterName || character.name,
   })
+  /** 설치본의 캐릭터 파일 대사. 명단을 읽기 전에 쓴다. */
+  const bundled = (characterId: string) =>
+    (characterId === 'liria' ? character : readCharacter(config.engineSource, undefined, characterId)).lines
 
-  // 팩(읽기 전용). 서재에서 고른 폴더가 우선이고, 없으면 개발용 환경 변수.
+  // 팩(읽기 전용). 설정에서 고른 폴더가 우선이고, 없으면 개발용 환경 변수.
   let pack: LoadedPack | null = null
   const packDir = (): string | null => settings.current.packDir || config.packDir
   handlePackProtocol(packDir)
@@ -129,7 +134,7 @@ async function main(): Promise<void> {
   /** 답하는 중이면 끝난 뒤에 다시 띄운다. */
   async function reconnect(): Promise<void> {
     reconnectWanted = true
-    if (reconnecting || quitting || store.current.conversation.typing) return
+    if (reconnecting || quitting || rooms.typing) return
     reconnecting = true
     try {
       while (reconnectWanted && !quitting) {
@@ -152,10 +157,10 @@ async function main(): Promise<void> {
   let tray: ReturnType<typeof createTray> | null = null
   const store: Store = new Store((patch) => {
     windows.send(ALL, CHANNEL.statePatch, patch)
-    if (patch.ops.some((op) => op.path === '/presence')) tray?.refresh(store.current.conversation.unread)
-    if (patch.ops.some((op) => op.path === '/conversation')) {
-      tray?.refresh(store.current.conversation.unread)
-      if (reconnectWanted && !store.current.conversation.typing) void reconnect()
+    if (patch.ops.some((op) => op.path === '/rooms')) {
+      tray?.refresh(rooms.unread)
+      // 모든 방의 답이 끝난 뒤에 엔진을 다시 띄운다.
+      if (reconnectWanted && !rooms.typing) void reconnect()
     }
   })
 
@@ -165,52 +170,76 @@ async function main(): Promise<void> {
   let fullscreen = false
   let online = net.isOnline()
   let openChat = 0
-  const watching = () => {
+  let openRoom = ''
+  /** 화면에 보이는 방. */
+  let viewing: string | null = null
+  const appFocused = () => {
     const window = windows.get('app')
     return !!window && window.isVisible() && window.isFocused()
   }
+  const watching = (roomId: string) => viewing === roomId && appFocused()
+  /** 보고 있는 방은 읽은 것이다. */
+  const readViewed = () => {
+    if (!viewing || !appFocused()) return
+    rooms.seen(viewing)
+    notifier.seen(viewing)
+  }
+  /** 알림을 눌렀다. 방이 없으면(여러 방, 지운 친구) 채팅 목록을 연다. */
+  const openChatAt = (roomId: string | null) => {
+    openChat += 1
+    openRoom = roomId && rooms.has(roomId) ? roomId : ''
+    if (openRoom) rooms.open(openRoom)
+    void appChanged()
+    windows.open('app')
+  }
   const notifier = new Notifier({
-    show: (title, body) => {
+    show: (title, body, roomId) => {
       if (!Notification.isSupported()) return
       const notification = new Notification({ title, body })
       notification.on('click', () => {
         logger.info('notify.clicked')
-        // 서재를 보다 숨긴 창이어도 대화를 보여 준다.
-        openChat += 1
-        void appChanged()
-        windows.open('app')
+        // 설정을 보다 숨긴 창이어도 대화를 보여 준다.
+        openChatAt(roomId)
       })
       notification.on('show', () => logger.info('notify.shown'))
       notification.on('failed', () => logger.warn('notify.failed'))
       notification.show()
     },
     // 오버레이가 보이면 말풍선이 먼저다(사용자 흐름 7절).
-    watching: () => watching() || overlay.visible,
+    watching: (roomId) => watching(roomId) || (roomId === PRIMARY_ROOM && overlay.visible),
+    muted: (roomId) => !!rooms.room(roomId)?.muted,
     // 알리기 직전에 한 번 더 묻는다. 5초 주기 확인 사이에 전체 화면이 될 수 있다.
     blocked: () => locked || detectFullscreen() || settings.current.doNotDisturb,
     enabled: () => settings.current.onboarded,
-    name: () => names().character,
+    name: (roomId) => rooms.room(roomId)?.name || names().character,
+    appName: () => names().app,
     preview: () => settings.current.notificationPreview,
-    lastNotified: () => settings.current.notifiedAt,
-    remember: (at) => settings.update({ notifiedAt: at }),
+    lastNotified: (roomId) => settings.current.rooms[roomId]?.notifiedAt ?? '',
+    remember: (roomId, at) => settings.room(roomId, { notifiedAt: at }),
   })
 
   store.replace('features', config.features)
-  const seenAtStart = Date.parse(settings.current.notifiedAt) || Date.now()
-  const hub: EventHub = new EventHub(supervisor, store, {
-    events: (events) => {
-      windows.send(CONVERSATION, CHANNEL.convEvents, events)
+  const rooms: Rooms = new Rooms(supervisor, store, settings, {
+    events: (roomId, events) => {
+      windows.send(['app', 'call'], CHANNEL.convEvents, { roomId, events })
+      calls.onEvents(roomId, events)
+      notifier.accept(roomId, events)
+      // 감춰 둔 기능은 첫 캐릭터에 묶어 둔다.
+      if (roomId !== PRIMARY_ROOM) return
+      windows.send(['overlay'], CHANNEL.convEvents, { roomId, events })
       overlay.onEvents(events)
-      calls.onEvents(events)
-      notifier.accept(events)
       if (config.features.feed) feed.accept(events)
     },
-    delta: (delta) => windows.send(CONVERSATION, CHANNEL.convDelta, delta),
+    delta: (roomId, delta) => windows.send(CONVERSATION, CHANNEL.convDelta, { roomId, delta }),
     watching,
-  }, {}, () => seenAtStart)
+    // 지운 방의 미뤄 둔 알림은 버린다.
+    changed: () => {
+      for (const roomId of Object.keys(settings.current.rooms)) if (!rooms.has(roomId)) notifier.seen(roomId)
+    },
+  }, bundled)
 
   const feed: Feed = new Feed({
-    hub, settings, store, watching,
+    hub: rooms.primary, settings, store, watching: () => watching(PRIMARY_ROOM),
     get packDir() { return packDir() },
     characterName: () => names().character,
     blocked: () => locked || detectFullscreen() || settings.current.doNotDisturb,
@@ -227,7 +256,7 @@ async function main(): Promise<void> {
   function syncOverlay(): void {
     // 통화 중에는 캐릭터가 통화 창에 있다.
     overlay.setSuppressed(locked || fullscreen || settings.current.doNotDisturb)
-    overlay.setAppWatching(watching())
+    overlay.setAppWatching(watching(PRIMARY_ROOM))
   }
 
   function reloadPack(): void {
@@ -269,7 +298,7 @@ async function main(): Promise<void> {
     publish: (state) => {
       store.replace('voice', state)
       calls.refresh()
-      hub.setAvailability({ voice_ready: calls.state.blocked === '' })
+      rooms.setAvailability({ voice_ready: calls.state.blocked === '' })
     },
     // 캐릭터가 전화할 수 있게 해 두었으면 내리지 않는다.
     keepAlive: () => overlay.isOpen || calls.state.phase !== 'idle' || callsAllowed,
@@ -316,25 +345,39 @@ async function main(): Promise<void> {
     // 다른 프로그램의 창 위(O3). 좌표는 물리 픽셀로 오므로 DIP로 바꾼다.
     windows: windowProbe({ toDip: (rect) => screen.screenToDipRect(null, rect) }),
     sendCursor: (cursor) => windows.send(['overlay'], CHANNEL.overlayCursor, cursor),
-    store, settings, hub,
+    store, settings, hub: rooms.primary,
     opened: () => void voice.ensure(),
   })
 
   let callsAllowed = false
-  /** 엔진 설정 중 메인이 쓰는 값(전화 허용, 캐릭터 이름 사본)을 다시 읽는다. */
+  /** 엔진 설정 중 메인이 쓰는 값(전화 허용, 첫 캐릭터 이름 사본)을 다시 읽는다. 명단의 이름도 새로 읽는다. */
   async function refreshEngineSettings(): Promise<void> {
-    const result = await hub.control({ type: 'settings.get' }, 'settings.state')
-    if (!result.ok) return
-    callsAllowed = (result.data.calls as { enabled: boolean }).enabled
+    if (!(await rooms.sync())) return
+    let allowed = false
+    for (const room of Object.values(store.current.rooms)) {
+      const result = room.ok ? await rooms.hub(room.id)?.control({ type: 'settings.get' }, 'settings.state') : undefined
+      if (result?.ok) allowed ||= (result.data.calls as { enabled: boolean }).enabled
+    }
+    callsAllowed = allowed
     if (callsAllowed) void voice.ensure()
-    const { name } = result.data.character as { name: string }
-    if (name !== settings.current.characterName) {
+    const name = rooms.room(PRIMARY_ROOM)?.name
+    if (name && name !== settings.current.characterName) {
       settings.update({ characterName: name })
       // 팩 문구(사진 설명·장면·팩 이름)의 이름 표식을 새 이름으로 다시 채운다.
       reloadPack()
       feed.reloadPhotos()
     }
     await appChanged()
+  }
+
+  /** 통화 기록은 캐릭터마다 있어 모아서 최근 것부터 보인다. */
+  async function callList() {
+    const found: CallEntry[] = []
+    for (const room of Object.values(store.current.rooms)) {
+      const result = room.ok ? await rooms.hub(room.id)?.control({ type: 'call.list', limit: 100 }, 'call.list') : undefined
+      if (result?.ok) found.push(...(result.data.calls as CallEntry[]).map((call) => ({ ...call, roomId: room.id })))
+    }
+    return { ok: true as const, data: found.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 100) }
   }
 
   const callPrefs = (): CallPrefs => {
@@ -362,7 +405,8 @@ async function main(): Promise<void> {
   }
   const calls: CallController = new CallController({
     videoAllowed: config.features.video,
-    control: (request, expected) => hub.control(request, expected),
+    control: (roomId, request, expected) => rooms.hub(roomId)?.control(request, expected)
+      ?? Promise.resolve({ ok: false, error: { code: 'engine_unavailable', retryable: true, userMessage: '지금은 통화할 수 없어요.' } }),
     publish: (state) => store.replace('call', state),
     voice: () => voice.current,
     sttKeyMissing: () => settings.current.sttEngine === 'openai' && !secrets.exists,
@@ -414,7 +458,7 @@ async function main(): Promise<void> {
     nativeTheme.themeSource = current.theme
     store.replace('app', {
       appName: names().app, characterName: names().character, lines: character.lines,
-      onboarded: current.onboarded, hasKey: secrets.exists, model: current.model,
+      onboarded: current.onboarded, hasKey: secrets.exists, model: current.model, openRoom,
       notificationPreview: current.notificationPreview, doNotDisturb: current.doNotDisturb, theme: current.theme,
       version: app.getVersion(), openChat, feedNotification: current.feedNotification,
       voiceEnabled: current.voiceEnabled, voicePython: current.voicePython, voiceExtraPath: current.voiceExtraPath,
@@ -424,14 +468,14 @@ async function main(): Promise<void> {
     overlay.applySettings()
     syncOverlay()
     void voice.ensure()
-    hub.setAvailability({ dnd: current.doNotDisturb })
-    tray?.refresh(store.current.conversation.unread)
+    rooms.setAvailability({ dnd: current.doNotDisturb })
+    tray?.refresh(rooms.unread)
     notifier.flush()
   }
 
   const setLocked = (value: boolean) => {
     locked = value
-    hub.setAvailability({ locked })
+    rooms.setAvailability({ locked })
     syncOverlay()
     notifier.flush()
   }
@@ -439,12 +483,12 @@ async function main(): Promise<void> {
   powerMonitor.on('unlock-screen', () => setLocked(false))
   const systemPoll = setInterval(() => {
     const connected = net.isOnline()
-    if (connected && !online) void hub.networkRestored()
+    if (connected && !online) void rooms.networkRestored()
     online = connected
     const next = detectFullscreen()
     if (next === fullscreen) return
     fullscreen = next
-    hub.setAvailability({ fullscreen })
+    rooms.setAvailability({ fullscreen })
     syncOverlay()
     notifier.flush()
   }, 5000)
@@ -461,7 +505,8 @@ async function main(): Promise<void> {
   })
 
   const study = new Study({
-    hub, settings, secrets,
+    rooms, settings, secrets,
+    roomIds: () => Object.keys(store.current.rooms),
     appChanged: () => void appChanged(),
     wiped: () => {
       notifier.seen()
@@ -499,7 +544,7 @@ async function main(): Promise<void> {
       await exportDiagnostics(target, {
         logs: config.logs, settings: settings.current,
         info: { app: app.getVersion(), electron: process.versions.electron, os: process.getSystemVersion(),
-          engine: store.current.engine.phase, metrics: await hub.metrics() },
+          engine: store.current.engine.phase, metrics: await rooms.primary.metrics() },
       })
       return true
     },
@@ -515,22 +560,31 @@ async function main(): Promise<void> {
     return result.canceled ? null : result.filePath
   }
 
-  const visit = new Visit(hub, () => ({
+  const visit = new Visit(rooms.primary, () => ({
     ...loadScenes(packDir(), 'default', (detail) => logger.warn('pack.invalid', { detail }), names().character),
     avatar: pack?.modelUrl ? { modelUrl: pack.modelUrl, avatarMap: pack.avatarMap } : null,
   }), () => names().character)
 
   registerHandlers({
     restartEngine: () => supervisor.start(),
-    windows, store, hub, models, settings, study, visit, feed, seen: () => notifier.seen(), overlay, voice,
+    windows, store, rooms, models, settings, study, visit, feed, overlay, voice, callList,
+    view: (roomId) => {
+      viewing = roomId
+      // 방을 골라 연 것은 읽은 것이다. 그 뒤에 창 뒤에서 온 말은 안 읽음이고, 창으로 돌아오면 읽는다.
+      if (roomId) {
+        rooms.open(roomId)
+        rooms.seen(roomId)
+        notifier.seen(roomId)
+      }
+      overlay.setAppWatching(watching(PRIMARY_ROOM))
+    },
+    openFolder: async (characterId) => {
+      await shell.openPath(join(paths.dataDir, 'characters', characterId))
+    },
     features: config.features, calls, callPrefs: saveCallPrefs,
     engineSettingsChanged: () => void refreshEngineSettings(),
     overlayConfig: () => ({ modelUrl: pack?.modelUrl ?? null, avatarMap: pack?.avatarMap ?? null }),
-    openApp: () => {
-      openChat += 1
-      void appChanged()
-      windows.open('app')
-    },
+    openApp: () => openChatAt(PRIMARY_ROOM),
     overlayMenu: () => Menu.buildFromTemplate(overlayMenu({
       activity: store.current.overlay.activity, voiceEnabled: settings.current.voiceEnabled,
       perch: store.current.overlay.perch, dock: store.current.overlay.dock,
@@ -554,8 +608,11 @@ async function main(): Promise<void> {
     })).popup({ window: windows.get('overlay') }),
   })
 
-  app.on('browser-window-focus', () => overlay.setAppWatching(watching()))
-  app.on('browser-window-blur', () => overlay.setAppWatching(watching()))
+  app.on('browser-window-focus', () => {
+    readViewed()
+    overlay.setAppWatching(watching(PRIMARY_ROOM))
+  })
+  app.on('browser-window-blur', () => overlay.setAppWatching(watching(PRIMARY_ROOM)))
   screen.on('display-metrics-changed', () => overlay.reposition())
   screen.on('display-removed', () => overlay.reposition())
   screen.on('display-added', () => overlay.reposition())
@@ -585,7 +642,7 @@ async function main(): Promise<void> {
     quitting = true
     windows.quitting = true
     clearInterval(systemPoll)
-    hub.close()
+    rooms.close()
     // 무엇이 걸리든 앱은 끝난다. 남은 엔진은 다음 시작에 정리한다.
     let timer: NodeJS.Timeout | undefined
     const deadline = new Promise<void>((resolve) => {
@@ -605,7 +662,7 @@ async function main(): Promise<void> {
   const icon = app.isPackaged ? join(process.resourcesPath, 'icon.ico') : join(app.getAppPath(), 'build-resources', 'icon.ico')
   tray = createTray(windows, icon, {
     appName: () => names().app,
-    presence: () => presenceLine(store.current.presence.current),
+    presence: () => presenceLine(rooms.room(store.current.activeRoom)?.presence ?? primaryRoom(store.current).presence),
     ...(config.features.together ? { toggleOverlay: () => overlay.toggle() } : {}),
     voiceEnabled: () => settings.current.voiceEnabled,
     setVoice: (on) => {

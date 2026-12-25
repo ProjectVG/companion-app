@@ -8,12 +8,12 @@ import type { MainState, Patch, Snapshot } from '../../shared/ipc'
 export const initialState = (): MainState => ({
   features: DEFAULT_FEATURES,
   app: { appName: DEFAULT_APP_NAME, characterName: '', lines: EMPTY_LINES, onboarded: false, hasKey: false, model: '', notificationPreview: false, doNotDisturb: false,
-    theme: 'dark', version: '', openChat: 0, feedNotification: false,
+    theme: 'dark', version: '', openChat: 0, openRoom: '', feedNotification: false,
     voiceEnabled: false, voicePython: '', voiceExtraPath: '', voiceModelDir: '', voiceSpeaker: '',
     sttEngine: 'openai', sttModelDir: '', sttComputeType: 'int8_float16' },
-  engine: { phase: 'stopped', memoryReady: false, sessionEpoch: null },
-  conversation: { lastSeq: 0, connected: false, typing: false, unread: 0 },
-  presence: { current: null },
+  engine: { phase: 'stopped', memoryReady: false },
+  rooms: {},
+  activeRoom: '',
   models: { phase: 'missing' },
   feed: { unseen: false, unlockSeen: false },
   voice: { phase: 'off' },
@@ -38,13 +38,13 @@ export class Store {
     return { rev: this.rev, state: structuredClone(this.state) }
   }
 
-  /** 이전 값의 필드가 남으면 안 되는 상태(models)는 통째로 바꾼다. */
+  /** 이전 값의 필드가 남으면 안 되는 상태(models, rooms)는 통째로 바꾼다. */
   replace<K extends keyof MainState>(key: K, value: MainState[K]): void {
     this.publishKey(key, value)
   }
 
-  update<K extends keyof MainState>(key: K, change: Partial<MainState[K]>): void {
-    this.publishKey(key, { ...this.state[key], ...change })
+  update<K extends Exclude<keyof MainState, 'activeRoom'>>(key: K, change: Partial<MainState[K]>): void {
+    this.publishKey(key, { ...this.state[key], ...change } as MainState[K])
   }
 
   private publishKey<K extends keyof MainState>(key: K, next: MainState[K]): void {
