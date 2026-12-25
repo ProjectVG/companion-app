@@ -219,7 +219,7 @@
 
 | type | 요청 필드 | 응답 |
 |---|---|---|
-| `roster.list` | | `roster.list{characters:[{id, ok, name, intro, has_photo, last:{at,text}\|null, in_call}]}` |
+| `roster.list` | | `roster.list{characters:[{id, ok, name, intro, lines, has_photo, last:{at,text}\|null, in_call}]}` |
 | `roster.templates` | | `roster.templates{templates:[{id, name, intro, added}]}` |
 | `roster.add` | `template` 또는 `profile` 하나만 | `roster.added{id}` |
 | `roster.get` | `id` | `roster.character{id, name, profile, counts:{messages, memories}, has_photo, history}` |

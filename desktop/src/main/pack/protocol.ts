@@ -9,7 +9,7 @@ export function registerPackScheme(): void {
   ])
 }
 
-/** 서재에서 팩을 바꾸면 다음 요청부터 새 폴더를 쓴다. */
+/** 설정에서 팩을 바꾸면 다음 요청부터 새 폴더를 쓴다. */
 export function handlePackProtocol(root: () => string | null): void {
   protocol.handle('pack', async (request) => {
     const current = root()

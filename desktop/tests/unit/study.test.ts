@@ -2,7 +2,6 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { EventHub } from '../../src/main/hub/events'
 import { SettingsStore } from '../../src/main/settings/app-settings'
 import { checkModel } from '../../src/main/settings/model-check'
 import { SecretStore } from '../../src/main/settings/secrets'
@@ -28,7 +27,8 @@ describe('서재 요청과 모델 연결', () => {
     })
     control.mockReset()
     wipeAll.mockReset().mockResolvedValue({ ok: true, data: { type: 'shared.wiped' } })
-    deps = { hub: { control, wipeAll } as unknown as EventHub, settings, secrets, appChanged: vi.fn(), wiped: vi.fn(), reconnect: vi.fn(),
+    deps = { rooms: { hub: () => ({ control }), wipeAll, room: () => undefined, primary: { metrics: async () => null } } as unknown as StudyDeps['rooms'],
+      roomIds: () => [], settings, secrets, appChanged: vi.fn(), wiped: vi.fn(), reconnect: vi.fn(),
       saveJson: vi.fn(), saveDiagnostics: vi.fn(), openDataFolder: vi.fn(), openReleases: vi.fn() }
   })
   afterEach(() => rmSync(dir, { recursive: true, force: true }))

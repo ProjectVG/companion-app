@@ -20,7 +20,9 @@ const ROW_ESTIMATE = 48
 /** 끝의 몇 줄만 나타나는 움직임을 준다. 스크롤해 다시 그리는 옛 줄은 움직이지 않는다. */
 const ANIMATED_TAIL = 4
 
-export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight, onToggle, photos, onPhoto, onCallBack, profile, intro }: {
+export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight, onToggle, photos, onPhoto, onCallBack, profile, intro, active }: {
+  /** 지금 보이는 방인지. */
+  active: boolean
   onCallBack: () => void
   rows: Row[]
   hasMore: boolean
@@ -50,7 +52,7 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
     followOnAppend: true,
     scrollEndThreshold: BOTTOM_SLACK,
     overscan: 8,
-    // 서재를 보는 동안(화면 숨김)에는 높이가 0으로 재진다. 그 값은 쓰지 않는다.
+    // 다른 화면을 보는 동안에는 높이가 0으로 재진다. 그 값은 쓰지 않는다.
     measureElement: (element) => (element as HTMLElement).offsetHeight || ROW_ESTIMATE,
   })
 
@@ -66,6 +68,14 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
     if (index >= 0) virtualizer.scrollToIndex(index, { align: 'center' })
   }, [highlight, rows.length]) // eslint-disable-line react-hooks/exhaustive-deps -- 고를 때 한 번만 옮긴다.
 
+  // 다른 방을 보는 동안 온 말은 높이를 어림해 따라가서 끝에 못 미칠 수 있다. 끝을 보던 방은 돌아오면 끝으로 간다.
+  const atEnd = useRef(true)
+  useLayoutEffect(() => {
+    if (!active || !atEnd.current || highlight !== null) return
+    const frame = requestAnimationFrame(() => virtualizer.scrollToEnd())
+    return () => cancelAnimationFrame(frame)
+  }, [active]) // eslint-disable-line react-hooks/exhaustive-deps -- 방이 보이게 될 때만 옮긴다.
+
   const { character } = useNames()
   // 캐릭터가 읽은 마지막 내 말에만 "읽음"을 붙인다(카카오톡처럼 끝의 하나).
   const readKey = useMemo(() => {
@@ -78,7 +88,9 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
   }, [rows])
 
   function onScroll() {
-    if (list.current!.scrollTop === 0 && hasMore) onOlder()
+    const { scrollTop, scrollHeight, clientHeight } = list.current!
+    if (active) atEnd.current = scrollHeight - scrollTop - clientHeight <= BOTTOM_SLACK
+    if (scrollTop === 0 && hasMore) onOlder()
   }
 
   return (

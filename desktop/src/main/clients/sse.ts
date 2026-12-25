@@ -4,7 +4,7 @@
  * - 붙은 직후 health.session_epoch가 달라졌으면 reset으로 처리한다(끊긴 동안의 wipe).
  */
 import type { EngineDelta, EngineEvent, EventsPage, Presence } from '../../shared/engine-types'
-import { CHARACTER_PATH, type EngineClient } from './engine'
+import type { EngineClient } from './engine'
 
 export interface SseFrame {
   event: string
@@ -104,7 +104,7 @@ export class EventConnection {
     const abort = new AbortController()
     this.abort = abort
     const resume = this.lastSeq > 0
-    const url = `${client.baseUrl}${CHARACTER_PATH}/events${resume ? '' : `?tail=${this.options.tail ?? 300}`}`
+    const url = `${client.baseUrl}${client.path}/events${resume ? '' : `?tail=${this.options.tail ?? 300}`}`
     const headers = { ...client.headers, ...(resume ? { 'Last-Event-ID': String(this.lastSeq) } : {}) }
     const idleMs = this.options.idleTimeoutMs ?? 5000
     let idle = setTimeout(() => abort.abort(), idleMs)

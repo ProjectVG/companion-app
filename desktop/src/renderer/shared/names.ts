@@ -6,6 +6,8 @@ export interface Names {
   character: string
   /** 앱 이름 */
   app: string
+  /** 사진이 없을 때의 색(shared/rooms toneOf). */
+  tone?: number
 }
 
 export const NamesContext = createContext<Names>({ character: '', app: '' })

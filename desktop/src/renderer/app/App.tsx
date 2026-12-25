@@ -1,49 +1,104 @@
-/** 앱 뼈대(screens.md 1절): 왼쪽 레일, 머리글(캐릭터가 지금 하는 일), 선택한 화면. */
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+/**
+ * 앱 뼈대(characters.md 1절): 왼쪽 메뉴(친구·채팅·통화·설정), 친구·채팅의 목록과 상세, 나머지 화면.
+ * 좁은 창(720px 미만)에서는 목록과 상세를 한 칸씩 보인다.
+ */
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Features } from '../../shared/features'
+import { PRIMARY_ROOM, primaryRoom, toneOf } from '../../shared/rooms'
 import type { Scene, Scenes } from '../../shared/visit'
 import { useMainState } from '../shared/useCompanion'
 import { NamesContext } from '../shared/names'
-import { Avatar } from '../shared/ui/Avatar'
 import { Icon } from '../shared/ui/Icon'
 import type { IconName } from '../shared/ui/icons'
-import { presenceText, profilePhoto } from './profile'
-import { CALL_BLOCK_TEXT } from '../../shared/call'
-import { CallButtons, useDial } from './CallButtons'
+import { profilePhoto } from './profile'
+import { problemText, SleepConfirm, useDial } from './CallButtons'
 import { CallsScreen } from './calls/CallsScreen'
 import { useCalls } from './calls/useCalls'
-import { ChatScreen } from './chat/ChatScreen'
 import { FeedScreen } from './feed/FeedScreen'
 import { Onboarding } from './Onboarding'
-import { StudyScreen, type StudyTab } from './study/StudyScreen'
+import { ChatList } from './rooms/ChatList'
+import { FriendList } from './rooms/FriendList'
+import { MemoryDrawer } from './rooms/MemoryDrawer'
+import { chatRooms } from './rooms/order'
+import { Profile } from './rooms/Profile'
+import { RoomView, type Jump } from './rooms/RoomView'
+import { HistoryTab } from './study/HistoryTab'
+import { SettingsScreen, type SettingsPage } from './study/SettingsScreen'
 import { SceneView } from './visit/SceneView'
 import { VisitScreen } from './visit/VisitScreen'
 
-type Screen = 'chat' | 'calls' | 'feed' | 'visit' | 'study'
+type Screen = 'friends' | 'chats' | 'calls' | 'feed' | 'visit' | 'settings'
+type Split = 'friends' | 'chats'
+
+/** 오른쪽 칸에 보이는 것. back은 서랍·기록에서 돌아갈 곳. */
+interface Detail {
+  kind: 'room' | 'profile' | 'drawer' | 'history'
+  roomId: string
+  focusSeq?: number | null
+  back?: Detail
+}
 
 const SCREENS: { id: Screen; label: string; icon: IconName }[] = [
-  { id: 'chat', label: '메시지', icon: 'message-circle' },
+  { id: 'friends', label: '친구', icon: 'users' },
+  { id: 'chats', label: '채팅', icon: 'message-circle' },
   { id: 'calls', label: '통화', icon: 'phone' },
   { id: 'feed', label: '피드', icon: 'image' },
   { id: 'visit', label: '놀러 가기', icon: 'compass' },
-  { id: 'study', label: '서재', icon: 'book-open' },
+  { id: 'settings', label: '설정', icon: 'settings' },
 ]
+
+const TITLES: Record<Screen, string> = { friends: '친구', chats: '채팅', calls: '통화', feed: '피드', visit: '놀러 가기', settings: '설정' }
+const PANELS = { profile: '프로필', drawer: '기억 서랍', history: '날짜별 기록' }
 
 /** 켜 둔 기능의 화면만, 보이는 차례대로 Ctrl+숫자를 붙인다. */
 const screensFor = (features: Features | undefined) => SCREENS
   .filter(({ id }) => (id !== 'feed' && id !== 'visit') || !!features?.[id])
   .map((entry, index) => ({ ...entry, key: String(index + 1) }))
 
+/** 쓰던 한글 조합을 끝내고 옮긴다(characters.md 7.1). 입력칸에서 초점이 빠지면 조합이 확정된다. */
+function finishTyping(): void {
+  const focused = document.activeElement
+  if (focused instanceof HTMLTextAreaElement || focused instanceof HTMLInputElement) focused.blur()
+}
+
 export function App() {
   const state = useMainState()
   const features = state?.features
   const screens = useMemo(() => screensFor(features), [features])
-  const [screen, setScreen] = useState<Screen>('chat')
-  const [tab, setTab] = useState<StudyTab>('memory')
-  const [focusSeq, setFocusSeq] = useState<number | null>(null)
-  const [jump, setJump] = useState<{ date: string } | { seq: number; at: string } | null>(null)
+  const rooms = state?.rooms ?? {}
+  const [screen, setScreen] = useState<Screen>('chats')
+  const [details, setDetails] = useState<Record<Split, Detail | null>>({ friends: null, chats: null })
+  /** 한 번 연 방은 띄워 둔다. */
+  const [opened, setOpened] = useState<string[]>([])
+  const [jump, setJump] = useState<{ roomId: string; to: Jump } | null>(null)
+  const [settingsPage, setSettingsPage] = useState<SettingsPage>('general')
   const dial = useDial(state)
-  const history = useCalls(!!state?.conversation.connected, screen === 'calls')
+  const connected = Object.values(rooms).some((room) => room.conversation.connected)
+  const history = useCalls(connected, screen === 'calls')
+
+  const split: Split | null = screen === 'friends' || screen === 'chats' ? screen : null
+  const detail = split && details[split] && rooms[details[split].roomId] ? details[split] : null
+
+  const show = useCallback((tab: Split, next: Detail | null) => {
+    finishTyping()
+    setDetails((all) => ({ ...all, [tab]: next }))
+    setScreen(tab)
+    if (next?.kind === 'room') setOpened((list) => (list.includes(next.roomId) ? list : [...list, next.roomId]))
+  }, [])
+  const openRoom = useCallback((roomId: string) => show('chats', { kind: 'room', roomId }), [show])
+  const go = useCallback((next: Screen) => {
+    finishTyping()
+    setScreen(next)
+  }, [])
+
+  // 켰을 때는 마지막에 보던 방을 연다.
+  const first = state?.app.onboarded ? state.activeRoom : ''
+  const restored = useRef(false)
+  useEffect(() => {
+    if (restored.current || !first) return
+    restored.current = true
+    openRoom(first)
+  }, [first, openRoom])
 
   // 팩에 장면이 없으면 놀러 가기 메뉴를 감춘다.
   const [scenes, setScenes] = useState<Scenes | null>(null)
@@ -56,55 +111,89 @@ export function App() {
   const left = useCallback(() => {
     setVisiting(null)
     setLeaving(false)
-    setScreen('chat')
+    setScreen('chats')
   }, [])
   const hasScenes = !!scenes?.scenes.length
 
-  // 알림을 눌러 연 경우 메시지 화면을 보여 준다.
+  // 알림을 눌러 연 경우 그 방을, 여러 명이거나 지운 친구면 채팅 목록을 연다.
   const openChat = state?.app.openChat ?? 0
+  const openChatRoom = state?.app.openRoom ?? ''
   useEffect(() => {
     if (!openChat) return
-    setScreen('chat')
+    if (openChatRoom) openRoom(openChatRoom)
+    else show('chats', null)
     setLeaving(true) // 장면에 있었으면 인사하고 나온다. 아니면 다음에 들어갈 때 지운다.
-  }, [openChat])
+  }, [openChat]) // eslint-disable-line react-hooks/exhaustive-deps -- 누를 때마다 openChat이 늘어난다.
+
+  // 보이는 방을 main에 알린다. 읽음과 알림이 이 값을 따른다.
+  const onboarded = !!state?.app.onboarded
+  const shown = onboarded && !visiting && detail?.kind === 'room' ? detail.roomId : null
+  useEffect(() => {
+    if (!onboarded) return
+    const tell = () => void window.companion.conv!.seen(shown)
+    tell()
+    window.addEventListener('focus', tell)
+    return () => window.removeEventListener('focus', tell)
+  }, [shown, onboarded])
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const found = event.ctrlKey && screens.find((entry) => entry.key === event.key)
       // 장면 안에서는 나가기(Esc)로만 옮긴다.
-      if (!found || visiting || (found.id === 'visit' && !hasScenes)) return
+      if (!event.ctrlKey || visiting) return
+      // Ctrl+Tab: 채팅 목록의 다음 방. Shift를 함께 누르면 이전 방.
+      if (event.key === 'Tab') {
+        const list = chatRooms(rooms)
+        if (!list.length) return
+        event.preventDefault()
+        const now = list.findIndex((room) => room.id === shown)
+        const step = event.shiftKey ? -1 : 1
+        openRoom(list[(now + step + list.length) % list.length]!.id)
+        return
+      }
+      const found = screens.find((entry) => entry.key === event.key)
+      if (!found || (found.id === 'visit' && !hasScenes)) return
       event.preventDefault()
-      setScreen(found.id)
+      go(found.id)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [visiting, hasScenes, screens])
+  }, [visiting, hasScenes, screens, rooms, shown, openRoom, go])
 
   const appName = state?.app.appName
   useEffect(() => { if (appName) document.title = appName }, [appName])
 
   if (!state) return <main className="loading">불러오는 중…</main>
-  const names = { character: state.app.characterName, app: state.app.appName }
+  const primary = primaryRoom(state)
+  const names = { character: primary.name || state.app.characterName, app: state.app.appName }
   if (!state.app.onboarded) return <NamesContext value={names}><Onboarding state={state} /></NamesContext>
-  const unread = state.conversation.unread
-  const profile = profilePhoto(scenes?.faces, state.presence.current?.outfit)
+  const unread = Object.values(rooms).reduce((sum, room) => sum + room.conversation.unread, 0)
+  const face = profilePhoto(scenes?.faces, primary.presence?.outfit)
+  const settings = (page: SettingsPage) => () => { setSettingsPage(page); go('settings') }
+  const removed = () => show('friends', null)
+  const room = detail ? rooms[detail.roomId]! : null
+  const panel = (kind: 'drawer' | 'history' | 'profile', roomId: string, focusSeq: number | null = null) =>
+    split && show(split, { kind, roomId, focusSeq, ...(detail ? { back: detail } : {}) })
+  const back = () => split && show(split, detail?.back ?? null)
+
   return (
     <NamesContext value={names}>
-    <div className="app" data-connected={state.conversation.connected}>
+    <div className="app" data-connected={connected}>
       <nav className="rail" aria-label="화면">
         {screens.filter((entry) => entry.id !== 'visit' || hasScenes).map((entry) => (<Fragment key={entry.id}>
-          {/* 같이 있기는 화면이 아니라 오버레이를 부르는 토글이고, 서재 바로 위에 둔다. */}
-          {entry.id === 'study' && state.features.together && (
+          {/* 같이 있기는 화면이 아니라 오버레이를 부르는 토글이고, 설정 바로 위에 둔다. */}
+          {entry.id === 'settings' && state.features.together && (
             <button type="button" className="nav toggle" aria-pressed={state.overlay.open} title="같이 있기 (Ctrl+Alt+S)"
               onClick={() => void window.companion.overlay!.toggle()}>
               <span className="glyph"><Icon name="sparkles" size={22} /></span>
               <span className="label">같이 있기</span>
             </button>
           )}
-          <button type="button" className="nav" aria-current={screen === entry.id ? 'page' : undefined}
-            title={`${entry.label} (Ctrl+${entry.key})`} onClick={() => setScreen(entry.id)}>
+          <button type="button" className={`nav${entry.id === 'settings' && !state.features.together ? ' last' : ''}`}
+            aria-current={screen === entry.id ? 'page' : undefined}
+            title={`${entry.label} (Ctrl+${entry.key})`} onClick={() => go(entry.id)}>
             <span className="glyph">
               <Icon name={entry.icon} size={22} />
-              {entry.id === 'chat' && unread > 0 && <span className="badge" aria-label={`안 읽은 말 ${unread}개`}>{unread > 99 ? '99+' : unread}</span>}
+              {entry.id === 'chats' && unread > 0 && <span className="badge" aria-label={`안 읽은 말 ${unread}개`}>{unread > 99 ? '99+' : unread}</span>}
               {entry.id === 'calls' && history.missed > 0
                 && <span className="badge" aria-label={`부재중 ${history.missed}개`}>{history.missed}</span>}
               {entry.id === 'feed' && state.feed.unseen && <span className="dot" role="img" aria-label="새 글" />}
@@ -114,56 +203,99 @@ export function App() {
         </Fragment>))}
       </nav>
       <main>
-        <header>
-          {(screen === 'chat' || screen === 'visit') ? (
-            <div className="who">
-              <Avatar src={profile} size={36} />
-              <div>
-                <h1>{names.character}</h1>
-                <p className="presence" data-testid="presence">{presenceText(state.presence.current)}</p>
+        {/* 다른 화면을 볼 때도 방은 그대로 둔다(스크롤 자리, 보내는 중인 말). */}
+        <div className="stack split" data-active={!!split} data-detail={!!detail}>
+          <aside className="listpane" aria-label={TITLES[split ?? 'chats']}>
+            <h1 className="panehead">{TITLES[split ?? 'chats']}</h1>
+            {split === 'friends' ? (
+              <FriendList rooms={rooms} current={detail?.roomId ?? ''} face={face} ready={state.engine.phase === 'ready' || connected}
+                onOpen={(roomId) => show('friends', { kind: 'profile', roomId })} onAdded={openRoom} />
+            ) : (
+              <ChatList rooms={rooms} current={detail?.roomId ?? ''} face={face} onOpen={openRoom} />
+            )}
+          </aside>
+          <div className="detail">
+            {!detail && <p className="note placeholder">{split === 'friends' ? '친구를 골라 주세요.' : '대화를 골라 주세요.'}</p>}
+            {detail && room && detail.kind !== 'room' && (
+              <NamesContext value={{ character: room.name, app: state.app.appName, tone: toneOf(room.characterId) }}>
+                <header>
+                  <button type="button" className={`quiet iconbtn${detail.back ? '' : ' back'}`} aria-label="뒤로" onClick={back}>
+                    <Icon name="chevron-left" size={22} />
+                  </button>
+                  <h1>{detail.kind === 'profile' ? PANELS.profile : `${room.name} · ${PANELS[detail.kind]}`}</h1>
+                </header>
+                <div className="scroll" key={`${detail.kind}:${room.id}`}>
+                  {detail.kind === 'profile' && (
+                    <Profile room={room} face={room.id === PRIMARY_ROOM ? face : null} features={state.features}
+                      onChat={() => openRoom(room.id)} onCall={(video) => dial.call(room.id, video)}
+                      onDrawer={() => panel('drawer', room.id)} onHistory={() => panel('history', room.id)} onRemoved={removed} />
+                  )}
+                  {detail.kind === 'drawer' && (
+                    <MemoryDrawer room={room} focusSeq={detail.focusSeq ?? null}
+                      onClearFocus={() => split && show(split, { ...detail, focusSeq: null })}
+                      onSource={(seq) => {
+                        // at을 모르면 그 번호가 보일 때까지 옛 말을 불러온다.
+                        setJump({ roomId: room.id, to: { seq, at: '' } })
+                        openRoom(room.id)
+                      }} />
+                  )}
+                  {detail.kind === 'history' && (
+                    <HistoryTab room={room} onOpen={(date) => {
+                      setJump({ roomId: room.id, to: { date } })
+                      openRoom(room.id)
+                    }} />
+                  )}
+                </div>
+                {detail.kind === 'profile' && problemText(dial, state) && dial.problem?.roomId === room.id
+                  && <p className="banner warn" role="status">{problemText(dial, state)}</p>}
+              </NamesContext>
+            )}
+            {opened.filter((id) => rooms[id]).map((id) => (
+              <div key={id} className="stack room" data-active={shown === id} data-room={id}>
+                <RoomView state={state} room={rooms[id]!} active={shown === id} face={face}
+                  jump={jump?.roomId === id ? jump.to : null} dial={dial}
+                  onBack={() => show('chats', null)} onProfile={() => panel('profile', id)} onHistory={() => panel('history', id)}
+                  onMemory={(seq) => panel('drawer', id, seq)} onSettings={settings('general')}
+                  onVoiceSettings={settings('voice')} onRemoved={removed} />
               </div>
-            </div>
-          ) : (
-            <h1>{screen === 'calls' ? '통화' : screen === 'feed' ? '피드' : '서재'}</h1>
-          )}
-          {screen === 'chat' && <CallButtons dial={dial} state={state}
-            onSettings={() => { setTab('character'); setScreen('study') }} />}
-        </header>
-        {/* 화면을 바꿔도 대화는 그대로 둔다. */}
-        <div className="screen" hidden={screen !== 'chat'}>
-          <ChatScreen state={state} profile={profile} jump={jump} onCallBack={() => dial.call(false)}
-            onMemory={(seq) => { setFocusSeq(seq); setTab('memory'); setScreen('study') }}
-            onSettings={() => { setTab('settings'); setScreen('study') }} />
+            ))}
+          </div>
         </div>
-        {screen === 'visit' && scenes && (
-          <div className="screen">
-            <VisitScreen scenes={scenes} state={state}
-              onEnter={(scene, sessionId, base) => { setLeaving(false); setVisiting({ scene, sessionId, base }) }} />
-          </div>
-        )}
-        {screen === 'calls' && (
-          <div className="screen">
-            <CallsScreen calls={history.calls} profile={profile} video={state.features.video}
-              problem={dial.problem ? CALL_BLOCK_TEXT[dial.problem] : ''} onCallBack={(video) => dial.call(video)}
-              onOpen={(call) => {
-                setJump(call.first_seq !== null ? { seq: call.first_seq, at: call.first_at ?? call.at }
-                  : { date: new Date(call.at).toLocaleDateString('sv-SE') })
-                setScreen('chat')
-              }} />
-          </div>
-        )}
-        {screen === 'feed' && (
-          <div className="screen">
-            <FeedScreen state={state} profile={profile} />
-          </div>
-        )}
-        {screen === 'study' && (
-          <div className="screen">
-            <StudyScreen state={state} tab={tab} onTab={setTab} focusSeq={focusSeq} onClearFocus={() => setFocusSeq(null)}
-              onOpenDate={(date) => { setJump({ date }); setScreen('chat') }} />
-          </div>
+        {!split && (
+          <>
+            <header><h1>{TITLES[screen]}</h1></header>
+            {screen === 'visit' && scenes && (
+              <div className="screen">
+                <VisitScreen scenes={scenes} state={state}
+                  onEnter={(scene, sessionId, base) => { setLeaving(false); setVisiting({ scene, sessionId, base }) }} />
+              </div>
+            )}
+            {screen === 'calls' && (
+              <div className="screen">
+                <CallsScreen calls={history.calls} rooms={rooms} profile={face} video={state.features.video}
+                  problem={problemText(dial, state)} onCallBack={(roomId, video) => dial.call(roomId, video)}
+                  onFriends={() => show('friends', null)}
+                  onOpen={(call) => {
+                    setJump({ roomId: call.roomId, to: call.first_seq !== null ? { seq: call.first_seq, at: call.first_at ?? call.at }
+                      : { date: new Date(call.at).toLocaleDateString('sv-SE') } })
+                    openRoom(call.roomId)
+                  }} />
+              </div>
+            )}
+            {screen === 'feed' && (
+              <div className="screen">
+                <FeedScreen state={state} profile={face} />
+              </div>
+            )}
+            {screen === 'settings' && (
+              <div className="screen">
+                <SettingsScreen state={state} tab={settingsPage} onTab={setSettingsPage} />
+              </div>
+            )}
+          </>
         )}
       </main>
+      <SleepConfirm dial={dial} state={state} />
       {visiting && scenes && (
         <SceneView scene={visiting.scene} avatar={scenes.avatar ?? null} sessionId={visiting.sessionId} base={visiting.base}
           state={state}

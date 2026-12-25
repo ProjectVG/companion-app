@@ -1,6 +1,7 @@
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
-import { CHANNEL, type CallApi, type ConvApi, type FeedApi, type ModelsApi, type OverlayApi, type StateApi, type StudyApi, type VoiceApi } from '../shared/ipc'
+import { CHANNEL, type CallApi, type ConvApi, type FeedApi, type ModelsApi, type OverlayApi, type RoomsApi, type StateApi, type StudyApi, type VoiceApi } from '../shared/ipc'
 import type { VisitApi } from '../shared/visit'
+import type { EngineDelta, EngineEvent } from '../shared/engine-types'
 
 function on<T>(channel: string, listener: (payload: T) => void): () => void {
   const wrapped = (_: IpcRendererEvent, payload: T) => listener(payload)
@@ -16,15 +17,21 @@ export const state: StateApi = {
 }
 
 export const conv: ConvApi = {
-  send: (text, messageId, channel) => ipcRenderer.invoke(CHANNEL.convSend, { text, messageId, channel }),
-  page: (limit, beforeAt) => ipcRenderer.invoke(CHANNEL.convPage, { limit, beforeAt }),
-  retry: (turnId, attempt) => ipcRenderer.invoke(CHANNEL.convRetry, { turnId, attempt }),
-  search: (query) => ipcRenderer.invoke(CHANNEL.convSearch, { query }),
-  remove: (seq) => ipcRenderer.invoke(CHANNEL.convDelete, { seq }),
-  draft: (text) => ipcRenderer.invoke(CHANNEL.convDraft, { text }),
-  seen: () => ipcRenderer.invoke(CHANNEL.convSeen),
-  onEvents: (listener) => on(CHANNEL.convEvents, listener),
-  onDelta: (listener) => on(CHANNEL.convDelta, listener),
+  send: (roomId, text, messageId, channel) => ipcRenderer.invoke(CHANNEL.convSend, { roomId, text, messageId, channel }),
+  page: (roomId, limit, beforeAt) => ipcRenderer.invoke(CHANNEL.convPage, { roomId, limit, beforeAt }),
+  retry: (roomId, turnId, attempt) => ipcRenderer.invoke(CHANNEL.convRetry, { roomId, turnId, attempt }),
+  search: (roomId, query) => ipcRenderer.invoke(CHANNEL.convSearch, { roomId, query }),
+  remove: (roomId, seq) => ipcRenderer.invoke(CHANNEL.convDelete, { roomId, seq }),
+  draft: (roomId, text) => ipcRenderer.invoke(CHANNEL.convDraft, { roomId, text }),
+  seen: (roomId) => ipcRenderer.invoke(CHANNEL.convSeen, { roomId }),
+  onEvents: (listener) => on<{ roomId: string; events: EngineEvent[] }>(CHANNEL.convEvents,
+    ({ roomId, events }) => listener(events, roomId)),
+  onDelta: (listener) => on<{ roomId: string; delta: EngineDelta }>(CHANNEL.convDelta,
+    ({ roomId, delta }) => listener(delta, roomId)),
+}
+
+export const rooms: RoomsApi = {
+  request: (request) => ipcRenderer.invoke(CHANNEL.rooms, request),
 }
 
 export const models: ModelsApi = {
@@ -67,7 +74,7 @@ export const voice: VoiceApi = {
 }
 
 export const call: CallApi = {
-  dial: (video) => ipcRenderer.invoke(CHANNEL.callDial, { video }),
+  dial: (roomId, video) => ipcRenderer.invoke(CHANNEL.callDial, { roomId, video }),
   answer: (accept) => ipcRenderer.invoke(CHANNEL.callAnswer, { accept }),
   hangup: () => ipcRenderer.invoke(CHANNEL.callHangup),
   listen: (pcm, flags) => ipcRenderer.invoke(CHANNEL.callListen, { pcm, ...flags }),

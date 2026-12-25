@@ -20,7 +20,7 @@ const out = resolve(values.out ?? 'e2e-out')
 const data = join(out, 'data')
 rmSync(data, { recursive: true, force: true })
 mkdirSync(data, { recursive: true })
-writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ onboarded: true }))
+writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ onboarded: true, doNotDisturb: true }))
 const pack = resolve(values.pack ?? join(root, '..', 'engine', 'tests', 'fixtures', 'pack'))
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 const log = []
@@ -127,7 +127,7 @@ try {
   const captionBg = await page.locator('.post-caption').first().evaluate((el) => getComputedStyle(el).backgroundColor)
   check('캡션이 사진 위 띠가 아니다(바탕 없음)', captionBg === 'rgba(0, 0, 0, 0)', captionBg)
 
-  await go('메시지'); await sleep(500); await shot('light', 'chat-empty')
+  await go('채팅'); await sleep(500); await shot('light', 'chat-empty')
   check('대화 시작 카드(맨 위)', await page.locator('[data-testid="intro"]').count() === 1)
   const box = page.getByLabel('메시지 입력')
   await box.fill('안녕, 오늘 뭐 했어?'); await box.press('Enter')
@@ -171,7 +171,7 @@ try {
     rows.scrollTop = rows.scrollHeight
   }, photoUrl)
   await sleep(300); await shot('light', 'chat-photo')
-  await go('서재'); await sleep(500); await shot('light', 'study')
+  await go('설정'); await sleep(500); await shot('light', 'settings')
   await fits('밝음 1280')
 
   // ---- 2. 변형: 폭·배율·어두움·움직임 줄이기. 화면 4개를 한 벌씩 ----
@@ -186,14 +186,14 @@ try {
     await setView(v.w, v.h, v.zoom)
     await page.emulateMedia({ colorScheme: v.dark ? 'dark' : 'light', reducedMotion: v.reduce ? 'reduce' : 'no-preference' })
     await sleep(500)
-    for (const [label, name] of [['통화', 'calls'], ['피드', 'feed'], ['메시지', 'chat'], ['서재', 'study']]) {
+    for (const [label, name] of [['통화', 'calls'], ['피드', 'feed'], ['채팅', 'chat'], ['설정', 'settings'], ['친구', 'friends']]) {
       await go(label); await sleep(500)
       if (name === 'feed') await page.locator('.post').first().scrollIntoViewIfNeeded()
       await shot(v.dir, name)
       await fits(`${v.dir} ${name}`)
     }
     if (v.reduce) {
-      await go('메시지')
+      await go('채팅')
       await page.locator('.chat').waitFor({ state: 'visible' })
       await box.fill('움직임 줄이기 확인'); await box.press('Enter')
       await page.waitForFunction(() => [...document.querySelectorAll('.line.you .bubble:not(.still)')].length > 0, null, { timeout: 5000 }).catch(() => {})
@@ -207,9 +207,10 @@ try {
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' })
   const title = () => app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('/app/')).getTitle())
-  const openSettings = async () => {
-    await go('서재')
-    await page.getByRole('tab', { name: '설정' }).click()
+  /** 캐릭터 이름은 프로필에서, 앱 이름은 설정에서 바꾼다. */
+  const openProfile = async () => {
+    await go('채팅')
+    await page.locator('.who .to-profile').click()
     await page.getByLabel('캐릭터 이름', { exact: true }).and(page.locator(':enabled')).waitFor({ timeout: 60_000 })
   }
   const rename = async (label, value) => {
@@ -219,18 +220,21 @@ try {
     return field.inputValue()
   }
   const named = async (tag) => {
-    await go('메시지'); await sleep(500)
+    await go('채팅'); await sleep(500)
+    const back = page.locator('.detail > header button[aria-label="뒤로"]')
+    if (await back.count()) await back.click()
     check(`${tag}: 머리글`, await page.locator('.who h1').textContent() === '지호')
     check(`${tag}: 말풍선 영역`, await page.locator('.messages[aria-label="지호와 나눈 메시지"]').count() === 1)
     check(`${tag}: 창 제목`, await title() === '우리 집', await title())
   }
-  await openSettings()
+  await openProfile()
   const refused = await rename('캐릭터 이름', '마르타')
   check('주변 사람 이름은 거부하고 되돌린다', refused !== '마르타'
     && await page.getByText('주변 사람 이름과 같아요').count() === 1, refused)
   await rename('캐릭터 이름', '지호')
+  await shot('light', 'profile-renamed')
+  await go('설정'); await page.getByRole('tab', { name: '일반' }).click()
   await rename('앱 이름', '우리 집')
-  await shot('light', 'study-names')
   await named('바꾼 직후')
   await shot('light', 'chat-renamed')
   await app.evaluate(({ app: a }) => a.quit()).catch(() => {})
@@ -241,21 +245,21 @@ try {
 
   // ---- 4. 기본값: 대화(메시지·음성 통화)만 보인다(docs/desktop/design/features.md) ----
   const labels = await page.locator('.rail .label').allTextContents()
-  check('레일은 메시지·통화·서재뿐', JSON.stringify(labels) === JSON.stringify(['메시지', '통화', '서재']), JSON.stringify(labels))
+  check('레일은 친구·채팅·통화·설정뿐', JSON.stringify(labels) === JSON.stringify(['친구', '채팅', '통화', '설정']), JSON.stringify(labels))
   check('머리글에 음성 통화만 있다', await page.getByRole('button', { name: '음성 통화', exact: true }).count() === 1
     && await page.getByRole('button', { name: '영상 통화' }).count() === 0)
   await shot('light', 'focus-chat')
-  await page.keyboard.press('Control+2'); await sleep(300)
+  await page.keyboard.press('Control+3'); await sleep(300)
   check('통화 화면에 영상 통화가 없다', await page.locator('.calls').count() === 1
     && await page.locator('.calls').getByText('영상 통화').count() === 0)
   await shot('light', 'focus-calls')
-  await page.keyboard.press('Control+3'); await sleep(500)
-  check('Ctrl+3은 서재', await page.locator('main header h1').textContent() === '서재')
-  for (const tab of ['캐릭터', '설정', '정보']) {
+  await page.keyboard.press('Control+4'); await sleep(500)
+  check('Ctrl+4는 설정', await page.locator('main > header h1').textContent() === '설정')
+  for (const tab of ['일반', '목소리·팩', '정보']) {
     await page.getByRole('tab', { name: tab }).click(); await sleep(400)
     const text = await page.locator('main').innerText()
-    check(`서재 ${tab}에 감춘 기능 이름이 없다`, !/같이 있기|놀러 가기|피드|SNS|새 글을|영상 통화/.test(text))
-    await shot('light', `focus-study-${tab}`)
+    check(`설정 ${tab}에 감춘 기능 이름이 없다`, !/같이 있기|놀러 가기|피드|SNS|새 글을|영상 통화/.test(text))
+    await shot('light', `focus-settings-${tab}`)
   }
   check('같이 있기 단축키를 잡지 않는다', await app.evaluate(({ globalShortcut }) =>
     ['Control+Alt+S', 'Control+Alt+H', 'Control+Alt+Space'].every((key) => !globalShortcut.isRegistered(key))))
@@ -265,12 +269,99 @@ try {
     return { feed: feed.ok, overlay: (await window.companion.state.snapshot()).data.state.overlay.open }
   })
   check('감춘 기능의 요청은 거절한다', !refusals.feed && !refusals.overlay, JSON.stringify(refusals))
-  await go('메시지')
+  await go('채팅')
   const field = page.getByLabel('메시지 입력')
   await field.fill('대화만 켠 상태에서도 답해 줘'); await field.press('Enter')
   const answered = await page.locator('.line.seoha .bubble:not(.typing)', { hasText: '대화만 켠 상태에서도' }).last()
     .waitFor({ timeout: 60_000 }).then(() => true, () => false)
   check('대화는 그대로 된다', answered)
+
+  // ---- 5. 친구가 둘(docs/desktop/design/characters.md 1·7절) ----
+  const room = (id) => page.locator(`.stack.room[data-room="c:${id}"]`)
+  const active = () => page.locator('.stack.room[data-active="true"]')
+  await go('친구'); await sleep(500)
+  const addrow = page.locator('.addrow', { hasText: '지우' })
+  await addrow.waitFor({ timeout: 60_000 })
+  // 대화 시작 카드(.intro)의 여백과 가운데 정렬이 섞이면 안 된다.
+  check('친구 추가 줄의 소개는 이름 아래 왼쪽에 붙는다', await addrow.locator('.text > span').nth(1).evaluate((el) => {
+    const style = getComputedStyle(el)
+    return style.textAlign !== 'center' && style.paddingTop === '0px' && style.marginBottom === '0px'
+  }))
+  await page.getByRole('button', { name: '지우 추가' }).click({ timeout: 60_000 })
+  await room('jiwoo').and(page.locator('[data-active="true"]')).waitFor({ timeout: 60_000 })
+  await room('jiwoo').locator('.line.seoha .bubble:not(.typing)').first().waitFor({ timeout: 60_000 })
+  check('추가한 친구의 방이 열리고 첫 인사가 온다', await page.locator('.who h1').textContent() === '지우')
+  check('사진이 없는 친구는 첫 글자와 색', await page.locator('.who .avatar[data-tone]:not([data-tone="0"])').count() === 1)
+  // 쓰던 글은 방마다 남는다.
+  await active().getByLabel('메시지 입력').fill('지우에게 쓰던 말')
+  await page.locator('.roomrow[data-room="c:liria"]').click()
+  check('다른 방의 입력칸에는 그 글이 없다', await active().getByLabel('메시지 입력').inputValue() === '')
+  await active().getByLabel('메시지 입력').fill('리리아에게 쓰던 말')
+  await page.keyboard.press('Control+Tab'); await sleep(400)
+  check('Ctrl+Tab으로 방을 옮긴다', await page.locator('.who h1').textContent() === '지우')
+  check('쓰던 글이 남는다', await active().getByLabel('메시지 입력').inputValue() === '지우에게 쓰던 말')
+  // 키보드로 목록에서 방 열기.
+  await page.locator('.roomrow[data-room="c:liria"]').focus()
+  await page.keyboard.press('Enter'); await sleep(400)
+  check('목록에서 Enter로 연다', await page.locator('.who h1').textContent() === '지호')
+  check('목록의 화면 낭독기 이름', /지우/.test(await page.locator('.roomrow[data-room="c:jiwoo"]').getAttribute('aria-label') ?? ''))
+  // 말이 있는 방에서 메뉴가 말풍선에 가리지 않고 눌린다.
+  const covered = () => page.locator('.menu [role="menuitem"], .menu button').evaluateAll((items) => items.filter((item) => {
+    const box = item.getBoundingClientRect()
+    return !item.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+  }).map((item) => item.textContent))
+  await active().getByRole('button', { name: '방 메뉴' }).click()
+  check('방 메뉴의 항목이 가려지지 않는다', (await covered()).length === 0)
+  await page.keyboard.press('Escape')
+  await page.locator('.roomrow[data-room="c:jiwoo"]').click({ button: 'right' })
+  check('채팅 목록의 오른쪽 클릭 메뉴가 가려지지 않는다', (await covered()).length === 0)
+  await page.locator('.menu-backdrop').click({ position: { x: 5, y: 5 } })
+  // 보낸 직후 방을 옮기면 답은 그 방에 온다.
+  await page.locator('.roomrow[data-room="c:jiwoo"]').click()
+  await active().getByLabel('메시지 입력').fill('지우만 받는 말')
+  await active().getByLabel('메시지 입력').press('Enter')
+  await page.locator('.roomrow[data-room="c:liria"]').click()
+  const unreadRow = page.locator('.roomrow[data-room="c:jiwoo"] .count')
+  await unreadRow.waitFor({ timeout: 60_000 })
+  check('다른 방의 답은 안 읽음으로 센다', await unreadRow.textContent() !== '0')
+  check('보던 방은 바뀌지 않는다', await page.locator('.who h1').textContent() === '지호')
+  check('답이 다른 방에 섞이지 않는다', await room('liria').getByText('지우만 받는 말').count() === 0)
+  const gap = () => room('liria').locator('.messages').evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight))
+  await sleep(1000)
+  check('돌아온 방은 끝을 보여 준다', await gap() < 8)
+  await sleep(500); await shot('light', 'two-list-and-room')
+  await page.locator('.roomrow[data-room="c:jiwoo"]').click()
+  await unreadRow.waitFor({ state: 'detached' })
+  await shot('light', 'two-room-jiwoo')
+  await go('친구'); await sleep(500); await shot('light', 'two-friends')
+  await page.locator('[data-friend="c:jiwoo"]').click(); await sleep(700); await shot('light', 'two-profile')
+  await page.getByRole('button', { name: '기억 서랍' }).click()
+  await page.getByLabel('직접 적어 넣기').fill('고수는 못 먹는다')
+  await page.getByRole('button', { name: '적기' }).click()
+  await page.getByText('직접 적음').first().waitFor({ timeout: 30_000 })
+  await shot('light', 'two-drawer')
+  check('기억은 그 친구의 것', await page.locator('.drawer').getByText('고수는 못 먹는다').count() === 1)
+  // 좁은 창: 한 칸씩, 방에 뒤로 가기.
+  await setView(420, 760)
+  await go('채팅'); await sleep(600); await shot('light', 'narrow-room')
+  check('좁은 창의 방에는 목록이 없다', !(await page.locator('.listpane').isVisible()))
+  await active().locator('header button[aria-label="목록으로"]').click(); await sleep(400); await shot('light', 'narrow-list')
+  check('뒤로 가면 목록', await page.locator('.listpane').isVisible())
+  await fits('좁은 창')
+  await setView(1280, 800)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.locator('.roomrow[data-room="c:jiwoo"]').click(); await sleep(500); await shot('dark', 'two-list-and-room')
+  await page.emulateMedia({ colorScheme: 'light' })
+  // 친구 삭제: 수를 보여 주고 지운다.
+  await page.locator('.who .to-profile').click()
+  await page.getByRole('button', { name: '친구 삭제' }).click()
+  await page.getByText(/말 \d+개와 기억 \d+개를/).waitFor({ timeout: 30_000 })
+  await shot('light', 'two-remove')
+  await page.locator('dialog').getByRole('button', { name: '친구 삭제' }).click()
+  // 지운 뒤에는 친구 화면으로 간다. 그 화면이 뜬 다음에 센다.
+  await page.locator('[data-friend="c:liria"]').waitFor({ timeout: 30_000 })
+  await page.locator('[data-friend="c:jiwoo"]').waitFor({ state: 'detached', timeout: 30_000 })
+  check('지운 친구는 목록에서 빠진다', await page.locator('[data-friend]').count() === 1)
   writeFileSync(join(out, 'checks.json'), JSON.stringify(checks, null, 1))
   console.log(`${checks.filter((c) => c.ok).length}/${checks.length} 통과`)
 } finally {

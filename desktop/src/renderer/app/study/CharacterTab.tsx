@@ -1,4 +1,4 @@
-/** 서재 > 캐릭터(screens.md 7절): 팩, 오버레이, 옷, 목소리. */
+/** 설정 > 목소리·팩(screens.md 7절): 팩, 오버레이, 옷, 목소리. */
 import type { AppInfo, MainState, StudyRequest } from '../../../shared/ipc'
 import { josa } from '../../../shared/names'
 import { useNames } from '../../shared/names'

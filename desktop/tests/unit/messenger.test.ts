@@ -59,7 +59,8 @@ describe('화면 CSS', () => {
   // 방문 장면·통화·오버레이는 자바스크립트가 정하는 변수를 쓰므로 메신저 쪽 화면만 본다.
   walk(join(renderer, 'app'))
   walk(join(renderer, 'shared', 'ui'))
-  const tokens = readFileSync(join(renderer, 'shared', 'tokens.css'), 'utf8')
+  // base.css에는 모든 창이 함께 쓰는 친구 색(--tone-*)이 있다.
+  const tokens = ['tokens.css', 'base.css'].map((name) => readFileSync(join(renderer, 'shared', name), 'utf8')).join('\n')
 
   it('쓰는 var(--토큰)이 모두 정의돼 있다(오타 방지)', () => {
     const defined = new Set([...tokens.matchAll(/(--[\w-]+)\s*:/g)].map((match) => match[1]))

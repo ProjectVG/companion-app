@@ -52,8 +52,9 @@ describe('IPC 계약', () => {
   it('빈 글과 모르는 필드는 거부한다', () => {
     const { args } = requests[CHANNEL.convSend]
     const messageId = '00000000-0000-4000-8000-000000000000'
-    expect(args.safeParse({ text: '안녕', messageId }).success).toBe(true)
-    for (const bad of [{ text: '  ', messageId }, { text: 'a', messageId, extra: 1 }, { text: 'a' }, {}, undefined]) {
+    expect(args.safeParse({ roomId: 'c:liria', text: '안녕', messageId }).success).toBe(true)
+    for (const bad of [{ roomId: 'c:liria', text: '  ', messageId }, { roomId: 'c:liria', text: 'a', messageId, extra: 1 },
+      { roomId: 'c:liria', text: 'a' }, { text: 'a', messageId }, {}, undefined]) {
       expect(args.safeParse(bad).success).toBe(false)
     }
   })
@@ -63,11 +64,12 @@ describe('서재 요청 계약', () => {
   const { args } = requests[CHANNEL.study]
 
   it('정해진 모양만 받는다', () => {
-    expect(args.safeParse({ op: 'memory.list' }).success).toBe(true)
-    expect(args.safeParse({ op: 'engine.update', changes: { proactive: { enabled: false } } }).success).toBe(true)
+    expect(args.safeParse({ op: 'memory.list', roomId: 'c:liria' }).success).toBe(true)
+    expect(args.safeParse({ op: 'engine.update', roomId: 'c:liria', changes: { proactive: { enabled: false } } }).success).toBe(true)
     expect(args.safeParse({ op: 'key.save', key: 'sk-test-not-real' }).success).toBe(true)
     for (const bad of [{ op: 'data.wipe' }, { op: 'key.save', key: 'has space in it' }, { op: 'engine.raw' },
-      { op: 'engine.update', changes: { proactive: { quiet_start: '25:00' } } }]) {
+      { op: 'engine.update', roomId: 'c:liria', changes: { proactive: { quiet_start: '25:00' } } },
+      { op: 'memory.list' }, { op: 'memory.list', roomId: 'liria' }]) {
       expect(args.safeParse(bad).success).toBe(false)
     }
   })
@@ -77,10 +79,10 @@ describe('Store', () => {
   it('바뀐 키만 rev를 올려 알린다', () => {
     const patches: Patch[] = []
     const store = new Store((patch) => patches.push(patch))
-    store.update('conversation', { lastSeq: 0 })
-    store.update('conversation', { lastSeq: 2 })
-    expect(patches).toEqual([{ rev: 1, ops: [{ op: 'replace', path: '/conversation',
-      value: { lastSeq: 2, connected: false, typing: false, unread: 0 } }] }])
+    store.update('engine', { phase: 'stopped' })
+    store.update('engine', { phase: 'ready' })
+    expect(patches).toEqual([{ rev: 1, ops: [{ op: 'replace', path: '/engine',
+      value: { phase: 'ready', memoryReady: false } }] }])
     expect(store.snapshot().rev).toBe(1)
   })
 })

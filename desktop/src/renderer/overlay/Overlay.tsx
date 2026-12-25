@@ -4,6 +4,7 @@ import type { EngineDelta, EngineEvent } from '../../shared/engine-types'
 import type { MainState, OverlayConfig, OverlayCursor } from '../../shared/ipc'
 import { Player } from '../audio/player'
 import type { AvatarRenderer } from '../character/contract'
+import { PRIMARY_ROOM, primaryRoom } from '../../shared/rooms'
 import { Director, type DirectorInput, type EffectKind } from '../character/director'
 import { partsFor } from '../character/parts'
 import { useMainState } from '../shared/useCompanion'
@@ -359,7 +360,7 @@ export function Overlay() {
   useEffect(() => {
     if (!config) return
     if (!modelUrl) {
-      setNotice('캐릭터 팩이 없어요. 서재 > 캐릭터에서 골라 주세요.')
+      setNotice('캐릭터 팩이 없어요. 설정 > 목소리·팩에서 골라 주세요.')
       setReady(true)
       return
     }
@@ -386,7 +387,7 @@ export function Overlay() {
             const hidden = !!dock && !peek
             const gaze = hidden ? null : lookAt()
             const input: DirectorInput = {
-              activity: now?.presence.current?.activity ?? 'day_off',
+              activity: (now && primaryRoom(now).presence)?.activity ?? 'day_off',
               mood: now?.overlay.mood ?? 'neutral',
               together: now?.overlay.activity ?? 'idle',
               listening: flags.current.typing || now?.call.phase === 'active',
@@ -454,8 +455,8 @@ export function Overlay() {
   }, [])
 
   // 옷과 소품.
-  const outfit = state?.overlay.outfit === 'auto' ? state.presence.current?.outfit : state?.overlay.outfit
-  const props = state?.presence.current?.props.join(',') ?? ''
+  const outfit = state?.overlay.outfit === 'auto' ? primaryRoom(state).presence?.outfit : state?.overlay.outfit
+  const props = (state && primaryRoom(state).presence)?.props.join(',') ?? ''
   const reading = state?.overlay.activity === 'focus'
   useEffect(() => {
     const map = config?.avatarMap
@@ -576,14 +577,14 @@ export function Overlay() {
 
   const submit = async (spoken?: string) => {
     const text = (spoken ?? draft).trim()
-    if (!text || !state?.conversation.connected) return
+    if (!text || !(state && primaryRoom(state).conversation.connected)) return
     const busy = flags.current.thinking || speaker.current!.speaking
     setDraft('')
     setOpen(false)
     setFollowUp(busy)
     flags.current.thinking = true
     director.current?.touch()
-    const result = await window.companion.conv!.send(text, crypto.randomUUID(), 'overlay')
+    const result = await window.companion.conv!.send(PRIMARY_ROOM, text, crypto.randomUUID(), 'overlay')
     if (!result.ok) {
       flags.current.thinking = false
       setDraft(text)
@@ -634,7 +635,7 @@ export function Overlay() {
     if (part && !stage.current?.playMotion(part)) director.current?.react(part)
   }
 
-  const connected = !!state?.conversation.connected
+  const connected = !!(state && primaryRoom(state).conversation.connected)
   const warming = connected && state?.engine.phase === 'warming'
   // 듣기 모델이 올라온 때에만 보인다.
   const canTalk = connected && !inCall && !open && state.voice.phase === 'ready' && state.voice.tier === 'full'
@@ -666,7 +667,7 @@ export function Overlay() {
             )}
           </div>
         )}
-        {!bubble && state?.conversation.typing && !state.overlay.appWatching && (
+        {!bubble && state && primaryRoom(state).conversation.typing && !state.overlay.appWatching && (
           <div className="bubble thinking" ref={bubbleBox} aria-label="생각하는 중">···</div>
         )}
       </div>
@@ -675,7 +676,7 @@ export function Overlay() {
           <div className="band" data-hit>
             <span>답을 만들지 못했어요</span>
             <button type="button" onClick={() => {
-              void window.companion.conv!.retry(failure.turnId, failure.attempt)
+              void window.companion.conv!.retry(PRIMARY_ROOM, failure.turnId, failure.attempt)
               setFailure(null)
             }}>다시 시도</button>
             {failure.needsSettings && <button type="button" onClick={() => void window.companion.overlay!.openApp()}>설정 열기</button>}
