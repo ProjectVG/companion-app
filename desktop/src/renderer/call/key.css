@@ -1,0 +1,10 @@
+/* 통화 창과 벨 창의 둥근 버튼. */
+.keys { display: flex; justify-content: center; gap: 20px; }
+.key { flex: none; width: 60px; display: grid; justify-items: center; gap: 6px; padding: 0; border: 0; background: none; font: var(--t-caption); color: var(--ink-soft); white-space: nowrap; }
+.key span { width: 56px; height: 56px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--ink);
+  background: linear-gradient(var(--over), var(--over)) var(--paper-raised); }
+.key[aria-pressed='true'] span, .key[aria-expanded='true'] span { background-color: var(--ink); border-color: var(--ink); color: var(--paper); }
+.key.end span { background-color: var(--danger-fill); border-color: transparent; }
+.key.yes span { background-color: var(--accent-fill); border-color: transparent; }
+.key:focus-visible { outline: none; }
+.key:focus-visible span { outline: 2px solid var(--accent); outline-offset: 2px; }
