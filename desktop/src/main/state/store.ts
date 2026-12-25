@@ -10,7 +10,7 @@ export const initialState = (): MainState => ({
   app: { appName: DEFAULT_APP_NAME, characterName: '', lines: EMPTY_LINES, onboarded: false, hasKey: false, model: '', notificationPreview: false, doNotDisturb: false,
     theme: 'dark', version: '', openChat: 0, feedNotification: false,
     voiceEnabled: false, voicePython: '', voiceExtraPath: '', voiceModelDir: '', voiceSpeaker: '',
-    sttModelDir: '', sttComputeType: 'int8_float16' },
+    sttEngine: 'openai', sttModelDir: '', sttComputeType: 'int8_float16' },
   engine: { phase: 'stopped', memoryReady: false, sessionEpoch: null },
   conversation: { lastSeq: 0, connected: false, typing: false, unread: 0 },
   presence: { current: null },

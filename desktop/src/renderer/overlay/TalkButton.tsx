@@ -1,6 +1,6 @@
 /** 누르고 말하기(DESK-08): 누르는 동안 듣고, 떼면 받아 적은 말을 보낸다. */
 import { useEffect, useRef, useState } from 'react'
-import type { Heard } from '../../shared/call'
+import { HEARD_ERROR_TEXT, type Heard } from '../../shared/call'
 import { openMic } from '../call/sound'
 import { Uplink } from '../call/uplink'
 
@@ -30,7 +30,11 @@ export function TalkButton({ show, micId, onStart, onText, onError }: {
       return result.data
     },
     () => ({ speaking: false, headphones: true, ptt: true }),
-    (event: Heard) => { if (event.type === 'final' && event.text) callbacks.current.onText(event.text) },
+    (event: Heard) => {
+      if (event.type !== 'final') return
+      if (event.text) callbacks.current.onText(event.text)
+      else if (event.error) callbacks.current.onError(HEARD_ERROR_TEXT[event.error])
+    },
   )
 
   const start = () => {

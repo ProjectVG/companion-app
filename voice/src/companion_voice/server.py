@@ -4,6 +4,8 @@
 - POST /v1/tts         {stream_id, text} → 프레임 조각 전송(frames.py)
 - POST /v1/tts/cancel  {stream_id} 또는 {all: true}
 - POST /v1/listen      {session, pcm(base64 16kHz PCM16), speaking?, headphones?, ptt?, end?} → {events}
+  밖에 보내 받아 적는 듣기(OpenAI)는 기다리지 않고 {"type":"pending"}을 준다. 앱이 빈 pcm으로 다시 물어
+  말한 순서대로 결과를 받는다.
 - POST /v1/listen/close {session}
 
 듣기는 설계의 WebSocket 대신 짧은 POST를 차례로 보내고 응답으로 결과를 받는다(표준 라이브러리만 쓴다).
@@ -20,6 +22,7 @@ import json
 import logging
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import frames
@@ -27,6 +30,7 @@ from .listen import Listener, recognize
 from .tts import SAMPLE_RATE
 
 MAX_BODY = 8192
+MAX_LISTEN_BODY = 96_000        # 앱이 모아 보내는 2초 PCM(64,000바이트)의 base64와 나머지
 MAX_TEXT = 120
 MAX_LISTENERS = 4
 _LOOPBACK_HOST = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", re.IGNORECASE)
@@ -45,6 +49,7 @@ class VoiceState:
     def __init__(self, tts, *, stt=None, tier="voice", free_mb=None):
         self.tts = tts
         self.stt = stt
+        self.remote = ThreadPoolExecutor(max_workers=2, thread_name_prefix="stt") if stt and stt.remote else None
         self.listeners = {}
         self.listen_lock = threading.Lock()         # 듣기 상태는 한 번에 하나씩 바꾼다.
         self.spoken = collections.deque(maxlen=4)   # 에코를 가리는 데 쓴다. 기록에는 남기지 않는다.
@@ -94,11 +99,21 @@ class VoiceState:
             self.listeners[session] = listener          # 최근에 쓴 것이 뒤로 간다.
             while len(self.listeners) > MAX_LISTENERS:
                 self.listeners.pop(next(iter(self.listeners)))
-            events, utterance = listener.feed(pcm, **flags)
+            # 빈 pcm은 받아 적기 결과만 묻는 요청이다(누르고 말하기를 새로 시작하지 않는다).
+            events, utterance = listener.feed(pcm, **flags) if pcm or flags.get("end") else ([], None)
             result = [{"type": "vad", "state": state} for state in events]
             if utterance:
-                with self.gpu_lock:
-                    result.append(recognize(self.stt, listener, utterance, list(self.spoken)))
+                echo, listener.echo_possible = listener.echo_possible, False
+                job = (self.stt, utterance, echo, list(self.spoken))
+                if self.remote:
+                    listener.pending.append(self.remote.submit(recognize, *job))
+                else:
+                    with self.gpu_lock:
+                        result.append(recognize(*job))
+            while listener.pending and listener.pending[0].done():
+                result.append(listener.pending.popleft().result())
+            if listener.pending:
+                result.append({"type": "pending"})
         return result
 
     def speak(self, stream_id, text, write):
@@ -145,7 +160,7 @@ class _Handler(BaseHTTPRequestHandler):
         except ValueError:
             length = 0
         # 본문을 남긴 채 닫으면 Windows에서 응답 대신 연결 재설정이 갈 수 있다.
-        if 0 < length <= MAX_BODY:
+        if 0 < length <= MAX_LISTEN_BODY:
             self.rfile.read(length)
         self._send(status, {"code": code})
 
@@ -184,7 +199,7 @@ class _Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = -1
-        if not 0 < length <= MAX_BODY:
+        if not 0 < length <= (MAX_LISTEN_BODY if self.path == "/v1/listen" else MAX_BODY):
             return self._reject(400, "invalid_request")
         try:
             body = json.loads(self.rfile.read(length))
@@ -295,5 +310,7 @@ class VoiceServer:
 
     def close(self):
         self.httpd.state.cancel()
+        if self.httpd.state.remote:
+            self.httpd.state.remote.shutdown(wait=False, cancel_futures=True)
         self.httpd.shutdown()
         self.httpd.server_close()

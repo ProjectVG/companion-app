@@ -6,11 +6,14 @@ FULL_MB = 5 * 1024     # 목소리 + 통화
 VOICE_MB = 3 * 1024    # 목소리만
 
 
-def tier(free_mb):
-    """full | voice | off. 잴 수 없으면(None) 막지 않고 voice로 본다."""
+def tier(free_mb, *, local_stt=True):
+    """full | voice | off. 잴 수 없으면(None) 막지 않고 voice로 본다.
+
+    듣기를 이 PC에서 돌리지 않으면(local_stt=False) 목소리를 올릴 메모리만으로 통화할 수 있다.
+    """
     if free_mb is None:
         return "voice"
-    if free_mb >= FULL_MB:
+    if free_mb >= (FULL_MB if local_stt else VOICE_MB):
         return "full"
     return "voice" if free_mb >= VOICE_MB else "off"
 
