@@ -23,9 +23,13 @@ import threading
 import time
 from pathlib import Path
 
-from .runtime import APP_VERSION, FEATURES, Companion, EchoResponder, UnconfiguredResponder
-from .search_models import (BACKENDS, DEFAULT_BACKEND, build_search_models, missing_models,
-                            resolve_backend)
+from .character import named
+from .migrate import FIRST_ID, MigrationFailed, migrate
+from .modelgate import GatedModel, ModelGate
+from .roster import Roster, templates
+from .runtime import APP_VERSION, FEATURES, EchoResponder, UnconfiguredResponder
+from .search_models import (BACKENDS, DEFAULT_BACKEND, character_embedder, missing_models,
+                            resolve_backend, shared_search_models)
 from .datadir import DataDirLocked, lock_data_dir
 from .server import CompanionServer
 from .world.dayplan import ModelPlanner
@@ -85,7 +89,7 @@ def _emit(stream, payload):
         pass
 
 
-FATAL_EXIT = {"data_locked": 3, "schema_too_new": 4}
+FATAL_EXIT = {"data_locked": 3, "schema_too_new": 4, "migration_failed": 6}
 
 
 def _fatal(protocol, code):
@@ -231,46 +235,60 @@ def main(argv=None):
         model = CodexSubscriptionModel(model=args.codex_model)
         responder = PersonaResponder(model)
     stage("locked")
-    memory_factory = warmup = None
+    # 모델 호출은 캐릭터 모두가 한 문을 지난다(characters.md 2.4절).
+    if model is not None:
+        model = GatedModel(model, ModelGate())
+        responder = PersonaResponder(model)
+    shared_embedder = reranker = warmup = None
     if model is not None:
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         from .memlab_adapter import MemlabMemory
-        from .character import default_character
         models_dir = Path(args.search_models_dir or Path(args.data_dir) / "models")
         backend = resolve_backend(args.search_backend, models_dir)
         if backend != "torch" and (missing := missing_models(backend, models_dir)):
             parser.error(f"검색 모델이 없습니다({', '.join(missing)}). "
                          "python -m companion_engine fetch-models로 먼저 만드세요")
-        embedder, reranker, warmup = build_search_models(
-            backend, Path(args.data_dir) / "memlab-cache", models_dir)
-
-        def memory_factory(clock):
-            return MemlabMemory(Path(args.data_dir) / "memory.sqlite3", clock,
-                                "default", responder=model,
-                                embedder=embedder, reranker=reranker,
-                                persona=default_character()["persona"])
+        shared_embedder, reranker, warmup = shared_search_models(backend, models_dir)
     analyzer = EventAnalyzer(model) if model is not None else None
+    planner = ModelPlanner(model) if model is not None else None
+
+    def options(character_id, folder, character):
+        """캐릭터마다 다른 것: 기억 파일과 검색 캐시. 감춰 둔 기능은 첫 캐릭터에만 둔다."""
+        first = character_id == FIRST_ID
+        extra = {"responder": responder, "analyzer": analyzer, "planner": planner,
+                 "pack_dir": args.pack if first else None,
+                 "disabled": args.disable if first else FEATURES}
+        if model is not None:
+            def memory_factory(clock):
+                return MemlabMemory(folder / "memory.sqlite3", clock, "default", responder=model,
+                                    embedder=character_embedder(shared_embedder, folder / "memlab-cache"),
+                                    reranker=reranker, persona=named(character)["persona"])
+            extra["memory_factory"] = memory_factory
+        return extra
+
     try:
-        companion = Companion(Path(args.data_dir) / "companion.sqlite3",
-                              responder=responder, analyzer=analyzer,
-                              memory_factory=memory_factory, usage_meter=usage_meter,
-                              app_version=args.app_version, first_meeting=args.managed,
-                              planner=ModelPlanner(model) if model is not None else None,
-                              pack_dir=args.pack, disabled=args.disable)
+        if migrate(args.data_dir, templates()[FIRST_ID]):
+            stage("migrated")
+        roster = Roster(args.data_dir, options, usage_meter=usage_meter, app_version=args.app_version,
+                        first_meeting=args.managed, price_model=model)
+        roster.load()
     except SchemaTooNew:
         data_lock.close()
         return _fatal(protocol, "schema_too_new")
+    except MigrationFailed:
+        data_lock.close()
+        return _fatal(protocol, "migration_failed")
     stage("opened")
     if warmup is not None:
-        companion.start_warmup(warmup)
+        roster.start_warmup(warmup)
     token = os.environ.get("COMPANION_TOKEN") or None
-    server = CompanionServer(companion, port=args.port, tick_seconds=args.tick_seconds,
+    server = CompanionServer(roster, port=args.port, tick_seconds=args.tick_seconds,
                              token=token)
     server.start()
     if args.managed:
         _emit(protocol, {"event": "listening", "port": server.httpd.server_address[1]})
         try:
-            while not companion.wait_ready(0.1):
+            while not roster.wait_ready(0.1):
                 if stdin_closed.is_set():
                     break
             if not stdin_closed.is_set():
@@ -280,7 +298,7 @@ def main(argv=None):
             pass
         finally:
             server.stop(join_timeout=1)
-            companion.close()
+            roster.close()
             data_lock.close()
             sys.stdout = protocol
         return 0
@@ -296,7 +314,7 @@ def main(argv=None):
         pass
     finally:
         server.stop()
-        companion.close()
+        roster.close()
         data_lock.close()
     return 0
 

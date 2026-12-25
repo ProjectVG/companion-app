@@ -61,6 +61,18 @@ describe('ProcessSupervisor', () => {
     expect(new Set(tokens()).size).toBe(4)
   })
 
+  it('시작할 수 없다고 알린 엔진은 저절로 다시 띄우지 않고, 다시 시도하면 띄운다', async () => {
+    const { supervisor, until, tokens } = make('fatal')
+    supervisor.start()
+    expect((await until('failed')).detail).toBe('migration_failed')
+    await new Promise((resolve) => setTimeout(resolve, 200))     // 다시 띄우기 간격(10ms)보다 길게.
+    expect(tokens()).toHaveLength(1)
+    supervisor.start()      // 화면의 "다시 시도"가 부르는 것.
+    await until('starting')
+    await until('failed')
+    expect(tokens()).toHaveLength(2)
+  })
+
   it('ready 뒤에 죽어도 다시 띄운다', async () => {
     const { supervisor, until, tokens } = make('die-after-ready')
     supervisor.start()

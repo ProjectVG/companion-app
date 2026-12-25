@@ -78,5 +78,6 @@ python -B -m unittest discover -s engine/tests -v
 
 - stdout에는 JSON 줄만 낸다: `{"event":"listening","port":N}`, 검색 모델 예열이 끝나면(성공·실패 모두) `{"event":"ready"}`. 로그와 다른 출력은 stderr로 간다.
 - stdin이 닫히면 진행 중인 쓰기를 마치고 종료 코드 0으로 끝난다. 앱이 죽어도 파이프가 닫히므로 고아 프로세스가 남지 않는다.
+- 앱이 띄운 엔진은 캐릭터를 여러 명 둔다. 주소는 `/v1/characters/<id>/…`와 `POST /v1/roster`이고 아래의 `/v1/…` 예전 주소는 한 명만 띄운 검증 화면에서만 통한다([계약](../docs/desktop/design/engine-api.md) 7절).
 - `/v1/health`의 `session_epoch`는 저장소를 새로 열 때(시작, `data.wipe`)마다 바뀐다. 클라이언트는 SSE 재연결 뒤 저장해 둔 값과 비교해 다르면 `reset`처럼 처리한다.
 - `GET /v1/events?tail=N`은 마지막 N개 이벤트 앞에서 시작한다. 재연결 때는 `Last-Event-ID`가 우선한다.

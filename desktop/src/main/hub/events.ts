@@ -98,6 +98,11 @@ export class EventHub {
     return this.call((client) => client.control(request), expected)
   }
 
+  /** 모두 지우기: 모든 캐릭터의 대화·기억과 사용 기록, 옮기기 백업까지 지운다. */
+  wipeAll(): Promise<Result<Record<string, unknown>>> {
+    return this.call((client) => client.roster({ type: 'shared.wipe', confirm: 'DELETE_ALL' }), 'shared.wiped')
+  }
+
   metrics(): Promise<unknown> {
     return this.client?.metrics().catch(() => null) ?? Promise.resolve(null)
   }

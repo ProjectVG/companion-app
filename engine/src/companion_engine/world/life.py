@@ -112,10 +112,11 @@ class DayLife:
                            if (store.get(day.isoformat()) or {}).get("status") == "planning"}
             for day in (*missed, today):
                 store.put(day.isoformat(), {"date": day.isoformat(), "status": "planning"})
+        quiet = companion.dormant()     # 오래 말이 없던 캐릭터의 하루는 모델 없이 만든다.
         plans = {}
         if missed:      # 따라잡기: 지난 날 전체를 호출 1회로 만든다.
             plans.update(self._make(missed, now.tzinfo, recent, catch_up=True,
-                                    ask=not interrupted.intersection(missed)))
+                                    ask=not quiet and not interrupted.intersection(missed)))
             # 보낼 말은 마지막 날의 1개만 남긴다(답 없이 연달아 먼저 말하지 않는다).
             for plan in plans.values():
                 plan["messages"] = []
@@ -136,10 +137,11 @@ class DayLife:
             plans[last_day]["messages"] = sample["messages"]
             if long_absence and plans[last_day]["messages"]:
                 plans[last_day]["messages"][0].update(
-                    text=dayplan.absent_message(companion.character), photo_tag=None, min_closeness=0)
+                    text=dayplan.absent_message(companion.character), photo_tag=None, min_closeness=0,
+                    absent=True)
             recent = recent + [line for plan in plans.values() for line in _lines(plan)]
         plans.update(self._make([today], now.tzinfo, recent, catch_up=False,
-                                ask=today not in interrupted))
+                                ask=not quiet and today not in interrupted))
         # 처음 켠 날은 지나간 말을 지난 말로 만들지 않는다. 오래 비웠다 돌아온 날은 인사 1개만 남긴다.
         if last is None or long_absence:
             for message in plans[today]["messages"]:
@@ -296,6 +298,13 @@ class DayLife:
     def _deliver(self, plan, message, at, *, backfilled):
         """먼저 말 걸기 규칙(꺼짐·조용한 시간·횟수·간격·답 대기)과 친밀도를 지켜 보낸다."""
         companion = self.companion
+        # 오래 비운 뒤의 한마디는 모델을 쓰지 않으므로 휴면이어도 나간다. 다만 마지막에 말한
+        # 한 명만이다. 답이 없으면 guard가 다시 보내지 못하게 한다.
+        if message.get("absent"):
+            if not companion.latest_spoken():
+                return None
+        elif companion.dormant():
+            return None
         settings = companion._settings("proactive")
         events = companion.engine.events()
         if backfilled:
@@ -311,10 +320,10 @@ class DayLife:
         if self.photos is not None:
             photo = self.photos.pick(message.get("photo_tag"), at, plan["weather"]["sky"], events)
         companion.engine.proactive_enabled = settings["enabled"]
-        sent = companion.engine.send_proactive(
+        sent = companion.send_first(at, lambda: companion.engine.send_proactive(
             f"plan:{plan['date']}", "character_life", message["text"], channel="messenger",
             at=_utc(at), backfilled=backfilled,
-            attachments=[{"type": "photo", "photo_id": photo}] if photo else None)
+            attachments=[{"type": "photo", "photo_id": photo}] if photo else None))
         if sent is None:
             return None
         companion.telemetry.record("proactive.sent", day=companion._day())

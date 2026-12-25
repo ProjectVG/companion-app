@@ -1,6 +1,6 @@
 # MIYOU 계승 (2026-12-24)
 
-**소유자 결정(2026-12-24):** 새 컨셉을 만들지 않고 이전 제품 MIYOU를 잇는다. 첫 버전의 캐릭터는 메이드 리리아 한 명이다. 이 문서가 [컨셉](concept.md)의 서하·망원동 설정과 [디자인 시스템](design-system.md) 2절의 색을 대신한다. 그 밖의 원칙(기억, 사람 같은 대화, 통화)은 그대로다.
+**소유자 결정(2026-12-24):** 새 컨셉을 만들지 않고 이전 제품 MIYOU를 잇는다. 첫 버전의 캐릭터는 메이드 리리아 한 명이다(2026-12-25부터 여러 명, [characters.md](characters.md)). 이 문서가 [컨셉](concept.md)의 서하·망원동 설정과 [디자인 시스템](design-system.md) 2절의 색을 대신한다. 그 밖의 원칙(기억, 사람 같은 대화, 통화)은 그대로다.
 
 원본은 소유자의 저장소 `MIYOU_ai-voice-chat`(c5409e6)이다: `docs/assets/readme/miyou-header-20260427.png`(고리·색·소개 문구), `templates/system/persona/maid.md`와 `common.md`(리리아의 말투), `PersonaSelector.tsx`(첫 인사).
 

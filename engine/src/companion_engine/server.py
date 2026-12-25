@@ -1,18 +1,23 @@
 """로컬 HTTP 서버(표준 라이브러리). 127.0.0.1에만 묶는다.
 
-- POST /v1/conversation : 대화 계약 v1 요청 하나 → 응답 하나
-- POST /v1/control      : 제어 API(설정·기억 통제·데이터 관리·관측)
-- GET  /v1/health       : 상태
-- GET  /v1/events       : 확정 이벤트·휘발성 초안 SSE
-- GET  /v1/metrics      : 원문 없는 최근 지연 지표
-- GET  /                : 검증용 최소 화면(M2 GUI가 아님). 토큰을 쓰면 끈다.
+캐릭터마다(docs/desktop/design/characters.md 2.3절), <base> = /v1/characters/<id>
+- POST <base>/conversation : 대화 계약 v1 요청 하나 → 응답 하나
+- POST <base>/control      : 제어 API(설정·기억 통제·데이터 관리·관측)
+- GET  <base>/events       : 확정 이벤트·휘발성 초안 SSE
+- GET  <base>/metrics      : 원문 없는 최근 지연 지표
+- GET  <base>/health       : 그 캐릭터의 상태(session_epoch)
+공용
+- POST /v1/roster          : 친구 목록·만들기·지우기·공용 설정
+- GET  /v1/health          : 엔진 상태
+CompanionServer(companion)으로 한 명만 띄우면 예전 주소(/v1/conversation 등)도 받는다(시험·검증 화면).
+- GET  /                   : 검증용 최소 화면(M2 GUI가 아님). 토큰을 쓰면 끈다.
 
 루프백에 묶어도 사용자가 연 웹페이지는 이 주소로 요청을 보낼 수 있으므로 모든 GET·POST를
 검사한다. Host는 루프백 이름이어야 하고(DNS 리바인딩), Origin이 있으면 같은 출처여야 하며,
 POST 본문은 application/json만 받는다(사전 요청 없는 교차 출처 POST 차단). token을 주면
 Authorization: Bearer가 일치해야 한다.
 
-배경 작업자가 대기 중인 턴을 처리하고 주기적으로 먼저 말 걸기 정책을 확인한다.
+캐릭터마다 배경 작업자(답하기, 분석)가 하나씩 있다. 대기 중인 턴을 처리하고 주기적으로 먼저 말 걸기 정책을 확인한다.
 창(브라우저)이 닫혀 있어도 서버가 실행 중이면 먼저 온 메시지가 로그에 남는다.
 운영 기록에는 메서드·경로·상태 코드만 남긴다(NFR-07).
 """
@@ -26,7 +31,12 @@ import time
 from urllib.parse import urlsplit, parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from .roster import Roster, SingleRoster
+
 MAX_BODY = 1_000_000
+ANALYSIS_POLL = 0.5     # 답이 확정되면 바로 깨우므로, 이 간격은 다시 대기한 작업만 본다.
+_CHARACTER_PATH = re.compile(r"/v1/characters/([a-z0-9-]{1,40})/([a-z]+)")
+_LEGACY_PATHS = {f"/v1/{name}": name for name in ("conversation", "control", "events", "metrics")}
 _LOOPBACK_HOST = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", re.IGNORECASE)
 log = logging.getLogger("companion_engine.server")
 
@@ -108,22 +118,46 @@ class _Handler(BaseHTTPRequestHandler):
             self.rfile.read(length)
         self._send(status, {"v": 1, "type": "rejected", "code": code})
 
+    def _target(self, path):
+        """(캐릭터 항목, 기능) 또는 거부 (상태, 코드)."""
+        roster = self.server.roster
+        match = _CHARACTER_PATH.fullmatch(path)
+        if match:
+            character_id, name = match.groups()
+        elif roster.legacy and path in _LEGACY_PATHS:
+            character_id, name = "liria", _LEGACY_PATHS[path]
+        else:
+            return None, (404, "not_found")
+        entry = roster.get(character_id)
+        if entry is None:
+            return None, (404, "unknown_character")
+        if entry.companion is None:
+            return None, (503, "character_unavailable")
+        return (entry, name), None
+
     def do_GET(self):
         refusal = self._refusal()
         if refusal:
             return self._reject(*refusal)
+        path = urlsplit(self.path).path
         if self.path == "/" and self.server.token is None:
-            self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
-        elif urlsplit(self.path).path == "/v1/events":
-            self._stream_events()
-        elif self.path == "/v1/metrics":
-            self._send(200, self.server.companion.pipeline_metrics())
-        elif self.path == "/v1/health":
-            self._send(200, self.server.companion.health())
+            return self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
+        if path == "/v1/health":
+            return self._send(200, self.server.roster.health())
+        target, refused = self._target(path)
+        if refused:
+            return self._send(refused[0], {"v": 1, "type": "rejected", "code": refused[1]})
+        entry, name = target
+        if name == "events":
+            self._stream_events(entry)
+        elif name == "metrics":
+            self._send(200, entry.companion.pipeline_metrics())
+        elif name == "health":
+            self._send(200, entry.companion.health())
         else:
             self._send(404, {"v": 1, "type": "rejected", "code": "not_found"})
 
-    def _stream_events(self):
+    def _stream_events(self, entry):
         """Last-Event-ID 파싱, SSE 프레이밍, keepalive만 한다. 커서·reset·초안 판정은
         Companion.open_stream이 돌려주는 EventStream의 책임이다."""
         query = parse_qs(urlsplit(self.path).query)
@@ -138,7 +172,7 @@ class _Handler(BaseHTTPRequestHandler):
                 raise ValueError()
         except ValueError:
             return self._send(400, {"type": "rejected", "code": "invalid_request"})
-        stream = self.server.companion.open_stream(cursor, tail=tail)  # 헤더보다 먼저 구독한다.
+        stream = entry.companion.open_stream(cursor, tail=tail)  # 헤더보다 먼저 구독한다.
         def send(kind, payload, event_id=None):
             frame = (f"id: {event_id}\n" if event_id is not None else "")
             frame += "event: " + kind + "\ndata: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
@@ -151,7 +185,8 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache")
             self.send_header("X-Accel-Buffering", "no")
             self.end_headers()
-            while not self.server.stopping.is_set():
+            # 지운 캐릭터의 연결은 끊는다. 다시 붙는 쪽은 새 session_epoch를 보고 처음부터 읽는다.
+            while not (self.server.stopping.is_set() or entry.retired.is_set()):
                 item = stream.next(timeout=0.2)
                 if item is None:
                     # HTTP 소켓 단절을 감지하고 중간 프록시의 유휴 종료를 방지한다.
@@ -174,11 +209,18 @@ class _Handler(BaseHTTPRequestHandler):
         refusal = self._refusal()
         if refusal:
             return self._reject(*refusal)
-        routes = {"/v1/conversation": self.server.companion.handle,
-                  "/v1/control": self.server.companion.control}
-        route = routes.get(self.path)
-        if route is None:
-            return self._reject(404, "not_found")
+        entry = name = None
+        if self.path == "/v1/roster" and not self.server.roster.legacy:
+            route = self.server.roster.handle
+        else:
+            target, refused = self._target(self.path)
+            if refused:
+                return self._reject(*refused)
+            entry, name = target
+            route = {"conversation": entry.companion.handle,
+                     "control": entry.companion.control}.get(name)
+            if route is None:
+                return self._reject(404, "not_found")
         if self.headers.get_content_type() != "application/json":
             return self._reject(415, "unsupported_media_type")
         try:
@@ -195,72 +237,101 @@ class _Handler(BaseHTTPRequestHandler):
                                     "code": "invalid_request"})
         try:
             response = route(request)
-        except Exception:  # noqa: BLE001 - 저장 실패 등: 결과 불명, 클라이언트는 재전송
-            log.warning("request failed")
+        except Exception as error:  # noqa: BLE001 - 저장 실패 등: 결과 불명, 클라이언트는 재전송
+            log.warning("request failed (%s)", type(error).__name__)
             return self._send(503, {"v": 1, "type": "error", "code": "unavailable"})
         status = 200 if response.get("type") != "rejected" else 400
         self._send(status, response)
-        if self.path == "/v1/conversation":
-            self.server.wake.set()
+        if name == "conversation":
+            entry.wake.set()
 
 
 class CompanionServer:
     def __init__(self, companion, *, host="127.0.0.1", port=8765, tick_seconds=30.0,
                  token=None):
+        """companion은 Companion 하나 또는 명단(Roster)이다."""
         if host not in ("127.0.0.1", "localhost", "::1"):
             raise ValueError("local loopback only")
         self.companion = companion
+        self.roster = companion if isinstance(companion, Roster) else SingleRoster(companion)
         self.httpd = ThreadingHTTPServer((host, port), _Handler)
-        self.httpd.companion = companion
+        self.httpd.roster = self.roster
         self.httpd.token = token or None
-        self.httpd.wake = threading.Event()
+        if self.roster.legacy:
+            self.httpd.wake = self.roster.entries()[0].wake     # 작업자를 바로 깨운다.
         self.tick_seconds = tick_seconds
         self._stop = threading.Event()
         self.httpd.stopping = self._stop
         self._threads = []
+        self._lock = threading.Lock()
+        self._started = False
 
     @property
     def address(self):
         host, port = self.httpd.server_address[:2]
         return f"http://{host}:{port}"
 
-    def _work(self):
+    def _work(self, entry):
         next_tick = 0.0
-        while not self._stop.is_set():
+        companion = entry.companion
+        while not (self._stop.is_set() or entry.retired.is_set()):
             try:
-                self.companion.advance_world(catch_up=False)    # 답에 오늘 일이 들어가도록 먼저.
-                while not self._stop.is_set() and self.companion.process_next_turn() is not None:
-                    pass
-                self.companion.process_visit()
-                self.companion.advance_feed()
-                self.companion.advance_calls()          # 30초 시한은 tick 간격보다 자주 본다.
+                companion.advance_world(catch_up=False)    # 답에 오늘 일이 들어가도록 먼저.
+                while not (self._stop.is_set() or entry.retired.is_set()) \
+                        and companion.process_next_turn() is not None:
+                    entry.analysis_wake.set()
+                companion.process_visit()
+                companion.advance_feed()
+                companion.advance_calls()          # 30초 시한은 tick 간격보다 자주 본다.
                 if time.monotonic() >= next_tick:
-                    self.companion.tick()
+                    companion.tick()
                     next_tick = time.monotonic() + self.tick_seconds
             except Exception:  # noqa: BLE001 - 작업자는 멈추지 않는다.
-                log.warning("worker iteration failed")
-            self.httpd.wake.wait(0.5)
-            self.httpd.wake.clear()
+                if not entry.retired.is_set():
+                    log.warning("worker iteration failed")
+            entry.wake.wait(0.5)
+            entry.wake.clear()
 
-    def _analyze(self):
-        while not self._stop.is_set():
+    def _analyze(self, entry):
+        while not (self._stop.is_set() or entry.retired.is_set()):
             try:
-                if self.companion.process_next_analysis() is not None:
+                if entry.companion.process_next_analysis() is not None:
                     continue
             except Exception:
-                log.warning("analysis worker iteration failed")
-            self._stop.wait(0.1)
+                if not entry.retired.is_set():
+                    log.warning("analysis worker iteration failed")
+            entry.analysis_wake.wait(ANALYSIS_POLL)
+            entry.analysis_wake.clear()
+
+    def _spawn(self, target, *args):
+        thread = threading.Thread(target=target, args=args, daemon=True)
+        thread.start()
+        self._threads.append(thread)
+
+    def _add(self, entry):
+        if entry.companion is None:
+            return
+        with self._lock:
+            self._spawn(self._work, entry)
+            self._spawn(self._analyze, entry)
+
+    def _removed(self, entry):
+        with self._lock:
+            self._threads = [thread for thread in self._threads if thread.is_alive()]
 
     def start(self):
-        for target in (self.httpd.serve_forever, self._work, self._analyze):
-            thread = threading.Thread(target=target, daemon=True)
-            thread.start()
-            self._threads.append(thread)
+        self.roster.listeners.append((self._add, self._removed))
+        self._spawn(self.httpd.serve_forever)
+        for entry in self.roster.entries():
+            self._add(entry)
 
     def stop(self, join_timeout=5):
         self._stop.set()
-        self.httpd.wake.set()
+        for entry in self.roster.entries():
+            entry.wake.set()
+            entry.analysis_wake.set()
         self.httpd.shutdown()
         self.httpd.server_close()
-        for thread in self._threads:
-            thread.join(timeout=join_timeout)
+        deadline = time.monotonic() + join_timeout
+        for thread in list(self._threads):
+            thread.join(timeout=max(0.0, deadline - time.monotonic()))

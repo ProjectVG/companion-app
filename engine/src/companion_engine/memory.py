@@ -147,6 +147,13 @@ class MemoryStore:
 
     # 열람과 검색
 
+    def add_manual(self, text, category):
+        """사용자가 직접 적은 기억. 근거 발화가 없고 정정한 값처럼 먼저 믿는다."""
+        return self._insert({"text": text, "kind": "stated", "scope": "user", "scene_id": None,
+                             "source_seqs": [], "supersedes": None, "expires_at": None,
+                             "evidence": "user_edit", "category": category,
+                             "created_by": "user_add"}, "created")
+
     def add_self(self, *, key, text, at):
         """서하 자신에게 있었던 일(L2). 대화가 아니라 근거 발화가 없다. key로 한 번만 넣는다."""
         if any(record.get("key") == key for record in self.list()):
