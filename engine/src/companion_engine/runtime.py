@@ -128,7 +128,8 @@ class Companion(VisitControls):
                  storage_factory=None, emotion_model=None, relationship_model=None,
                  proactive_policy=None, context_assembler=None, turn_stages=(), reply_stages=(),
                  first_meeting=False, rng=None, planner=None, pack_dir=None, disabled=(),
-                 shared=None, outreach=None, outreach_id=None, warmup=None, on_wipe=None):
+                 shared=None, outreach=None, outreach_id=None, warmup=None, on_wipe=None,
+                 on_forget=None):
         """memory_factory(clock) -> MemoryBackend, storage_factory(db_path) -> CompanionStorage.
 
         둘 다 주지 않으면 SQLite 파일 하나에 기본 기억(NativeMemory)을 둔다.
@@ -144,7 +145,8 @@ class Companion(VisitControls):
 
         shared(SharedSettings)·outreach(Outreach)·warmup은 캐릭터가 여럿일 때 명단(roster)이 함께 쓰는
         것이다. shared가 있으면 usage·telemetry·조용한 시간은 거기에 저장하고, 사용 기록은 이 캐릭터의
-        것이 아니므로 지우지 않는다. on_wipe는 전체 삭제 뒤에 부른다.
+        것이 아니므로 지우지 않는다. on_wipe는 전체 삭제 뒤에, on_forget은 말이나 기억을
+        지운 뒤에 부른다.
         """
         self.disabled = frozenset(disabled)
         if unknown := self.disabled - FEATURES:
@@ -172,6 +174,7 @@ class Companion(VisitControls):
         self.first_meeting = first_meeting
         self.shared, self.outreach, self.outreach_id = shared, outreach, outreach_id
         self.on_wipe = on_wipe
+        self.on_forget = on_forget
         self.availability = dict.fromkeys(_AVAILABILITY_FIELDS, False)
         self._presence_key = None
         self._drafts = {}       # (turn_id, attempt) -> 생성 중 초안 본문(끼어들기 확정용)
@@ -419,6 +422,8 @@ class Companion(VisitControls):
                                                "reply.completed")), None)
             response = self.engine.handle(request)
             if response.get("type") == "input.receipt" and response["status"] == "accepted":
+                if self.outreach is not None:
+                    self.outreach.note_input(self.outreach_id, self._now())
                 if request.get("channel") == "messenger":
                     self._pace(request["text"])
                 if last_text and last_text["type"] == "proactive.sent":
@@ -864,6 +869,10 @@ class Companion(VisitControls):
     def outreach_refusal(self, at):
         return None if self.outreach is None else self.outreach.refusal(at)
 
+    def latest_spoken(self):
+        """사용자가 가장 최근에 말한 캐릭터인지. 한 명뿐이면 언제나 참."""
+        return self.outreach is None or self.outreach.latest_spoken(self.outreach_id)
+
     def dormant(self):
         """캐릭터가 여럿일 때, 오랫동안 사용자가 말하지 않은 캐릭터인지(2.5절)."""
         if self.outreach is None:
@@ -1155,6 +1164,9 @@ class Companion(VisitControls):
                              "memory.delete", "data.wipe", "history.redact")
                 and response.get("type") != "rejected"):
             self.gate.bump_revision()
+        if (self.on_forget is not None and request_type in ("memory.delete", "history.redact")
+                and response.get("type") != "rejected"):
+            self.on_forget()
         return response
 
     def _public_settings(self):

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 from support import FakeClock
@@ -99,6 +100,8 @@ class MigrateTest(unittest.TestCase):
         for name in ("companion.sqlite3", "memory.sqlite3", "memory.sqlite3-wal", "memlab-cache"):
             self.assertFalse((root / name).exists(), name)
         self.assertTrue((root / "backup" / "before-characters" / "memory.sqlite3").is_file())
+        record = json.loads((root / "backup" / "before-characters" / "migrated.json").read_text(encoding="utf-8"))
+        self.assertTrue(datetime.fromisoformat(record["at"]).tzinfo)
 
     def test_the_fixture_keeps_memories_only_in_the_wal(self):
         alone = self.root.parent / "alone.sqlite3"
@@ -155,6 +158,8 @@ class MigrateTest(unittest.TestCase):
             holder.close()
         self.assertTrue((self.root / "memory.sqlite3").is_file())
         self.assertFalse((self.root / "characters" / "liria").exists())
+        self.assertTrue(migrate(self.root, self.persona))       # 다시 시도하면 옮긴다.
+        self.assertTrue((self.root / "characters" / "liria" / "character.json").is_file())
 
     def test_corrupt_data_is_left_in_place(self):
         (self.root / "companion.sqlite3").write_bytes(b"not a database" * 100)

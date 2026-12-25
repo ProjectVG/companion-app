@@ -15,9 +15,10 @@ import { useReveal } from './useReveal'
 
 const PAGE = 100
 
-/** 다시 켜도 소용없는 시작 실패(E13). 나머지는 "(이름)을 부르지 못했어요"와 다시 시도. */
+/** 원인을 알려 줄 수 있는 시작 실패(E13). 나머지는 "(이름)을 부르지 못했어요". 새 버전이 필요한 것 말고는 다시 시도. */
 const ENGINE_FAILURES: Record<string, string> = {
   schema_too_new: '더 새 버전의 앱이 만든 데이터예요. 새 버전을 설치해 주세요.',
+  migration_failed: '예전 대화를 옮기지 못했어요. 원래 대화는 그대로 있어요.',
 }
 
 const FAILURES: Record<string, string> = {

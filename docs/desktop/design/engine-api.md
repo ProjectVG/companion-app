@@ -224,7 +224,7 @@
 | `roster.add` | `template` 또는 `profile` 하나만 | `roster.added{id}` |
 | `roster.get` | `id` | `roster.character{id, name, profile, counts:{messages, memories}, has_photo, history}` |
 | `roster.update` | `id`, `changes`(항목, 비우려면 null) | `roster.updated{id}` |
-| `roster.revert` | `id` | `roster.updated{id}`. 이름은 되돌리지 않는다 |
+| `roster.revert` | `id` | `roster.updated{id}`. `profile`만 되돌린다(바탕과 이름은 그대로) |
 | `roster.remove` | `id`, `confirm:"DELETE"` | `roster.removed{id}` |
 | `shared.get` | | `shared.state{usage, telemetry, quiet, my_name}` |
 | `shared.update` | `changes:{my_name}`(30자) | `shared.state` |
@@ -244,5 +244,6 @@
 
 ### 실행
 
-- 옮기기에 실패하면 stdout `{"event":"fatal","code":"migration_failed"}`, 종료 코드 6. 원본은 그대로다.
+- 옮기기에 실패하면 stdout `{"event":"fatal","code":"migration_failed"}`, 종료 코드 6. 원본은 그대로이고 다시 켜면 다시 옮긴다.
+- 옮기기 백업(`backup/before-characters*`)은 14일 뒤 켤 때, 또는 리리아의 `memory.delete`·`history.redact`가 성공하면 지운다.
 - 데이터는 `<data-dir>/characters/<id>/`에 있다. `--pack`과 `--disable`은 리리아에게만 적용하고 다른 캐릭터에서는 감춘 기능을 모두 끈다.

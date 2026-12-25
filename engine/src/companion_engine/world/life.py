@@ -137,7 +137,8 @@ class DayLife:
             plans[last_day]["messages"] = sample["messages"]
             if long_absence and plans[last_day]["messages"]:
                 plans[last_day]["messages"][0].update(
-                    text=dayplan.absent_message(companion.character), photo_tag=None, min_closeness=0)
+                    text=dayplan.absent_message(companion.character), photo_tag=None, min_closeness=0,
+                    absent=True)
             recent = recent + [line for plan in plans.values() for line in _lines(plan)]
         plans.update(self._make([today], now.tzinfo, recent, catch_up=False,
                                 ask=not quiet and today not in interrupted))
@@ -297,7 +298,12 @@ class DayLife:
     def _deliver(self, plan, message, at, *, backfilled):
         """먼저 말 걸기 규칙(꺼짐·조용한 시간·횟수·간격·답 대기)과 친밀도를 지켜 보낸다."""
         companion = self.companion
-        if companion.dormant():
+        # 오래 비운 뒤의 한마디는 모델을 쓰지 않으므로 휴면이어도 나간다. 다만 마지막에 말한
+        # 한 명만이다. 답이 없으면 guard가 다시 보내지 못하게 한다.
+        if message.get("absent"):
+            if not companion.latest_spoken():
+                return None
+        elif companion.dormant():
             return None
         settings = companion._settings("proactive")
         events = companion.engine.events()

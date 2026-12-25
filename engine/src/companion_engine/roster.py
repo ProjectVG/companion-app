@@ -16,10 +16,12 @@ from pathlib import Path
 
 from . import character as character_model
 from . import profile as profiles
-from .migrate import CACHE, FIRST_ID, backup_leftovers
+from .migrate import CACHE, FIRST_ID, backup_leftovers, expire_backups
+from .persona_prompt import character_prompt
 from .runtime import Companion, _local_now
 from .shared import MY_NAME_MAX, SHARED_FILE, Outreach, SharedSettings, Warmup, write_json
 from .store import SchemaTooNew
+from .world import Routine
 
 log = logging.getLogger("companion_engine.roster")
 
@@ -39,7 +41,11 @@ def templates():
     for path in sorted(character_model.PERSONA_PATH.parent.glob("*.json")):
         if path.name == "SOURCE.json":
             continue
-        persona = json.loads(path.read_text(encoding="utf-8-sig"))
+        try:
+            persona = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):       # 깨진 원본 하나 때문에 멈추지 않는다.
+            log.warning("a character template cannot be read")
+            continue
         if valid_id(persona.get("id")):
             found[persona["id"]] = persona
     override = os.environ.get(character_model.PERSONA_ENV)
@@ -51,6 +57,11 @@ def templates():
 def read_character(character_id, folder):
     """character.json → (저장한 내용, Companion에 줄 캐릭터). 깨졌으면 예외."""
     stored = json.loads((folder / "character.json").read_text(encoding="utf-8-sig"))
+    return stored, build_character(character_id, stored)
+
+
+def build_character(character_id, stored):
+    """저장한 내용(바탕 + 사용자가 적은 profile)으로 Companion에 줄 캐릭터를 만든다."""
     base = stored
     if character_id == FIRST_ID and os.environ.get(character_model.PERSONA_ENV):
         base = {**templates()[FIRST_ID], "profile": stored.get("profile")}
@@ -59,7 +70,31 @@ def read_character(character_id, folder):
     built = deepcopy(character_model.DEFAULT_CHARACTER)
     built.update(name=persona["name"], version=persona["version"], persona=persona)
     character_model.named(built)        # 채우지 못하는 표식은 여기서 드러난다.
-    return stored, built
+    return built
+
+
+def _check_base(character):
+    """새 원본을 저장하기 전 확인. 엔진은 깨진 일과표를 조용히 끄므로 여기서 걸러야 한다."""
+    core = character["persona"].get("core")
+    if not isinstance(core, list) or not core or not all(isinstance(line, str) for line in core):
+        raise ValueError("core")
+    character_prompt(character_model.named(character))
+    if character["persona"].get("life"):
+        Routine(character["persona"]["life"])
+
+
+def _bases(character_id, folder):
+    """열어 볼 저장 내용 [(내용, 새로 저장할지)]. 설치본의 원본이 바뀌었으면 새 바탕이 먼저다.
+
+    사용자가 고친 것은 profile에 따로 있으므로 바탕만 바꾼다. 새 바탕으로 열지 못하면 옛것을 쓴다.
+    """
+    stored = json.loads((folder / "character.json").read_text(encoding="utf-8-sig"))
+    found = [(stored, False)]
+    fresh = templates().get(character_id)
+    if fresh and fresh.get("id") == stored.get("id") and fresh.get("version") != stored.get("version"):
+        kept = {"profile": stored["profile"]} if "profile" in stored else {}
+        found.insert(0, ({**fresh, **kept}, True))
+    return found
 
 
 class Entry:
@@ -143,6 +178,9 @@ class Roster:
                     self._open(folder.name)
             if first_run:
                 self.shared.save()      # 마지막에 쓴다. 중간에 꺼지면 첫 실행을 다시 한다.
+            first = self._entries.get(FIRST_ID)
+            if first is not None and first.companion is not None:    # 열리지 않으면 백업을 지키고 있는다.
+                expire_backups(self.root, self.clock())
 
     def close(self):
         with self._lock:
@@ -152,22 +190,42 @@ class Roster:
     def _open(self, character_id):
         entry = Entry(character_id, self.home / character_id)
         try:
-            _, character = read_character(character_id, entry.folder)
-            extra = self.options(character_id, entry.folder, character)
-            entry.companion = Companion(
-                entry.folder / "companion.sqlite3", character=character, clock=self.clock,
-                usage_meter=self.usage_meter, first_meeting=self.first_meeting,
-                shared=self.shared, outreach=self.outreach, outreach_id=character_id,
-                warmup=self.warmup, on_wipe=lambda: self._wiped(character_id),
-                **({"app_version": self.app_version} if self.app_version else {}), **extra)
+            bases = _bases(character_id, entry.folder)
+            for stored, refreshed in bases:
+                try:
+                    character = build_character(character_id, stored)
+                    if refreshed:
+                        _check_base(character)
+                    entry.companion = self._companion(entry, character)
+                except SchemaTooNew:
+                    raise               # 앱이 "새 버전의 데이터"라고 알려야 한다(E13).
+                except Exception as error:  # noqa: BLE001
+                    if not refreshed:
+                        raise
+                    log.warning("new character base cannot be used (%s)", type(error).__name__)
+                    continue
+                if refreshed:
+                    write_json(entry.folder / "character.json", stored)
+                break
         except SchemaTooNew:
-            raise                       # 앱이 "새 버전의 데이터"라고 알려야 한다(E13).
+            raise
         except Exception as error:  # noqa: BLE001 - 한 명이 깨져도 나머지는 연다.
             log.warning("character cannot be opened (%s)", type(error).__name__)
         self._entries[character_id] = entry
         for added, _ in self.listeners:
             added(entry)
         return entry
+
+    def _companion(self, entry, character):
+        character_id = entry.id
+        extra = self.options(character_id, entry.folder, character)
+        return Companion(
+            entry.folder / "companion.sqlite3", character=character, clock=self.clock,
+            usage_meter=self.usage_meter, first_meeting=self.first_meeting,
+            shared=self.shared, outreach=self.outreach, outreach_id=character_id,
+            warmup=self.warmup, on_wipe=lambda: self._wiped(character_id),
+            on_forget=lambda: self._forgot(character_id),
+            **({"app_version": self.app_version} if self.app_version else {}), **extra)
 
     def _retire(self, entry):
         entry.retired.set()
@@ -228,6 +286,12 @@ class Roster:
         if character_id == FIRST_ID:
             backup_leftovers(self.root)
             shutil.rmtree(self.root / "backup", ignore_errors=True)
+
+    def _forgot(self, character_id):
+        """말이나 기억을 지웠다. "완전히 지움"이 먼저이므로 옮기기 백업도 바로 지운다."""
+        if character_id == FIRST_ID:
+            backup_leftovers(self.root)
+            expire_backups(self.root, self.clock(), everything=True)
 
     # 만들기·저장
 
@@ -293,7 +357,14 @@ class Roster:
         versions = sorted((entry.folder / "history").glob("*.json"))
         if not versions:
             raise profiles.ProfileError("no_history")
-        os.replace(versions[-1], entry.folder / "character.json")
+        # 사용자가 적은 것만 되돌린다. 바탕은 그동안 새 원본으로 바뀌었을 수 있다.
+        previous = json.loads(versions[-1].read_text(encoding="utf-8-sig"))
+        current, _ = read_character(entry.id, entry.folder)
+        restored = {key: value for key, value in current.items() if key != "profile"}
+        if "profile" in previous:
+            restored["profile"] = previous["profile"]
+        write_json(entry.folder / "character.json", restored)
+        versions[-1].unlink()
         self._reload(entry)
 
     # 지우기

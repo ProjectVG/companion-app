@@ -6,6 +6,10 @@ const mode = process.env.MODE ?? 'ok'
 const emit = (value) => process.stdout.write(JSON.stringify(value) + '\n')
 if (process.env.MARK) appendFileSync(process.env.MARK, `${process.env.COMPANION_TOKEN}\n`)
 if (mode === 'crash') process.exit(7)
+if (mode === 'fatal') {
+  emit({ event: 'fatal', code: 'migration_failed' })
+  process.exit(6)
+}
 process.stdout.write('라이브러리 잡음\n')
 if (mode !== 'silent') emit({ event: 'listening', port: 4321 })
 if (mode === 'ok' || mode === 'stubborn') emit({ event: 'ready' })

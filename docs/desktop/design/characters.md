@@ -68,7 +68,7 @@ engine/
 1. `characters/liria/`가 이미 완성됐으면 끝낸다. 완성 표시는 마지막에 쓰는 `character.json`이다.
 2. 두 DB를 각각 열어 `wal_checkpoint(TRUNCATE)`를 하고 닫는다. **실측에서 `memory.sqlite3`은 4KB, `-wal`이 531KB였다. 본 파일만 옮기면 기억이 사라진다.** 체크포인트가 끝나지 않으면 옮기지 않고 `migration_failed`로 멈춘다.
 3. SQLite 백업 API로 `characters/liria/`에 복사하고, `integrity_check`와 이벤트·기억 개수를 원본과 비교한다.
-4. 리리아의 `character.json`을 쓴다. 원본은 `backup/before-characters/`로 옮긴다. "모두 지우기"는 이 백업도 지운다.
+4. 리리아의 `character.json`을 쓴다. 원본은 `backup/before-characters/`로 옮긴다. "모두 지우기"는 이 백업도 지운다. 백업의 수명은 10절.
 
 중간에 꺼지면 다음에 켤 때 1번부터 다시 한다. 복사하다 만 폴더는 지우고 다시 만든다(원본이 아직 제자리에 있을 때만). 공용으로 올라가는 설정(`usage`, `telemetry`, 조용한 시간)은 리리아의 값을 `shared.json`의 첫 값으로 쓴다.
 
@@ -360,15 +360,20 @@ engine/
 - `GET /v1/characters/<id>/health`. 이어받기 확인(`session_epoch`)이 캐릭터마다 달라서 필요하다.
 - 앱의 "모두 지우기"는 `data.wipe` 대신 `shared.wipe`를 부른다. `data.wipe`만 부르면 다른 캐릭터와 옮기기 백업에 대화가 남는다.
 - 리리아의 `data.wipe`(대화 새로 시작)와 친구 삭제는 `backup/`도 지운다.
+- 옮기기 실패(`migration_failed`)는 앱이 "예전 대화를 옮기지 못했어요. 원래 대화는 그대로 있어요."와 "다시 시도"를 보여 준다. 저절로 다시 띄우지 않는다.
 - 옮기기는 `characters/.migrating-liria`에서 만든 뒤 이름을 바꾼다. 옮긴 뒤 옛 버전이 최상위에 다시 만든 DB는 합치지 않고 `backup/before-characters-N/`으로 보낸다.
 - `shared.update`는 `my_name`만 받는다. 상한·관측·조용한 시간은 지금 화면이 쓰는 `settings.update`가 검사해 `shared.json`에 저장한다.
 - 다른 캐릭터와 통화 중에 통화를 시작하면 `call_busy`.
 
-**설계와 다르게 둔 것, 다음 단계에서 정할 것**
+**검토에서 정한 것**
 
-- 기억 하나 지우기(`memory.delete`, `history.redact`)는 `backup/before-characters/`에 닿지 않는다. 백업을 언제 버릴지 정해야 한다.
-- 7일 무응답 규칙 때문에 오래 비운 뒤의 "살아 있지?"(R2)가 더는 나가지 않는다.
-- 준비된 캐릭터는 추가할 때 복사하므로(2.1절), 앱이 `liria.json`을 고쳐도 이미 쓰는 사람에게는 반영되지 않는다.
+- **옮기기 백업의 수명:** `backup/before-characters*`는 옮긴 지 14일이 지나면 엔진이 켜질 때 지운다. 날짜는 옮길 때 쓴 `migrated.json`을 본다(기록이 없으면 처음 본 때부터 센다). 리리아에서 `memory.delete`나 `history.redact`가 성공하면 바로 지운다. `characters/liria`가 열리지 않으면 지우지 않는다.
+- **오래 비운 뒤의 "살아 있지?":** 모델을 쓰지 않는 문장이라 7일 휴면 규칙의 예외다. 사용자가 가장 최근에 말한 캐릭터 한 명만 보내고, 공용 하루 한도와 간격을 지킨다. 답이 없으면 다시 보내지 않는다.
+- **준비된 캐릭터의 원본 갱신:** 켤 때 설치본의 같은 id 원본 `version`이 저장된 바탕과 다르면 바탕만 바꾸고 `profile`은 그대로 둔다. 새 원본의 핵심 문장·프롬프트·일과표가 깨졌거나 열리지 않으면 옛 바탕을 계속 쓴다. 그래서 **원본을 고치면 `version`을 올려야 한다.** `roster.revert`는 `profile`만 되돌린다.
+
+**다음 단계에서 정할 것**
+
+- 저장 형식을 올리기 전에 만드는 `backup/<날짜>.sqlite3`(E13)는 항목 하나 지우기가 닿지 않고 저절로 지워지지도 않는다. S1 전부터 있던 동작이다.
 - 4.1절 항목을 페르소나로 바꾸는 방법(`profile.py`)은 S1의 임시 규칙이다. 관계·호칭·나이·직업은 핵심 뒤에 덧붙이고 "아래가 위와 다르면 아래를 따른다"고 적는다. S3에서 화면과 함께 다시 정한다.
 - 기억 검색 캐시(`memlab-cache`)는 지금 앱에서 파일로 저장되는 일이 없다. 폴더는 캐릭터마다 나눠 두었다.
 

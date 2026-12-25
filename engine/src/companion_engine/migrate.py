@@ -1,7 +1,7 @@
 """한 명짜리 데이터를 characters/liria/로 옮긴다(docs/desktop/design/characters.md 2.2절).
 
 엔진이 데이터 폴더 잠금을 잡은 뒤, 저장소를 열기 전에 부른다. 어느 단계에서 꺼져도 다시 부르면
-이어진다. 원본은 지우지 않고 backup/before-characters/로 옮긴다.
+이어진다. 원본은 backup/before-characters/로 옮기고 14일 뒤 지운다(expire_backups).
 
 - 복사는 characters/.migrating-liria/에 한다. 다 확인하고 character.json을 쓴 뒤 이름을 한 번에
   바꾼다. 그래서 characters/liria/는 완성된 것만 있고, 복사하다 만 폴더는 언제나 지워도 된다.
@@ -13,6 +13,7 @@ import logging
 import os
 import shutil
 import sqlite3
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from .shared import SHARED_FILE, write_json
@@ -25,6 +26,8 @@ DATABASES = ("companion.sqlite3", "memory.sqlite3")
 _SIDECARS = ("", "-wal", "-shm", "-journal")
 CACHE = "memlab-cache"
 BACKUP = Path("backup") / "before-characters"
+BACKUP_RECORD = "migrated.json"         # 언제 옮겼는지. 파일 시각은 복사·복원하면 바뀐다.
+BACKUP_KEEP = timedelta(days=14)
 
 
 class MigrationFailed(RuntimeError):
@@ -93,18 +96,37 @@ def _shared_from(path):
     return values
 
 
-def backup_leftovers(root):
-    """옮긴 뒤 data 폴더에 남은 옛 파일을 백업으로 치운다. 같은 이름이 있으면 덮지 않고 새 폴더에 둔다."""
+def _record(folder, now):
+    write_json(folder / BACKUP_RECORD, {"at": now.isoformat()})
+
+
+def backup_leftovers(root, now=None):
+    """옮긴 뒤 data 폴더에 남은 옛 파일을 백업으로 치운다. 이미 백업이 있으면 새 폴더에 둔다."""
     found = _leftovers(root)
     if not found:
         return
     target, number = root / BACKUP, 1
-    while any((target / path.name).exists() for path in found):
+    while target.exists():
         number += 1
         target = root / f"{BACKUP}-{number}"
-    target.mkdir(parents=True, exist_ok=True)
+    target.mkdir(parents=True)
+    _record(target, now or datetime.now().astimezone())
     for path in found:
         os.replace(path, target / path.name)
+
+
+def expire_backups(root, now, *, everything=False):
+    """옮기기 백업(before-characters*)을 14일 뒤에 지운다. everything이면 바로 지운다."""
+    for folder in root.glob(f"{BACKUP.as_posix()}*"):
+        if not everything:
+            try:
+                record = json.loads((folder / BACKUP_RECORD).read_text(encoding="utf-8"))
+                if now - datetime.fromisoformat(record["at"]) < BACKUP_KEEP:
+                    continue
+            except (OSError, ValueError, KeyError, TypeError):
+                _record(folder, now)        # 기록이 없으면 지금부터 센다.
+                continue
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def migrate(data_dir, persona, *, step=lambda name: None):

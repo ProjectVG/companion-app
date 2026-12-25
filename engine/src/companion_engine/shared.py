@@ -124,22 +124,38 @@ class Outreach:
         self._lock = threading.RLock()
         self._sent = []             # [(시각, 캐릭터)]
         self._calls = {}            # 캐릭터 -> "ringing" | "active"
+        self._spoke = {}            # 캐릭터 -> 사용자가 마지막으로 말한 시각
 
     def seed(self, character, events):
         with self._lock:
             self._sent = [item for item in self._sent if item[1] != character]
             self._sent += [(datetime.fromisoformat(e["at"]), character)
                            for e in events if counts_as_contact(e)]
+            self._spoke.pop(character, None)
+            said = next((e for e in reversed(events) if e["type"] == "input.accepted"), None)
+            if said is not None:
+                self._spoke[character] = datetime.fromisoformat(said["at"])
+
+    def note_input(self, character, at):
+        with self._lock:
+            self._spoke[character] = at
+
+    def latest_spoken(self, character):
+        """사용자가 가장 최근에 말한 캐릭터인지."""
+        with self._lock:
+            return character in self._spoke and self._spoke[character] == max(self._spoke.values())
 
     def forget(self, character):
         """지운 캐릭터의 통화 상태를 푼다. 오늘 이미 보낸 횟수는 남긴다."""
         with self._lock:
             self._calls.pop(character, None)
+            self._spoke.pop(character, None)
 
     def reset(self):
         with self._lock:
             self._sent.clear()
             self._calls.clear()
+            self._spoke.clear()
 
     def refusal(self, at):
         """at에 누구든 먼저 연락하면 안 되는 이유 코드. 괜찮으면 None."""
