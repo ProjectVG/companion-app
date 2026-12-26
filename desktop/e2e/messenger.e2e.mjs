@@ -458,7 +458,8 @@ try {
         await page.locator('.chat').waitFor({ state: 'visible' })
         await box.fill('움직임 줄이기 확인'); await box.press('Enter')
         await page.waitForFunction(() => [...document.querySelectorAll('.line.you .bubble:not(.still)')].length > 0, null, { timeout: 5000 }).catch(() => {})
-        const names = await page.locator('.line.you .bubble:not(.still)').evaluateAll((els) => els.map((el) => getComputedStyle(el).animationName))
+        // 고르기와 읽기를 한 번에 한다. 따로 하면 그 사이에 다시 그려져 떨어져 나간 말풍선을 읽는다(값이 빈 문자열).
+        const names = await page.evaluate(() => [...document.querySelectorAll('.line.you .bubble:not(.still)')].map((el) => getComputedStyle(el).animationName))
         check('움직임 줄이기: 말풍선은 투명도만(fade)', names.length > 0 && names.every((n) => n === 'fade' || n === 'none'), JSON.stringify(names))
       }
     }
