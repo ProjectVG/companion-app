@@ -1,9 +1,8 @@
 /** 사진 크게 보기(screens.md 2절): Esc로 닫고 좌우 화살표로 넘긴다. 저장 단추는 없다. */
 import { useEffect, useRef } from 'react'
-import type { PackPhoto } from '../../../shared/ipc'
 
 export function PhotoViewer({ photos, index, onIndex, onClose }: {
-  photos: PackPhoto[]
+  photos: { url: string; desc: string }[]
   index: number
   onIndex: (index: number) => void
   onClose: () => void

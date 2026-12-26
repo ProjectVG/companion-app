@@ -19,6 +19,8 @@ export interface ChatMessage {
   place?: string
   /** 사진 말풍선이면 팩의 사진 id(text는 비어 있다). */
   photoId?: string
+  /** 사용자가 보낸 사진 묶음(text는 비어 있다). 설명은 답한 뒤에 붙는다. */
+  images?: { id: string; description?: string }[]
   /** 통화에서 오간 말. 통화 줄을 펼쳐야 보인다. */
   call?: boolean
 }
@@ -36,6 +38,7 @@ export interface CallRecord {
 export interface OutgoingMessage {
   id: string
   text: string
+  photos?: { id: string; bytes: Uint8Array; url: string; name: string }[]
   at: string
   failed: boolean
 }
@@ -70,7 +73,11 @@ export function mergeEvents(previous: EngineEvent[], fresh: EngineEvent[]): Engi
     const target = bySeq.get(event.target_seq)
     if (!target) continue
     if (event.type === 'history.redacted') {
-      bySeq.set(target.seq, { ...target, text: undefined, messages: undefined, redacted: true })
+      bySeq.set(target.seq, { ...target, text: undefined, messages: undefined, images: undefined, redacted: true })
+    } else if (event.type === 'image.described' && !target.redacted && event.images?.length) {
+      const described = new Map(event.images.map((image) => [image.id, image.description]))
+      bySeq.set(target.seq, { ...target,
+        images: target.images?.map((image) => ({ ...image, description: described.get(image.id) ?? image.description })) })
     } else if (event.type === 'reply.truncated') {
       bySeq.set(target.seq, truncate(target, event.message_index ?? 0, event.chars ?? 0))
     }
@@ -102,7 +109,11 @@ export function toMessages(events: EngineEvent[]): ChatMessage[] {
       ...(event.channel === 'visit' ? { channel: 'visit', ...(place ? { place } : {}) } : {}) } as const
     const id = event.message_id ?? ''
     const unread = from === 'you' && event.channel === 'messenger' && !read.has(id) && !answered.has(id)
-    const parts = !base.redacted && event.messages ? event.messages.map((part) => part.text) : [event.text ?? '']
+    const images = !base.redacted && from === 'you' && event.images?.length ? event.images : null
+    // 사진은 글 위의 말풍선 하나다. 사진만 보냈으면 글 말풍선은 없다.
+    if (images) messages.push({ ...base, key: `${event.seq}:images`, text: '', unread, images })
+    const parts = !base.redacted && event.messages ? event.messages.map((part) => part.text)
+      : images && !event.text ? [] : [event.text ?? '']
     parts.forEach((text, index) => messages.push({ ...base, key: `${event.seq}:${index}`, text, unread }))
     if (!base.redacted) {
       for (const item of event.attachments ?? []) {
