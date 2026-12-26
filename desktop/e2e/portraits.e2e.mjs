@@ -52,7 +52,8 @@ async function launch() {
     globalThis.__images = []
     globalThis.__imageReply = null
     globalThis.__imageFetch = async (url, init) => {
-      globalThis.__images.push({ url, body: JSON.parse(init.body) })
+      const { 'image[]': _, ...body } = Object.fromEntries(init.body)
+      globalThis.__images.push({ url, body, refs: init.body.getAll('image[]').map((file) => file.size) })
       const reply = globalThis.__imageReply
       if (reply === 'offline') throw new TypeError('fetch failed')
       if (reply) return new Response(JSON.stringify({ error: reply.error }), { status: reply.status })
@@ -132,6 +133,8 @@ try {
   check('정한 모델, 품질, 크기', first.body.model === 'gpt-image-2.5-flare' && first.body.quality === 'medium' && first.body.size === '816x816', JSON.stringify(first.body))
   const appearance = JSON.parse(readFileSync(join(root, '..', 'engine', 'characters', 'liria.json'), 'utf8')).appearance
   check('캐릭터의 외모를 보낸다', first.body.prompt.includes(appearance))
+  const art = (...path) => readFileSync(join(root, 'art', ...path)).length
+  check('기준 얼굴과 화풍 그림을 차례로 보낸다', first.refs.join() === [art('characters', 'liria.jpg'), art('style.jpg')].join(), first.refs.join())
 
   // 2. 친구 추가: 안내, 한 번 생성, 목록과 방에 보인다. 대화 글은 보내지 않는다.
   const input = page.locator('.room[data-active="true"] textarea')

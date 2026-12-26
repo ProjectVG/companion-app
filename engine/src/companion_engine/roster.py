@@ -504,7 +504,8 @@ class Roster:
         traits = [item.get("trait", "") if isinstance(item, dict) else item for item in persona.get("personality") or []]
         intro = (persona.get("lines") or {}).get("intro", "")
         return {"type": "roster.portrait", "id": entry.id, "subject": {
-            "appearance": str(persona.get("appearance") or ""), "age": (stored.get("profile") or {}).get("age"),
+            "appearance": str(persona.get("appearance") or ""), "outfit": str(persona.get("outfit") or ""),
+            "base": str(persona.get("portrait_base") or ""), "age": (stored.get("profile") or {}).get("age"),
             "personality": [str(trait) for trait in traits if trait], "intro": intro.replace("{name}", ""),
             "mood": _mood(persona.get("mood"))}}
 

@@ -1,10 +1,10 @@
 // 그림 입력 요금 재기(docs/desktop/design/images.md 6절). 소유자가 자기 키로 한 번 돌린다. 요금이 청구된다.
 //   $env:OPENAI_API_KEY="..."; npx electron scripts/measure-image-cost.mjs
-// - 프로필 한 장을 만들고, 그 그림(앱처럼 512 JPEG)을 기준 얼굴로 selfie 한 장을 편집한다.
+// - 앱에 담긴 화풍 그림과 기준 얼굴로 프로필 한 장, selfie 한 장을 만든다.
 // - 두 그림과 토큰 수, 어림 요금을 저장소 밖 폴더에 남긴다. 키는 환경 변수에서만 읽고 출력하지 않는다.
 // - 보내는 것은 준비된 캐릭터(리리아)의 설정과 정해 둔 장면 한 문장뿐이다.
-// 앱의 코드를 그대로 쓰고 nativeImage가 필요해서 Electron으로 돈다. 창은 열지 않는다.
-import { app, nativeImage } from 'electron'
+// 앱의 코드를 그대로 쓰려고 Electron으로 돈다. 창은 열지 않는다.
+import { app } from 'electron'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
@@ -26,7 +26,8 @@ async function main() {
   const { openAiImages, imageUsd } = await load('provider')
   const { recipe, pickVariation, PURPOSES } = await load('recipe')
   const character = JSON.parse(readFileSync(join(repo, 'engine', 'characters', 'liria.json'), 'utf8'))
-  const subject = { appearance: character.appearance, age: null, personality: [], intro: '', mood: character.mood }
+  const art = (...path) => readFileSync(join(repo, 'desktop', 'art', ...path))
+  const subject = { appearance: character.appearance, outfit: character.outfit, age: null, personality: [], intro: '', mood: character.mood }
   const provider = openAiImages((url, init) => fetch(url, init))
   mkdirSync(out, { recursive: true })
   const results = []
@@ -34,7 +35,7 @@ async function main() {
 
   async function make(name, purpose, materials) {
     const variation = pickVariation(PURPOSES[purpose].vary, subject.mood)
-    const order = recipe(purpose, { subject, variation, ...materials })
+    const order = recipe(purpose, { subject, variation, style: art('style.jpg'), ...materials })
     console.log(`${name}: 만드는 중이에요(1~2분 걸릴 수 있어요)…`)
     const { image, usage } = await provider.generate(order, { key, signal: new AbortController().signal })
     writeFileSync(join(out, `${name}.png`), image)
@@ -49,9 +50,8 @@ async function main() {
     return image
   }
 
-  const portrait = await make('portrait', 'portrait', {})
-  const face = nativeImage.createFromBuffer(portrait).resize({ width: 512, height: 512, quality: 'best' }).toJPEG(90)
-  await make('selfie', 'selfie', { face, scene: '저택의 서고 창가에서 찻잔을 들고 있다.' })
+  await make('portrait', 'portrait', { face: art('characters', 'liria.jpg') })
+  await make('selfie', 'selfie', { face: art('characters', 'liria.jpg'), scene: '저택의 서고 창가에서 찻잔을 들고 있다.' })
   console.log(`합계 약 $${total.toFixed(4)} (${Math.round(total * 1350)}원)\n결과 폴더: ${out}`)
 }
 

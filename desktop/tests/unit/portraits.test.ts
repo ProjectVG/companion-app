@@ -23,10 +23,10 @@ function setup(options: { respond?: (init: RequestInit) => Response | Promise<Re
   for (const id of options.characters ?? ['liria', 'jiwoo']) mkdirSync(join(home, id), { recursive: true })
   const calls: { url: string; init: RequestInit; body: Record<string, unknown> }[] = []
   const logs: unknown[] = []
-  const state = { key: KEY as string | null, auto: true, pending: [] as string[], pack: null as string | null,
+  const state = { style: true, key: KEY as string | null, auto: true, pending: [] as string[], pack: null as string | null,
     subject: SUBJECT as Subject | 'gone' | null, respond: options.respond ?? (() => image()) }
   const request: ImageRequest = async (url, init) => {
-    calls.push({ url, init, body: JSON.parse(String(init.body)) })
+    calls.push({ url, init, body: Object.fromEntries(init.body as FormData) })
     return state.respond(init)
   }
   const deps: PortraitDeps = {
@@ -39,6 +39,7 @@ function setup(options: { respond?: (init: RequestInit) => Response | Promise<Re
     describe: async () => state.subject,
     normalize: (bytes) => (bytes.length ? Buffer.from(`jpeg:${bytes}`) : null),
     packFace: (id) => (id === 'liria' ? state.pack : null),
+    art: { style: () => (state.style ? Buffer.from('style') : null), character: () => null },
     changed: () => {},
     used: () => {},
     log: (...args) => { logs.push(args) },
@@ -209,13 +210,20 @@ describe('보내는 내용', () => {
     const { portraits, calls, logs } = setup()
     await portraits.added('jiwoo')
     const [{ url, init, body }] = calls as [(typeof calls)[number]]
-    expect(url).toBe(`${IMAGES_URL}/generations`)
-    expect(init.headers).toEqual({ Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' })
-    expect(body).toEqual({ model: IMAGE_MODEL.id, quality: 'medium', size: '816x816', n: 1,
-      output_format: 'png', background: 'opaque', prompt: expect.any(String) })
+    expect(url).toBe(`${IMAGES_URL}/edits`)
+    expect(init.headers).toEqual({ Authorization: `Bearer ${KEY}` })
+    expect(body).toEqual({ model: IMAGE_MODEL.id, quality: 'medium', size: '816x816', n: '1',
+      output_format: 'png', background: 'opaque', prompt: expect.any(String), 'image[]': expect.any(File) })
     expect(body.prompt).toContain(SUBJECT.appearance)
     expect(body.prompt).not.toContain(SUBJECT.intro)
     expect(logs).toEqual([])
+  })
+
+  it('화풍 그림이 없으면 부르지 않는다. 다른 화풍에 요금을 쓰지 않게', async () => {
+    const { portraits, state, calls, view } = setup()
+    state.style = false
+    await portraits.generate('jiwoo')
+    expect([calls.length, view('jiwoo').portrait.error]).toEqual([0, 'failed'])
   })
 
   it('응답의 토큰 수만 로그에 남긴다', async () => {
@@ -223,7 +231,7 @@ describe('보내는 내용', () => {
       data: [{ b64_json: Buffer.from('raw').toString('base64') }],
       usage: { input_tokens: 210, output_tokens: 300, total_tokens: 510 } })) })
     await portraits.generate('jiwoo')
-    expect(logs).toEqual([['image.usage', { purpose: 'portrait', size: '816x816', textTokens: 210, imageTokens: 0, outputTokens: 300 }]])
+    expect(logs).toEqual([['image.usage', { purpose: 'portrait', size: '816x816', textTokens: 0, imageTokens: 210, outputTokens: 300 }]])
   })
 
   it('외모가 없으면 나이, 정한 외모, 성격, 소개로 만든다', async () => {

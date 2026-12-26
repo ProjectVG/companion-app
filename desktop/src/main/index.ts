@@ -9,6 +9,7 @@ import { CallController } from './call/controller'
 import { loadConfig } from './config/env'
 import { Feed } from './feed/feed'
 import { Rooms } from './rooms/rooms'
+import { bundledArt } from './images/art'
 import { Portraits } from './images/portraits'
 import { UsageLedger } from './images/jobs'
 import { imageType, PORTRAIT_SIZE, profilePhoto } from '../shared/portrait'
@@ -251,6 +252,7 @@ async function main(): Promise<void> {
         .resize({ width: PORTRAIT_SIZE, height: PORTRAIT_SIZE, quality: 'best' }).toJPEG(90)
     },
     packFace: (characterId, outfit) => (characterId === PRIMARY_CHARACTER ? profilePhoto(packFaces, outfit) : null),
+    art: bundledArt(join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'art')),
     changed: (characterId) => rooms.redress(characterId),
     used: (usage) => {
       imageUsage.add(usage)

@@ -30,7 +30,8 @@ class PortraitSubjectTest(RosterTestCase):
         for character_id in ("liria", "jiwoo"):
             subject = self.subject(character_id)
             self.assertEqual(subject["appearance"], templates()[character_id]["appearance"])
-            self.assertEqual(set(subject), {"appearance", "age", "personality", "intro", "mood"})
+            self.assertEqual(set(subject), {"appearance", "outfit", "base", "age", "personality", "intro", "mood"})
+            self.assertEqual((subject["outfit"], subject["base"]), (templates()[character_id]["outfit"], character_id))
             self.assertEqual(subject["mood"], templates()[character_id]["mood"])
             self.assertTrue(all(len(words) > 1 for words in subject["mood"].values()))
 
@@ -42,6 +43,7 @@ class PortraitSubjectTest(RosterTestCase):
         self.control(character_id, "memory.add", text="기억표식", kind="fact")
         subject = self.subject(character_id)
         self.assertEqual((subject["appearance"], subject["age"]), ("", PROFILE["age"]))
+        self.assertEqual((subject["outfit"], subject["base"]), ("", ""))
         self.assertTrue(subject["personality"])
         self.assertEqual(subject["mood"], {})
         self.assertNotIn("표식", json.dumps(subject, ensure_ascii=False))
@@ -52,6 +54,7 @@ class PortraitSubjectTest(RosterTestCase):
         prompt = build_messages(persona, "", datetime(2026, 12, 25, 10, tzinfo=KST), [], "안녕")
         sent = "".join(message["content"] for message in prompt)
         self.assertNotIn(persona["appearance"], sent)
+        self.assertNotIn(persona["outfit"], sent)
         for words in persona["mood"].values():
             self.assertFalse([word for word in words if word in sent])
 
