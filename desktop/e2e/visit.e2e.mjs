@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { _electron } from 'playwright-core'
 import electron from 'electron'
+import { keepFrames } from './frames.mjs'
 
 const { values } = parseArgs({ options: { pack: { type: 'string' }, out: { type: 'string' }, primary: { type: 'boolean' }, model: { type: 'string' }, display: { type: 'string' }, frames: { type: 'boolean' } } })
 const display = values.display ?? 'secondary'
@@ -44,6 +45,7 @@ try {
     if (!page) await sleep(100)
   }
   if (!page) throw new Error('no app window')
+  await keepFrames(app)
   page.on('console', (message) => message.type() === 'error' && report.console.push(message.text()))
   page.on('pageerror', (error) => report.console.push(`pageerror ${error.message}`))
 

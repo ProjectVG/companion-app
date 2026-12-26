@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { _electron } from 'playwright-core'
 import electron from 'electron'
+import { keepFrames } from './frames.mjs'
 
 const { values } = parseArgs({ options: { out: { type: 'string' }, display: { type: 'string' } } })
 const display = values.display ?? 'hidden'
@@ -45,6 +46,7 @@ async function launch() {
     env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: 'echo', COMPANION_VOICE_ENGINE: 'fake',
       COMPANION_PACK_DIR: '', COMPANION_TEST_DISPLAY: display },
   })
+  await keepFrames(app)
   // 가짜 응답: 부를 때마다 다른 색의 도형. __imageReply를 주면 그 상태와 오류를 돌려준다.
   await app.evaluate(({ nativeImage }) => {
     globalThis.__images = []

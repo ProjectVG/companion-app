@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { _electron } from 'playwright-core'
 import electron from 'electron'
+import { keepFrames } from './frames.mjs'
 
 const { values } = parseArgs({ options: { pack: { type: 'string' }, out: { type: 'string' }, display: { type: 'string' }, part: { type: 'string' } } })
 const part = values.part ?? 'all'
@@ -73,6 +74,7 @@ async function mainPage() {
   found.on('console', (m) => log.push(`${m.type()} ${m.text()}`))
   found.on('pageerror', (e) => log.push(`pageerror ${e.message}`))
   await guardPrimary()
+  await keepFrames(app)
   await found.locator('.app[data-connected="true"]').waitFor({ timeout: 60_000 })
   await guardPrimary()
   return found
@@ -168,8 +170,15 @@ try {
     await works('앱 이름 기본값 복원', press('앱 이름 기본값 복원'), async () => (await saved()).app.appName, 'MIYOU')
     // 시험은 COMPANION_PACK_DIR로 팩을 정하므로 고른 폴더는 설정 파일로 확인한다.
     const file = (key) => async () => JSON.parse(readFileSync(join(data, 'app-settings.json'), 'utf8'))[key]
+    // 팩을 바꾸면 앱이 엔진을 다시 띄운다. 그 사이의 설정 요청은 실패하므로 다시 연결될 때까지 기다린다.
+    const restarted = async () => {
+      await page.locator('.app[data-connected="false"]').waitFor({ timeout: 10_000 }).catch(() => {})
+      await page.locator('.app[data-connected="true"]').waitFor({ timeout: 60_000 })
+    }
     await works('팩 폴더 고르기', press('캐릭터 팩 선택'), file('packDir'), files)
+    await restarted()
     await works('팩 빼기', press('캐릭터 팩 제거'), file('packDir'), null)
+    await restarted()
 
     await category('notify')
     const dnd = (await saved()).app.doNotDisturb
