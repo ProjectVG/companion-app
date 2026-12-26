@@ -24,31 +24,32 @@ env:
   NODE_VERSION: '24'
 
 jobs:
-  # 문서만 바꾼 PR은 시험을 건너뛴다. 워크플로 자체를 paths로 거르면 필수 검사가 영원히 기다리므로 작업에서 거른다.
-  # main push는 언제나 전부 돈다.
+  # PR은 바뀐 파일에 영향받는 시험만 돈다. 고르는 규칙은 .github/scripts/select-tests.mjs에 있다.
+  # 워크플로 자체를 paths로 거르면 필수 검사가 영원히 기다리므로 작업에서 거른다. main push는 언제나 전부 돈다.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      code: ${{ steps.diff.outputs.code }}
+      engine: ${{ steps.select.outputs.engine }}
+      desktop: ${{ steps.select.outputs.desktop }}
+      e2e: ${{ steps.select.outputs.e2e }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2 # PR의 병합 커밋과 첫 부모(대상 브랜치)
           persist-credentials: false
-      - id: diff
+      - run: node --test .github/scripts/select-tests.test.mjs
+      - id: select
         run: |
-          code=true
+          # 목록을 못 만들면(push, git 실패) 파일이 없거나 비어 전부 돈다.
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
-            echo "$files"
-            if ! grep -qvE '^docs/|\.md$' <<< "$files"; then code=false; fi
+            git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed" || rm -f "$RUNNER_TEMP/changed"
           fi
-          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          node .github/scripts/select-tests.mjs "$RUNNER_TEMP/changed"
 
   engine:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.engine == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -82,7 +83,7 @@ jobs:
 
   desktop:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     defaults:
@@ -104,30 +105,17 @@ jobs:
       - run: npm run check-licenses
 
   # 화면 시험을 따로 동시에 돈다. desktop을 기다리지 않는다(각자 빌드한다).
+  # 목록(이름과 인자)은 changes가 고른다. 고른 것이 없으면 matrix를 만들기 전에 if에서 건너뛴다(빈 matrix는 오류다).
   e2e:
+    name: e2e (${{ matrix.name }})
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.e2e != '[]'
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: messenger
-            args: e2e/messenger.e2e.mjs
-          - name: portraits
-            args: e2e/portraits.e2e.mjs
-          - name: photos
-            args: e2e/photos.e2e.mjs
-          # overlay.e2e.mjs 전체는 Live2D 시험 모델(개인용)과 Cubism Core(라이선스상 저장소·CI에 못 넣음)가 필요해 CI에서 못 돈다.
-          # --no-model로 모델 없이 성립하는 부분(창 위치, 앉기·따라가기·떨어지기, 구석, CPU)만 돈다.
-          # fetch-cubism-core 스크립트는 CI에서 돌리지 않는다.
-          - name: overlay
-            args: e2e/overlay.e2e.mjs --no-model --seconds 6
-          # 작은 시험 장면 팩(깊이층 3장, 물건, 먼지 스프라이트, 시간대 4개)으로 놀러 가기 장면을 확인한다.
-          # Live2D가 필요한 확인(서하가 서는지·발밑 그림자)은 건너뛴다(skip).
-          - name: visit
-            args: e2e/visit.e2e.mjs --pack tests/fixtures/scene-pack
+        include: ${{ fromJSON(needs.changes.outputs.e2e) }}
     env:
       COMPANION_TEST_DISPLAY: hidden
       COMPANION_RESPONDER: echo
@@ -176,7 +164,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # 결과를 모으는 검사. 건너뜀은 "문서만 바뀜"일 때만 통과다. 실패·취소·예상 밖의 건너뜀은 실패다.
+  # 결과를 모으는 검사. 작업은 changes가 고른 대로여야 한다: 고른 작업은 성공, 고르지 않은 작업은 건너뜀.
+  # 실패·취소, 고른 작업의 건너뜀, 고르지 않은 작업의 실행은 모두 실패다.
   ci-ok:
     needs: [changes, engine, desktop, e2e]
     if: always()
@@ -186,10 +175,18 @@ jobs:
     steps:
       - env:
           CHANGES: ${{ needs.changes.result }}
-          CODE: ${{ needs.changes.outputs.code }}
-          RESULTS: ${{ needs.engine.result }} ${{ needs.desktop.result }} ${{ needs.e2e.result }}
+          WANT_ENGINE: ${{ needs.changes.outputs.engine }}
+          WANT_DESKTOP: ${{ needs.changes.outputs.desktop }}
+          WANT_E2E: ${{ needs.changes.outputs.e2e }}
+          ENGINE: ${{ needs.engine.result }}
+          DESKTOP: ${{ needs.desktop.result }}
+          E2E: ${{ needs.e2e.result }}
         run: |
-          echo "changes=$CHANGES code=$CODE engine/desktop/e2e=$RESULTS"
+          echo "changes=$CHANGES"
+          echo "고름: engine=$WANT_ENGINE desktop=$WANT_DESKTOP e2e=$WANT_E2E"
+          echo "결과: engine=$ENGINE desktop=$DESKTOP e2e=$E2E"
           [ "$CHANGES" = success ]
-          if [ "$CODE" = true ]; then want=success; else want=skipped; fi
-          for result in $RESULTS; do [ "$result" = "$want" ]; done
+          expect() { case "$1" in true) [ "$2" = success ] ;; false) [ "$2" = skipped ] ;; *) false ;; esac; }
+          expect "$WANT_ENGINE" "$ENGINE"
+          expect "$WANT_DESKTOP" "$DESKTOP"
+          case "$WANT_E2E" in '') false ;; '[]') [ "$E2E" = skipped ] ;; *) [ "$E2E" = success ] ;; esac
