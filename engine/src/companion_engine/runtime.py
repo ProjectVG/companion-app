@@ -106,14 +106,13 @@ class EchoResponder:
     """배선 확인용 모의 응답. 대화 품질 평가에 쓰지 않는다."""
 
     name = "mock-echo"
+    supports_images = True      # 보지는 않고 장수만 돌려준다. 화면 E2E가 사진 흐름을 확인한다.
 
     def generate(self, context):
         if context["mode"] == "proactive":
             return Reply(f"[모의 응답] 먼저 말 걸기 계기: {context['trigger']['kind']}")
-        if any(e.get("images") for e in context["inputs"]["reply_to"]):
-            raise ResponderError("image_unsupported", retryable=False)
-        texts = [e["text"] for e in context["inputs"]["carried_over"]
-                 + context["inputs"]["reply_to"]]
+        texts = [(f"[사진 {len(e['images'])}장] " if e.get("images") else "") + e["text"]
+                 for e in context["inputs"]["carried_over"] + context["inputs"]["reply_to"]]
         return Reply("[모의 응답] 받은 말: " + " / ".join(texts), {"cost": 0})
 
 
