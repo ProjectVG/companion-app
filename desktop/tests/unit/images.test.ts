@@ -111,6 +111,11 @@ describe('무작위 조합', () => {
     expect([next.expression, next.background, next.angle]).toEqual(['나', '하나', VARIATIONS.angle[0]])
   })
 
+  it('프로필은 빛을 따로 고르지 않는다. 배경에 적힌 시간과 어긋나지 않게', () => {
+    expect(every).not.toContain('light')
+    expect(PURPOSES.selfie.vary).toContain('light')
+  })
+
   it('외모는 머리, 눈, 특징', () => {
     expect(pickLooks(first).split(', ')).toHaveLength(3)
     expect(pickLooks(first)).toContain('눈')

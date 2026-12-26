@@ -36,13 +36,17 @@ export interface Materials {
   privateNames?: readonly string[]
 }
 
-/** 작은 원에서 얼굴이 보여야 하므로 각도와 소품은 얼굴을 가리지 않는 것만 둔다. */
+/**
+ * 작은 원에서 얼굴이 보여야 하므로 각도와 소품은 얼굴을 가리지 않는 것만 둔다.
+ * 배경은 장소, 하는 일, 빛을 한 묶음으로 적는다. 따로 고르면 '저녁 골목에 아침빛'처럼 어긋난다.
+ */
 export const VARIATIONS: Record<Category, readonly string[]> = {
   expression: ['옅은 미소', '환한 웃음', '장난스러운 웃음', '차분한 표정', '반가워하는 밝은 표정', '살짝 수줍은 미소'],
-  angle: ['정면', '살짝 왼쪽을 향한 반측면', '살짝 오른쪽을 향한 반측면', '고개를 조금 기울임', '약간 위에서 본 구도'],
+  angle: ['비스듬한 반측면, 시선은 옆의 무언가', '어깨 너머로 이쪽을 돌아봄', '몸은 옆으로 두고 고개만 이쪽으로 돌림', '고개를 기울이고 살짝 옆을 봄', '약간 위에서 찍어 이쪽을 올려다봄'],
   light: ['부드러운 아침빛', '따뜻한 노을빛', '맑은 한낮의 빛', '차분한 실내조명', '머리카락 가장자리를 비추는 은은한 역광'],
-  background: ['하늘색 바탕에 흰 점무늬', '살구색 바탕에 둥근 도형', '남색 바탕에 작은 별 무늬', '연두색 바탕에 굵은 사선 무늬', '노란색 바탕에 흰 도형', '연보라색 단색'],
-  prop: ['없음', '작은 머리핀', '작은 귀걸이', '가느다란 목걸이', '머리에 내려앉은 꽃잎 한 장'],
+  background: ['오후 햇살이 드는 동네 카페 창가에서 컵을 두 손으로 든 순간', '맑은 한낮의 가로수 산책길을 걷다 멈춘 순간', '저녁 조명을 켠 아늑한 방에서 책을 펼쳐 둔 순간',
+    '노을 지는 강변 난간에 기대선 순간', '아침 햇살이 드는 부엌에서 아침을 준비하는 순간', '작은 서점의 책장 앞에서 책을 고르는 순간'],
+  prop: ['없음', '작은 머리핀', '작은 귀걸이', '가느다란 목걸이', '손목시계'],
 }
 
 const LOOKS = {
@@ -99,8 +103,8 @@ const SQUARE = '816x816'
 
 export const PURPOSES: Record<Purpose, Plan> = {
   portrait: {
-    framing: 'A square profile picture of an original fictional adult character for a chat app.\nComposition: the background fills the entire square all the way to all four corners, with no border, frame, or vignette. Head and shoulders, centered, looking at the viewer. The face fills about half of the image height and is not covered by anything. Keep the head and chin within the central area, with some space between them and the edges of the image.',
-    identity: true, vary: ['expression', 'angle', 'light', 'background', 'prop'], refs: [], size: SQUARE,
+    framing: 'A square profile picture of an original fictional adult character for a chat app.\nComposition: a candid everyday snapshot, as if a friend took it with a phone during daily life. Not a posed ID photo: the body is turned, the pose is caught mid-moment, and the subject is slightly off-center. The scene is clearly visible and fills the entire square to all four corners, with no border, frame, or vignette. Framed from the chest up. The face is about 40% of the image height, not covered by anything, and stays within the central area.',
+    identity: true, vary: ['expression', 'angle', 'background', 'prop'], refs: [], size: SQUARE,
   },
   item: {
     framing: 'A square picture of a single clothing item or object, shown on its own against a plain light background. No person, mannequin, face or body parts.',
