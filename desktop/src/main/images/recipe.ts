@@ -1,5 +1,6 @@
 /**
- * 용도와 재료를 받아 지시문과 넣을 그림 목록을 만든다(docs/desktop/design/images.md 1·2절). 순수 함수.
+ * 용도와 재료를 받아 지시문과 넣을 그림 목록을 만든다(docs/desktop/design/images.md 1·2·14절). 순수 함수.
+ * 사람 그림은 네 겹이다: 화풍(글+기준 그림) + 인물(글+기준 얼굴) + 복장(글 또는 옷 그림) + 배경.
  * 재료에는 캐릭터 설정, 장면, 기준 그림만 있다. 이름, 호칭, 대화, 기억은 받는 자리가 없다.
  */
 import type { ImageOrder } from './provider'
@@ -10,8 +11,12 @@ export type Variation = Partial<Record<Category, string>>
 
 /** 캐릭터 설정 중 그림에 쓰는 것(엔진의 roster.portrait). */
 export interface Subject {
-  /** 정체성(나이, 머리, 눈, 특징)과 기본 옷. */
+  /** 정체성: 나이, 머리, 눈, 늘 지니는 장식. 옷은 적지 않는다. */
   appearance: string
+  /** 기본 옷. */
+  outfit?: string
+  /** 앱에 담긴 기준 얼굴의 이름(desktop/art/characters). 캐릭터 파일이 정한다. */
+  base?: string
   age: number | null
   personality: string[]
   intro: string
@@ -24,25 +29,33 @@ export interface Materials {
   /** 외모가 비어 있는 캐릭터에게 한 번 정해 둔 머리, 눈, 특징. */
   looks?: string
   variation?: Variation
-  /** 지금 입은 옷, 장소, 하는 일. */
+  /** 장소와 하는 일. */
   scene?: string
+  /** 기본 옷 대신 입을 옷. 옷 그림이 있으면 쓰지 않는다. */
+  wear?: string
   /** 옷·물건 설명. */
   item?: string
+  /** 화풍의 기준 그림. 모든 용도에 꼭 있어야 한다. */
+  style?: Buffer
   /** 기준 얼굴. */
   face?: Buffer
-  /** 옷 그림. */
+  /** 옷 그림. 있으면 글보다 먼저다. */
   outfit?: Buffer
   /** 장면 문장에서 지울 이름(사용자 이름과 호칭). */
   privateNames?: readonly string[]
 }
 
-/** 작은 원에서 얼굴이 보여야 하므로 각도와 소품은 얼굴을 가리지 않는 것만 둔다. */
+/**
+ * 작은 원에서 얼굴이 보여야 하므로 각도와 소품은 얼굴을 가리지 않는 것만 둔다.
+ * 배경은 장소, 하는 일, 빛을 한 묶음으로 적는다. 따로 고르면 '저녁 골목에 아침빛'처럼 어긋난다.
+ */
 export const VARIATIONS: Record<Category, readonly string[]> = {
   expression: ['옅은 미소', '환한 웃음', '장난스러운 웃음', '차분한 표정', '반가워하는 밝은 표정', '살짝 수줍은 미소'],
-  angle: ['정면', '살짝 왼쪽을 향한 반측면', '살짝 오른쪽을 향한 반측면', '고개를 조금 기울임', '약간 위에서 본 구도'],
+  angle: ['비스듬한 반측면, 시선은 옆의 무언가', '어깨 너머로 이쪽을 돌아봄', '몸은 옆으로 두고 고개만 이쪽으로 돌림', '고개를 기울이고 살짝 옆을 봄', '약간 위에서 찍어 이쪽을 올려다봄'],
   light: ['부드러운 아침빛', '따뜻한 노을빛', '맑은 한낮의 빛', '차분한 실내조명', '머리카락 가장자리를 비추는 은은한 역광'],
-  background: ['하늘색 바탕에 흰 점무늬', '살구색 바탕에 둥근 도형', '남색 바탕에 작은 별 무늬', '연두색 바탕에 굵은 사선 무늬', '노란색 바탕에 흰 도형', '연보라색 단색'],
-  prop: ['없음', '작은 머리핀', '작은 귀걸이', '가느다란 목걸이', '머리에 내려앉은 꽃잎 한 장'],
+  background: ['오후 햇살이 드는 동네 카페 창가에서 컵을 두 손으로 든 순간', '맑은 한낮의 가로수 산책길을 걷다 멈춘 순간', '저녁 조명을 켠 아늑한 방에서 책을 펼쳐 둔 순간',
+    '노을 지는 강변 난간에 기대선 순간', '아침 햇살이 드는 부엌에서 아침을 준비하는 순간', '작은 서점의 책장 앞에서 책을 고르는 순간'],
+  prop: ['없음', '작은 머리핀', '작은 귀걸이', '가느다란 목걸이', '손목시계'],
 }
 
 const LOOKS = {
@@ -71,11 +84,16 @@ export function pickVariation(categories: readonly Category[], mood: Subject['mo
   }))
 }
 
-/** 소유자가 고른 "팝 일러스트풍"(docs/desktop/design/portraits.md 3절). 표정은 캐릭터마다 다르므로 여기 적지 않는다. */
-const STYLE = 'Style: Japanese otaku pop illustration. Thick confident outlines, flat cel shading, bright high-saturation accent colors. No painterly rendering, no hazy glow.'
+/** 화풍 V1.4(docs/desktop/design/portraits.md 3절). 소유자가 정한 문장이다. 기준 그림과 함께 써야 같은 화풍이 나온다. */
+const STYLE = [
+  'Style: Japanese anime mobile game event illustration.',
+  'Match the style reference\'s delicate pressure-sensitive colored lines, with slightly firmer tapered strokes only where a silhouette meets the background. Crisp two-dimensional cel shadow shapes and angular folds. Inside existing shadow masses feather a delicate second layer of form shading, visually equivalent to 10–12% opacity soft airbrush. Retain clean light planes.',
+  'Gently lift midtones and selectively enrich muted local colors, keeping already vivid accents controlled. Keep shadows chromatic and the palette clear. Let the light belong to the scene.',
+  'Avoid gray haze, blanket desaturation, harsh saturation, heavy outlines, photorealism, 3D gloss, bloom, sparkles, lettering, UI and watermark.',
+].join('\n')
 
 /** 사람이 나오는 용도에만 붙는다. */
-const FACE_STYLE = 'Faces: bishoujo otaku-culture look like a streamer avatar key visual. Soft rounded face, large sparkling eyes with colorful accents, tiny nose, glossy hair with bold highlight shapes. Not a romance-fantasy webtoon or otome illustration: no semi-realistic face, no long sharp nose, no heavy lashes.'
+const FACE_STYLE = 'Figure: fine hairline divisions inside the figure, light peach jaw line, dark tapered upper lashes, tiny iris glint, softly graded lower iris and matte skin. Group hair into interlocking locks with small broken highlights. Soft airbrush under the chin, among hair layers and in cloth folds. Keep the background quieter than the face. Natural anatomy: each arm connects from shoulder to wrist, and each hand has five fingers.'
 
 /** 모든 용도에 들어간다. */
 export const SAFETY = [
@@ -89,8 +107,10 @@ interface Plan {
   /** 정체성을 넣는가. */
   identity: boolean
   vary: readonly Category[]
-  /** 기준 그림과 그 역할. face는 꼭 있어야 한다. */
+  /** 기준 그림. 화풍은 모든 용도의 마지막에 붙으므로 적지 않는다. */
   refs: readonly ('face' | 'outfit')[]
+  /** 기준 얼굴 없이는 만들지 않는가. */
+  needsFace?: boolean
   size: string
 }
 
@@ -99,16 +119,16 @@ const SQUARE = '816x816'
 
 export const PURPOSES: Record<Purpose, Plan> = {
   portrait: {
-    framing: 'A square profile picture of an original fictional adult character for a chat app.\nComposition: the background fills the entire square all the way to all four corners, with no border, frame, or vignette. Head and shoulders, centered, looking at the viewer. The face fills about half of the image height and is not covered by anything. Keep the head and chin within the central area, with some space between them and the edges of the image.',
-    identity: true, vary: ['expression', 'angle', 'light', 'background', 'prop'], refs: [], size: SQUARE,
+    framing: 'A square profile picture of an original fictional adult character for a chat app.\nComposition: one candid everyday moment. Not a posed ID photo: the body is turned, the pose is caught mid-moment, and the subject is slightly off-center. The scene is clearly visible and fills the entire square to all four corners, with no border, frame, or vignette. Framed from the chest up. The face is about 40% of the image height, not covered by anything, and stays within the central area.',
+    identity: true, vary: ['expression', 'angle', 'background'], refs: ['face', 'outfit'], size: SQUARE,
   },
   item: {
-    framing: 'A square picture of a single clothing item or object, shown on its own against a plain light background. No person, mannequin, face or body parts.',
+    framing: 'A square picture of a single clothing item or object, shown on its own against a plain light background. Front view, laid out flat, with every part and color clearly visible. No person, mannequin, face or body parts.',
     identity: false, vary: [], refs: [], size: SQUARE,
   },
   selfie: {
     framing: 'A square picture that an original fictional adult character sends to a friend in a chat app, showing the character in the situation described below.',
-    identity: true, vary: ['expression', 'angle', 'light'], refs: ['face', 'outfit'], size: SQUARE,
+    identity: true, vary: ['expression', 'angle', 'light'], refs: ['face', 'outfit'], needsFace: true, size: SQUARE,
   },
   scene: {
     framing: 'A square snapshot of the food, place or scenery described below, as if taken on a phone. No people.',
@@ -117,26 +137,35 @@ export const PURPOSES: Record<Purpose, Plan> = {
 }
 
 const ROLES = {
-  face: 'is the character. Keep the face, hair, eyes and age exactly the same.',
-  outfit: 'is the clothing. Take only the clothing and dress the character in it. Do not use any face or body from this image.',
+  face: 'is the character. Keep the face, hair, eyes, hair ornaments and age exactly the same. Do not copy its clothing, pose, expression or background.',
+  outfit: 'is the clothing. Take only the clothing and dress the character in it exactly, with the same shape, colors and details. Do not use any face or body from this image.',
+  style: 'is the style reference. Take only its line weight, facial abstraction, cel shading, airbrushed shadows and color handling. Never take its person, hair, clothing, objects, sky or composition.',
 }
 
 const LABELS: Record<Category, string> = { expression: '표정', angle: '각도', light: '빛', background: '배경', prop: '소품' }
 
 export function recipe(purpose: Purpose, materials: Materials): ImageOrder {
   const plan = PURPOSES[purpose]
-  const given = plan.refs.filter((role) => materials[role])
-  if (plan.refs.includes('face') && !materials.face) throw new Error('reference face missing')
+  const { subject, variation, privateNames } = materials
+  // 화풍 그림 없이 만들면 요금만 들고 다른 화풍이 나온다.
+  if (!materials.style) throw new Error('style reference missing')
+  if (plan.needsFace && !materials.face) throw new Error('reference face missing')
+  const given = [...plan.refs.filter((role) => materials[role]), 'style' as const]
   const lines = [plan.framing, plan.identity ? `${STYLE}\n${FACE_STYLE}` : STYLE, SAFETY]
   lines.push(...given.map((role, index) => `Image ${index + 1} ${ROLES[role]}`))
-  if (plan.identity && materials.subject) lines.push(`Character:\n${identity(materials.subject, materials.looks).slice(0, 1000)}`)
+  if (plan.identity) {
+    if (subject) lines.push(`Character:\n${identity(subject, materials.looks).slice(0, 1000)}`)
+    const wear = materials.wear ? clean(materials.wear, privateNames) : subject?.outfit?.slice(0, 500)
+    if (materials.outfit) lines.push(`Outfit: exactly the clothing in Image ${given.indexOf('outfit') + 1}.`)
+    else if (wear) lines.push(`Outfit:\n${wear}`)
+  }
   const chosen = plan.vary.flatMap((category) => {
-    const value = materials.variation?.[category]
+    const value = variation?.[category]
     return value ? [`${LABELS[category]}: ${value}`] : []
   })
   if (chosen.length) lines.push(`This picture:\n${chosen.join('\n')}`)
-  if (purpose === 'item' && materials.item) lines.push(`Item:\n${clean(materials.item, materials.privateNames)}`)
-  if ((purpose === 'selfie' || purpose === 'scene') && materials.scene) lines.push(`Scene:\n${clean(materials.scene, materials.privateNames)}`)
+  if (purpose === 'item' && materials.item) lines.push(`Item:\n${clean(materials.item, privateNames)}`)
+  if ((purpose === 'selfie' || purpose === 'scene') && materials.scene) lines.push(`Scene:\n${clean(materials.scene, privateNames)}`)
   return { prompt: lines.join('\n'), refs: given.map((role) => materials[role]!), size: plan.size, quality: 'medium' }
 }
 

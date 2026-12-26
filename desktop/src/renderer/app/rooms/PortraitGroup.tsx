@@ -34,7 +34,7 @@ export function PortraitGroup({ room, hasKey }: { room: Room; hasKey: boolean })
       <SettingRow name="AI 생성" off={!hasKey}
         desc={!hasKey ? '설정의 AI 연결에서 API 키를 입력해 주세요.'
           : busy ? <span role="status">만드는 중이에요. 1~2분 걸릴 수 있어요.</span>
-            : <>{failed && <><span className="bad" role="alert">{failed}</span><br /></>}누를 때마다 OpenAI 요금이 청구돼요.</>}>
+            : <>{failed && <><span className="bad" role="alert">{failed}</span><br /></>}같은 인물로 새로 그려요. 누를 때마다 OpenAI 요금이 청구돼요.</>}>
         <Button disabled={!hasKey || busy} onClick={() => void run({ op: 'generate', roomId: room.id })}>
           {busy ? '생성 중…' : source ? '다시 생성' : 'AI로 생성'}
         </Button>

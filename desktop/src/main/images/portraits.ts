@@ -5,6 +5,7 @@
  * electron에 기대지 않아 시험에서 그대로 쓴다.
  */
 import { NO_PORTRAIT, type Portrait, type PortraitSource } from '../../shared/portrait'
+import type { Art } from './art'
 import { ImageJobs, type JobDeps } from './jobs'
 import { ImageLibrary, FACE_HOST } from './library'
 import { ImageFailure, openAiImages, type ImageRequest } from './provider'
@@ -26,6 +27,8 @@ export interface PortraitDeps {
   normalize(bytes: Buffer): Buffer | null
   /** 팩의 얼굴. 직접 정한 이미지 다음, 자동으로 만든 것보다 먼저다. */
   packFace(characterId: string, outfit: string | null): string | null
+  /** 앱에 담긴 그림. */
+  art: Art
   /** 그 캐릭터의 얼굴이나 생성 상태가 바뀌었다. */
   changed(characterId: string): void
   used: JobDeps['used']
@@ -141,11 +144,17 @@ export class Portraits {
       this.jobs.clearError(characterId)
       const variation = pickVariation(PURPOSES.portrait.vary, subject.mood, this.library.meta(characterId).variation, this.deps.random)
       const looks = subject.appearance ? undefined : this.lockedLooks(characterId)
-      const received = await job.generate(recipe('portrait', { subject, looks, variation }))
+      const received = await job.generate(recipe('portrait', { subject, looks, variation,
+        style: this.deps.art.style() ?? undefined, face: this.base(characterId, subject) ?? undefined }))
       if (!received) return
       const image = this.deps.normalize(received)
       if (!image || !this.library.saveDrawn(characterId, image, source, variation)) throw new ImageFailure('failed')
     })
+  }
+
+  /** 늘 같은 사람이 나오게 넣는 그림: 앱에 담긴 기준 얼굴, 없으면 처음 만든 AI 얼굴. */
+  private base(characterId: string, subject: Subject): Buffer | null {
+    return (subject.base ? this.deps.art.character(subject.base) : null) ?? this.library.face(characterId)
   }
 
   /** 외모가 비어 있는 캐릭터는 처음 한 번만 정하고 계속 그대로 쓴다. */

@@ -33,6 +33,10 @@ extraResources:
     filter: ["**/*.py"]
   - from: licenses
     to: licenses
+  # 그림을 만들 때 넣는 화풍과 준비된 캐릭터의 기준 그림(main/images/art.ts).
+  - from: art
+    to: art
+    filter: ["**/*.jpg"]
   # 트레이 아이콘.
   - from: build-resources/icon.ico
     to: icon.ico

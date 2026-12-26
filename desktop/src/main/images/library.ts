@@ -75,10 +75,11 @@ export class ImageLibrary {
     return this.write(characterId, META_FILE, JSON.stringify({ ...this.meta(characterId), tried: true }))
   }
 
-  /** AI가 만든 그림. 기준 얼굴도 바꾼다. */
+  /** AI가 만든 그림. 기준 얼굴은 처음 것을 지킨다. 새 그림으로 바꾸면 만들 때마다 조금씩 다른 사람이 된다. */
   saveDrawn(characterId: string, image: Buffer, source: PortraitSource, variation: Variation): boolean {
+    const base = this.face(characterId)
+    if (!this.read(characterId, FACE_FILE) && !this.write(characterId, FACE_FILE, base ?? image)) return false
     if (!this.write(characterId, PHOTO_FILE, image)) return false
-    this.write(characterId, FACE_FILE, image)
     return this.write(characterId, META_FILE, JSON.stringify({ ...this.meta(characterId), source, made: 'ai', variation }))
   }
 
