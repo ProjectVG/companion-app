@@ -82,7 +82,11 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
 
   // 위에 안내 띠가 뜨거나 입력칸이 자라 높이가 줄어도, 끝을 보고 있었으면 마지막 말이 가려지지 않게 한다.
   useEffect(() => {
-    const observer = new ResizeObserver(() => { if (atEnd.current && started.current) list.current!.scrollTop = list.current!.scrollHeight })
+    const observer = new ResizeObserver(() => {
+      // 목록이 사라지는 순간에도 한 번 불린다. 그때 ref는 이미 비어 있다.
+      const element = list.current
+      if (element && atEnd.current && started.current) element.scrollTop = element.scrollHeight
+    })
     observer.observe(list.current!)
     return () => observer.disconnect()
   }, [])
