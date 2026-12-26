@@ -45,7 +45,7 @@ main:has(> .loading) { height: 100%; display: flex; }
 .room-head .who > div { min-width: 0; }
 .room-head h1 { font: 600 15px/20px var(--font-ui); }
 .room-head .presence { margin: 0; font: var(--t-caption); color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.room-head .to-profile { flex: none; padding: 0; border: 0; border-radius: 50%; }
+.room-head .to-profile { flex: none; display: grid; padding: 0; border: 0; border-radius: 50%; background: none; }
 
 /* 프로필 */
 .person { display: flex; align-items: center; gap: 20px; padding-top: var(--s-5); }
