@@ -34,6 +34,8 @@ export interface EngineEvent {
   /** <kind>.started·ended(L9) */
   session_id?: string
   attachments?: { type: string; photo_id: string }[]
+  /** 사용자가 보낸 사진(input.accepted)과 뒤에 붙는 설명(image.described, target_seq가 그 입력). */
+  images?: { id: string; description?: string }[]
   /** 꺼져 있던 동안의 말을 그때 시각으로 남긴 것. */
   backfilled?: boolean
   /** call.ringing·started·ended */

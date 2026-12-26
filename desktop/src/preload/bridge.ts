@@ -17,7 +17,8 @@ export const state: StateApi = {
 }
 
 export const conv: ConvApi = {
-  send: (roomId, text, messageId, channel) => ipcRenderer.invoke(CHANNEL.convSend, { roomId, text, messageId, channel }),
+  send: (roomId, text, messageId, channel, photos) =>
+    ipcRenderer.invoke(CHANNEL.convSend, { roomId, text, messageId, channel, photos }),
   page: (roomId, limit, beforeAt) => ipcRenderer.invoke(CHANNEL.convPage, { roomId, limit, beforeAt }),
   retry: (roomId, turnId, attempt) => ipcRenderer.invoke(CHANNEL.convRetry, { roomId, turnId, attempt }),
   search: (roomId, query) => ipcRenderer.invoke(CHANNEL.convSearch, { roomId, query }),

@@ -5,6 +5,7 @@ import type { EngineDelta, EngineEvent, SearchHit } from './engine-types'
 import type { VisitApi } from './visit'
 import type { Room, RoomsRequest, RoomsResults } from './rooms'
 import type { ImageUsage, PortraitRequest, PortraitResults } from './portrait'
+import type { PhotoUpload } from './photo'
 import type { Features } from './features'
 import type { FeedRequest, FeedResults } from './feed'
 import type { AvatarMap } from './pack-schema'
@@ -77,6 +78,8 @@ export interface AppInfo {
   onboarded: boolean
   hasKey: boolean
   model: string
+  /** 연결된 AI가 있어 사진을 보낼 수 있다. */
+  photos: boolean
   notificationPreview: boolean
   /** 친구를 추가하면 프로필 이미지를 AI로 만든다. */
   autoPortrait: boolean
@@ -330,7 +333,8 @@ export interface StateApi {
 
 export interface ConvApi {
   /** 다시 보내기는 같은 messageId를 써서 두 번 저장되지 않게 한다. */
-  send(roomId: string, text: string, messageId: string, channel?: 'overlay' | 'call'): Promise<Result<SendReceipt>>
+  send(roomId: string, text: string, messageId: string, channel?: 'overlay' | 'call',
+    photos?: PhotoUpload[]): Promise<Result<SendReceipt>>
   /** beforeAt이 없으면 최근 말과 진행 중인 턴의 이벤트. */
   page(roomId: string, limit: number, beforeAt?: string): Promise<Result<Page>>
   /** 실패한 답을 다시 만든다. */
