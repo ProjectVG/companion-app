@@ -98,7 +98,7 @@ electron-builder `extraResources`: `build/python → python/`, `engine/src → e
 | `desktop/src/main/images/**` | | ○ | portraits, photos, messenger-chat |
 | `desktop/src/main/visit/**`, `renderer/app/visit/**`(CSS 제외) | | ○ | visit |
 | `desktop/src/main/overlay/**`, `renderer/overlay/`의 `Overlay`·`Effects`·`TalkButton`·`bubble-layout`·`speaker`·`main`·`index.html`·`overlay.css` | | ○ | overlay |
-| `desktop/tests/fixtures/scene-pack/**` | | ○ | visit, overlay |
+| `desktop/tests/fixtures/scene-pack/**`(`engine/tests/test_visit.py`도 읽는다) | ○ | ○ | visit, overlay |
 | 그 밖의 `desktop/**` | | ○ | 전부 |
 | 위에 없는 모든 파일(`voice/**`, `assets-src/**` 등) | ○ | ○ | 전부 |
 
@@ -106,6 +106,7 @@ electron-builder `extraResources`: `build/python → python/`, `engine/src → e
 
 - `renderer/overlay/core.ts`, `stage.ts`는 아바타 화면이, `sentences.ts`는 통화 화면이 쓴다.
 - `renderer/app/visit/visit.css`는 앱 창에 전역으로 불려 `.stage`, `.layer` 같은 넓은 선택자가 다른 화면에 번질 수 있다.
+- messenger 4절은 감춘 기능의 단축키 미등록과 요청 거절을 확인하지만, 그 판단은 `main/index.ts`와 `main/ipc/handlers.ts`에 있다. `main/overlay`와 `main/visit`에는 기능 플래그를 읽는 코드가 없어 전용으로 둔다.
 - `main/images`는 친구를 추가·삭제할 때도 지나므로 messenger의 대화 부분을 함께 돈다.
 - `engine/**`에 desktop이 들어가는 것은 계약 시험과 단위 시험이 `engine/src`, `engine/characters`, 시험 팩을 읽기 때문이다.
 

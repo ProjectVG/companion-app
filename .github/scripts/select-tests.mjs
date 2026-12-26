@@ -44,8 +44,8 @@ function need(file) {
   if (file.startsWith('desktop/src/main/images/')) return desktop('messenger-chat', 'portraits', 'photos')
   if (VISIT_ONLY.test(file)) return desktop('visit')
   if (OVERLAY_ONLY.test(file)) return desktop('overlay')
-  // 시험 장면 팩은 놀러 가기와 화면 위 캐릭터 시험이 함께 쓴다.
-  if (file.startsWith('desktop/tests/fixtures/scene-pack/')) return desktop('visit', 'overlay')
+  // 시험 장면 팩은 놀러 가기·화면 위 캐릭터 시험과 엔진 시험(test_visit.py)이 함께 쓴다.
+  if (file.startsWith('desktop/tests/fixtures/scene-pack/')) return { ...desktop('visit', 'overlay'), engine: true }
   if (file.startsWith('desktop/')) return desktop(...Object.keys(E2E))
   return all()
 }

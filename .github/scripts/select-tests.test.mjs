@@ -53,8 +53,18 @@ test('화면 위 캐릭터 전용', () => {
   expect('desktop/src/renderer/overlay/new.ts', only(...ALL_E2E))
 })
 
-test('시험 장면 팩은 놀러 가기와 화면 위 캐릭터', () => {
-  expect('desktop/tests/fixtures/scene-pack/pack.json', only('overlay', 'visit'))
+test('시험 장면 팩은 놀러 가기·화면 위 캐릭터와 엔진', () => {
+  expect('desktop/tests/fixtures/scene-pack/pack.json', { engine: true, desktop: true, e2e: ['overlay', 'visit'] })
+})
+
+test('엔진이 읽는 desktop 폴더를 바꾸면 엔진 시험도 돈다', () => {
+  const engine = join(root, 'engine')
+  const read = ['src', 'tests'].flatMap((dir) => readdirSync(join(engine, dir), { recursive: true, encoding: 'utf8' })
+    .filter((name) => name.endsWith('.py'))
+    .flatMap((name) => [...readFileSync(join(engine, dir, name), 'utf8').matchAll(/"desktop"((?:\s*\/\s*"[^"]+")+)/g)])
+    .map(([, rest]) => ['desktop', ...[...rest.matchAll(/"([^"]+)"/g)].map((m) => m[1])].join('/')))
+  assert.ok(read.length, '읽는 곳을 하나도 찾지 못했다')
+  for (const folder of read) assert.equal(select([`${folder}/x`]).engine, true, folder)
 })
 
 test('E2E 파일 하나만 바꾸면 그것만', () => {
