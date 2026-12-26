@@ -248,3 +248,12 @@
 - 옮기기에 실패하면 stdout `{"event":"fatal","code":"migration_failed"}`, 종료 코드 6. 원본은 그대로이고 다시 켜면 다시 옮긴다.
 - 옮기기 백업(`backup/before-characters*`)은 14일 뒤 켤 때, 또는 리리아의 `memory.delete`·`history.redact`가 성공하면 지운다.
 - 데이터는 `<data-dir>/characters/<id>/`에 있다. `--pack`과 `--disable`은 리리아에게만 적용하고 다른 캐릭터에서는 감춘 기능을 모두 끈다.
+
+## 8. 사진 받기 (I2, 2026-12-26)
+
+- `input.submit`의 선택 `images: [{id}]`(1~4개, id는 16진수 32자). 있으면 `text`는 빈 문자열도 된다. 파일은 앱이 먼저 `characters/<id>/images/chat/<id>.jpg`에 둔다. 엔진은 그 폴더의 JPEG(4MB 이하, 링크 아님)만 읽는다.
+- 거절: `invalid_image`(파일 없음·모양·다른 메시지가 쓴 id), `image_unsupported`(응답기가 사진을 못 받음).
+- 사건 `image.described{target_seq, message_id, images:[{id, description}], text}`. `history.page`는 고른 입력의 것을 함께 준다. `history.search`와 기억은 설명을 쓴다. `data.export`에는 설명만 있고 그림은 없다.
+- `history.redact`는 그 메시지의 파일, 설명, 그 사진에서 나온 기억을 함께 지운다. `data.wipe`는 채팅 사진을 모두 지운다.
+- 답 실패 `detail_code`: `image_rejected`(사진이 든 요청의 400), `image_unsupported`.
+- health에 `images: bool`.

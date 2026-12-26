@@ -1,21 +1,28 @@
 /**
  * 입력칸: Enter 보내기, Shift+Enter 줄 바꿈, 한글 조합 중 Enter는 무시. 여러 줄(최대 6줄)로 늘어난다.
- * 사진을 붙여 넣으면 미리보기를 보인다. 사진 보내기는 아직 엔진에 없어(screens.md 2절) 글만 간다고 알린다.
+ * 사진은 단추, 붙여넣기, 끌어다 놓기(ChatScreen)로 고르고 보내기 전에 하나씩 뺄 수 있다.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react'
+import { useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react'
+import { PHOTO_ACCEPT } from '../../../shared/photo'
 import { Icon } from '../../shared/ui/Icon'
+import type { PhotoStage } from './usePhotoStage'
 
-interface Pasted { id: string; url: string; name: string }
+/** 첫 사진을 보내기 전에 한 번 알린다. 보낸 뒤에는 이 PC에서 다시 보이지 않는다. */
+const NOTICE_SEEN = 'photo-transfer-notice'
 
-export function Composer({ draft, onDraft, onSend, ref }: {
+export function Composer({ draft, onDraft, onSend, stage, ref }: {
   draft: string
   onDraft: (value: string) => void
   onSend: (text: string) => void
+  stage: PhotoStage
   ref?: Ref<HTMLTextAreaElement>
 }) {
   const field = useRef<HTMLTextAreaElement | null>(null)
-  const [pasted, setPasted] = useState<Pasted[]>([])
-  const empty = !draft.trim()
+  const chooser = useRef<HTMLInputElement>(null)
+  const [noticed, setNoticed] = useState(() => localStorage.getItem(NOTICE_SEEN) === '1')
+  const { photos } = stage
+  // 사진을 읽는 동안에는 보내지 않는다. 고른 것이 빠진 채 가지 않게 한다.
+  const empty = stage.preparing || (!draft.trim() && photos.length === 0)
 
   useLayoutEffect(() => {
     const element = field.current!
@@ -23,21 +30,16 @@ export function Composer({ draft, onDraft, onSend, ref }: {
     // 테두리만큼 더해야 한 줄일 때 스크롤 막대가 생기지 않는다.
     element.style.height = `${element.scrollHeight + element.offsetHeight - element.clientHeight}px`
   }, [draft])
-  // 창을 닫을 때 미리보기 주소를 놓는다.
-  const urls = useRef<string[]>([])
-  useEffect(() => () => urls.current.forEach((url) => URL.revokeObjectURL(url)), [])
 
   function send() {
     if (empty) return
-    onSend(draft)
+    if (photos.length > 0 && !noticed) {
+      localStorage.setItem(NOTICE_SEEN, '1')
+      setNoticed(true)
+    }
+    onSend(draft.trim() ? draft : '')
     onDraft('')
-    clearPasted()
     field.current?.focus()
-  }
-
-  function clearPasted() {
-    pasted.forEach((item) => URL.revokeObjectURL(item.url))
-    setPasted([])
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -50,33 +52,42 @@ export function Composer({ draft, onDraft, onSend, ref }: {
     const images = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'))
     if (images.length === 0) return
     event.preventDefault()
-    const added = images.slice(0, 4 - pasted.length).map((file) => {
-      const url = URL.createObjectURL(file)
-      urls.current.push(url)
-      return { id: crypto.randomUUID(), url, name: file.name || '붙여넣은 사진' }
-    })
-    setPasted((list) => [...list, ...added])
+    void stage.add(images)
   }
 
   return (
     <form className="composer" onSubmit={(event) => { event.preventDefault(); send() }}>
-      {pasted.length > 0 && (
+      {(photos.length > 0 || stage.preparing || stage.problem) && (
         <div className="pasted" data-testid="pasted">
-          <ul aria-label="붙여넣은 사진">
-            {pasted.map((item) => (
-              <li key={item.id}>
-                <img src={item.url} alt={item.name} draggable={false} />
-                <button type="button" aria-label={`${item.name} 삭제`}
-                  onClick={() => { URL.revokeObjectURL(item.url); setPasted((list) => list.filter((other) => other.id !== item.id)) }}>
-                  <Icon name="x" size={14} />
-                </button>
-              </li>
-            ))}
-          </ul>
-          <p role="status">아직 사진 전송을 지원하지 않아요. 텍스트만 전송돼요.</p>
+          {photos.length > 0 && (
+            <ul aria-label="보낼 사진">
+              {photos.map((photo, index) => (
+                <li key={photo.id}>
+                  <img src={photo.url} alt={`보낼 사진 ${index + 1}: ${photo.name}`} draggable={false} />
+                  <button type="button" aria-label={`사진 ${index + 1} 빼기`} onClick={() => stage.remove(photo.id)}>
+                    <Icon name="x" size={14} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {photos.length > 0 && !noticed && <p data-testid="photo-notice">사진은 OpenAI로 전송돼요.</p>}
+          <p role="status">{stage.problem || (stage.preparing ? '사진을 준비하는 중…' : '')}</p>
         </div>
       )}
       <div className="box">
+        <input ref={chooser} type="file" accept={PHOTO_ACCEPT} multiple hidden data-testid="photo-input"
+          onChange={(event) => {
+            void stage.add([...event.target.files ?? []])
+            event.target.value = ''
+            field.current?.focus()
+          }} />
+        {/* 꺼진 상태에서도 누르면 이유를 말해야 해서 disabled 대신 aria-disabled를 쓴다. */}
+        <button type="button" className="attach" aria-disabled={!stage.available} aria-label="사진 보내기"
+          title={stage.available ? '사진 보내기' : 'AI를 연결하면 사진을 보낼 수 있어요.'}
+          onClick={() => (stage.available ? chooser.current!.click() : stage.explain())}>
+          <Icon name="image" size={18} />
+        </button>
         <textarea ref={(node) => {
           field.current = node
           if (typeof ref === 'function') ref(node)

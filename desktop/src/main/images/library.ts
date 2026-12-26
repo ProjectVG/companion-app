@@ -5,9 +5,11 @@
  *   characters/<id>/photo.jpg, photo.json    화면의 프로필과 그 정보
  *   characters/<id>/images/face.jpg          기준 얼굴(AI가 만든 것만)
  *   characters/<id>/images/looks.json        외모가 비어 있는 캐릭터에게 한 번 정한 외모
+ *   characters/<id>/images/chat/<사진>.jpg    채팅으로 보낸 사진. 지우는 것은 엔진이 한다
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { PHOTO_ID } from '../../shared/photo'
 import type { PortraitSource } from '../../shared/portrait'
 import type { Variation } from './recipe'
 
@@ -17,6 +19,7 @@ const IMAGES = 'images'
 const FACE_FILE = join(IMAGES, 'face.jpg')
 const LOOKS_FILE = join(IMAGES, 'looks.json')
 export const FACE_HOST = 'face'
+const CHAT = join(IMAGES, 'chat')
 const CHARACTER_ID = /^[a-z0-9-]{1,40}$/
 
 export interface PhotoMeta {
@@ -113,6 +116,14 @@ export class ImageLibrary {
     return this.write(characterId, LOOKS_FILE, JSON.stringify({ looks }))
   }
 
+  saveChatPhoto(characterId: string, photoId: string, image: Buffer): boolean {
+    return PHOTO_ID.test(photoId) && this.write(characterId, join(CHAT, `${photoId}.jpg`), image)
+  }
+
+  chatPhoto(characterId: string, photoId: string): Buffer | null {
+    return PHOTO_ID.test(photoId) ? this.read(characterId, join(CHAT, `${photoId}.jpg`)) : null
+  }
+
   private read(characterId: string, name: string): Buffer | null {
     const folder = this.folder(characterId)
     if (!folder) return null
@@ -129,7 +140,8 @@ export class ImageLibrary {
     if (!folder || !existsSync(folder)) return false
     const path = join(folder, name)
     try {
-      if (name.startsWith(IMAGES) && !existsSync(join(folder, IMAGES))) mkdirSync(join(folder, IMAGES))
+      // 캐릭터 폴더 아래의 images(와 chat)만 만든다.
+      if (name.startsWith(IMAGES)) mkdirSync(dirname(path), { recursive: true })
       writeFileSync(`${path}.tmp`, data)
       renameSync(`${path}.tmp`, path)
       return true

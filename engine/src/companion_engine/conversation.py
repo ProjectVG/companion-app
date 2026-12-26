@@ -9,6 +9,7 @@ from contextlib import nullcontext
 from copy import deepcopy
 from datetime import datetime, timezone
 
+from . import images as photos
 from .store import ListEventStore
 from .world import sessions
 from .world.channels import valid_channel, valid_context
@@ -24,7 +25,7 @@ TRIGGER_KINDS = frozenset(
 TEXT_EVENT_TYPES = frozenset({"input.accepted", "reply.completed", "proactive.sent"})
 # (필수, 선택). 필수 ⊆ 요청 ⊆ 필수+선택이어야 하고 모르는 필드는 거부한다(engine-api 2절).
 _REQUEST_FIELDS = {
-    "input.submit": ({"v", "type", "message_id", "text"}, {"channel", "context"}),
+    "input.submit": ({"v", "type", "message_id", "text"}, {"channel", "context", "images"}),
     "turn.retry": ({"v", "type", "turn_id", "failed_attempt"}, set()),
     "events.read": ({"v", "type", "after_seq"}, set()),
 }
@@ -104,25 +105,35 @@ class ConversationEngine:
             context = request.get("context")
             if not valid_channel(channel) or (context is not None and not valid_context(context)):
                 return _rejected("invalid_request")
-            return self._submit(request["message_id"], request["text"], channel, context)
+            images = request.get("images")
+            if images is not None and not photos.valid_ids(images):
+                return _rejected("invalid_request")
+            return self._submit(request["message_id"], request["text"], channel, context, images)
         if request_type == "turn.retry":
             return self._retry(request["turn_id"], request["failed_attempt"])
         return self._read(request["after_seq"])
 
-    def _submit(self, message_id, text, channel="direct", context=None):
-        if not (_is_id(message_id) and _is_text(text)):
+    def _submit(self, message_id, text, channel="direct", context=None, images=None):
+        # 사진이 있으면 글 없이도 된다(빈 문자열로 둔다).
+        if images and isinstance(text, str) and not text.strip():
+            text = ""
+        elif not _is_text(text):
+            return _rejected("invalid_request")
+        if not _is_id(message_id):
             return _rejected("invalid_request")
         for event in self._events:
             if event["type"] == "input.accepted" and event["message_id"] == message_id:
                 # 사용자가 지운 원문은 비교할 수 없으므로 같은 ID면 중복으로 본다.
-                if not event.get("redacted") and event["text"] != text:
+                if not event.get("redacted") and (
+                        event["text"] != text or photos.ids_of(event) != [i["id"] for i in images or []]):
                     return _rejected("idempotency_conflict")
                 status = "duplicate"
                 break
         else:
             event = self._append("input.accepted", message_id=message_id, text=text,
                                  **_channel_fields(channel),
-                                 **({"context": context} if context else {}))
+                                 **({"context": context} if context else {}),
+                                 **({"images": images} if images else {}))
             status = "accepted"
         return _response(
             "input.receipt", message_id=message_id, status=status, seq=event["seq"]
@@ -410,6 +421,16 @@ class ConversationEngine:
             "proactive.sent", trigger={"id": trigger_id, "kind": trigger_kind},
             text=text, **_channel_fields(channel), **extra))
 
+    def describe_images(self, seq, images):
+        """받은 사진의 설명을 덧붙인다(images.md 5절). 원래 사건은 고치지 않는다."""
+        target = self._events[seq - 1]
+        if target["type"] != "input.accepted" or target.get("redacted") or any(
+                e["type"] == "image.described" and e["target_seq"] == seq for e in self._events):
+            return False
+        self._append("image.described", target_seq=seq, message_id=target["message_id"], images=images,
+                     text="\n".join(item["description"] for item in images))
+        return True
+
     def redact(self, seq):
         """사용자가 요청한 원문 삭제(CTRL-04·07). 계약의 유일한 로그 변경 예외다.
 
@@ -423,15 +444,21 @@ class ConversationEngine:
             raise ValueError("event has no text")
         if target.get("redacted"):
             return False
-        redacted = {**deepcopy(target), "text": None, "redacted": True}
-        if "messages" in redacted:
-            redacted["messages"] = [{**message, "text": None} for message in redacted["messages"]]
+        changed = [{**deepcopy(target), "text": None, "redacted": True}]
+        if "messages" in changed[0]:
+            changed[0]["messages"] = [{**message, "text": None} for message in changed[0]["messages"]]
+        if "images" in changed[0]:          # 사진의 id와 설명도 함께 지운다.
+            changed[0]["images"] = []
+            changed += [{**deepcopy(e), "text": None, "images": [], "redacted": True} for e in self._events
+                        if e["type"] == "image.described" and e["target_seq"] == seq]
         marker = self._make_event("history.redacted", target_seq=seq)
         transaction = getattr(self._store, "transaction", None)
         with transaction() if transaction else nullcontext():
-            self._store.replace(redacted)
+            for event in changed:
+                self._store.replace(event)
             self._store.append(marker)
-        self._events[seq - 1] = redacted
+        for event in changed:
+            self._events[event["seq"] - 1] = event
         self._events.append(marker)
         return True
 
@@ -461,19 +488,19 @@ class ConversationEngine:
             elif other["state"] == "failed":
                 carried.extend(other["reply_to"])
         return {
-            "carried_over": [deepcopy(inputs[m]) for m in carried],
-            "reply_to": [deepcopy(inputs[m]) for m in turn["reply_to"]],
+            "carried_over": photos.described_copy(self._events, [deepcopy(inputs[m]) for m in carried]),
+            "reply_to": photos.described_copy(self._events, [deepcopy(inputs[m]) for m in turn["reply_to"]]),
         }
 
     def transcript(self, *, before_seq=None):
-        """지우지 않은 대화 원문 이벤트(입력·답변·먼저 온 메시지)를 순서대로."""
-        return [
+        """지우지 않은 대화 원문 이벤트(입력·답변·먼저 온 메시지)를 순서대로. 사진에는 설명을 붙인다."""
+        return photos.described_copy(self._events, [
             deepcopy(e)
             for e in self._events
             if e["type"] in TEXT_EVENT_TYPES
             and not e.get("redacted")
             and (before_seq is None or e["seq"] < before_seq)
-        ]
+        ])
 
     def events(self):
         return deepcopy(self._events)

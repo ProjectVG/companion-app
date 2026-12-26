@@ -11,6 +11,7 @@ import type { EventHub } from '../hub/events'
 import type { Rooms } from '../rooms/rooms'
 import type { Portraits } from '../images/portraits'
 import { imageType, PICK_MAX_BYTES } from '../../shared/portrait'
+import type { PhotoUpload } from '../../shared/photo'
 import { characterOf, PRIMARY_ROOM } from '../../shared/rooms'
 import { inCall } from '../../shared/call'
 import type { ModelPreparer } from '../models/prepare'
@@ -29,6 +30,8 @@ export function registerHandlers(deps: {
   portraits: Portraits
   /** 이미지 파일을 고르게 한다. 닫으면 null. */
   pickImage: () => Promise<{ size: number; read(): Buffer } | null>
+  /** 화면이 줄인 채팅 사진을 검사해 그 캐릭터의 폴더에 둔다. 받을 수 없으면 false. */
+  savePhoto: (characterId: string, photo: PhotoUpload) => boolean
   windows: WindowManager; store: Store; rooms: Rooms; models: ModelPreparer; settings: SettingsStore; study: Study; visit: Visit; restartEngine: () => void; feed: Feed
   /** 화면에 보이는 방. */
   view: (roomId: string | null) => void
@@ -59,9 +62,16 @@ export function registerHandlers(deps: {
   }
 
   handle(CHANNEL.stateSnapshot, () => ({ ok: true, data: store.snapshot() }))
-  handle(CHANNEL.convSend, ({ roomId, text, messageId, channel }) => inRoom(roomId, (hub) => hub.send(text, messageId, channel,
-    channel === 'overlay' ? deps.overlay.context()
-      : channel === 'call' ? { session_id: deps.calls.state.sessionId } : undefined)))
+  handle(CHANNEL.convSend, ({ roomId, text, messageId, channel, photos }) => inRoom(roomId, (hub) => {
+    // 엔진은 id만 받으므로 파일을 먼저 둔다. 접수되지 못한 파일은 다음 시작 때 엔진이 치운다.
+    if (photos && !photos.every((photo) => deps.savePhoto(hub.characterId, photo))) {
+      return { ok: false as const, error: { ...refused, userMessage: '사진을 저장하지 못했어요. 저장 공간을 확인해 주세요.' } }
+    }
+    return hub.send(text, messageId, channel,
+      channel === 'overlay' ? deps.overlay.context()
+        : channel === 'call' ? { session_id: deps.calls.state.sessionId } : undefined,
+      photos?.map((photo) => photo.id))
+  }))
   handle(CHANNEL.convPage, ({ roomId, limit, beforeAt }) => inRoom(roomId, (hub) => hub.page(limit, beforeAt)))
   handle(CHANNEL.convRetry, ({ roomId, turnId, attempt }) => inRoom(roomId, (hub) => hub.retry(turnId, attempt)))
   handle(CHANNEL.convSearch, ({ roomId, query }) => inRoom(roomId, (hub) => hub.search(query)))

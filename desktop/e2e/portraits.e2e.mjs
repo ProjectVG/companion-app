@@ -292,8 +292,14 @@ try {
   await app.evaluate(({ app: a }) => a.emit('browser-window-focus'))
   await openProfile('liria')
   await page.getByRole('button', { name: '음성 통화' }).click()
+  // 캐릭터가 자는 시간(리리아 23:30~06:30, 시험을 돈 PC의 시각)이면 바로 걸지 않고 한 번 더 묻는다.
+  const asked = page.getByRole('button', { name: '전화 걸기' })
   let call
-  for (let i = 0; i < 100 && !call; i += 1) { call = app.windows().find((w) => w.url().includes('/call/')); await sleep(100) }
+  for (let i = 0; i < 100 && !call; i += 1) {
+    if (await asked.count()) await asked.click()
+    call = app.windows().find((w) => w.url().includes('/call/'))
+    await sleep(100)
+  }
   if (call) {
     await until('통화 창의 이미지', () => call.locator('.face img.photo').count(), 1)
     await shot('8-call', 'call')

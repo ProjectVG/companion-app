@@ -78,9 +78,10 @@ export class EventHub {
   }
 
   async send(text: string, message_id: string, channel: 'messenger' | 'overlay' | 'call' = 'messenger',
-    context?: Record<string, unknown>): Promise<Result<SendReceipt>> {
+    context?: Record<string, unknown>, photoIds?: string[]): Promise<Result<SendReceipt>> {
     const result = await this.call((client) => client.conversation(
-      { type: 'input.submit', message_id, text, channel, ...(context ? { context } : {}) }), 'input.receipt')
+      { type: 'input.submit', message_id, text, channel, ...(context ? { context } : {}),
+        ...(photoIds ? { images: photoIds.map((id) => ({ id })) } : {}) }), 'input.receipt')
     this.sink.setSendFailed(!result.ok)
     return result.ok
       ? { ok: true, data: { message_id, status: result.data.status as SendReceipt['status'] } }
@@ -212,7 +213,7 @@ export class EventHub {
     const erased = new Set(events.filter((event) => event.type === 'history.redacted').map((event) => event.target_seq))
     // 창에 남은 원본도 지운다. SSE는 고친 원본을 다시 보내지 않는다.
     this.recent = [...this.recent, ...events].slice(-RECENT_LIMIT).map((event) => (erased.has(event.seq)
-      ? { ...event, text: undefined, messages: undefined, redacted: true }
+      ? { ...event, text: undefined, messages: undefined, images: undefined, redacted: true }
       : event))
     let { typing, unread } = this.sink.conversation()
     const watching = this.outbox.watching?.() ?? true
@@ -236,10 +237,12 @@ export class EventHub {
   }
 
   private trackLast(events: EngineEvent[], erased: ReadonlySet<number | undefined>): void {
-    const said = (event: EngineEvent) => SAID.has(event.type) && !event.redacted && !!event.text
+    // 글 없이 사진만 보낸 말은 "사진"이다(엔진 roster.list와 같다).
+    const textOf = (event: EngineEvent) => event.text || (event.images?.length ? '사진' : '')
+    const said = (event: EngineEvent) => SAID.has(event.type) && !event.redacted && !!textOf(event)
     const take = (event: EngineEvent) => {
       if (said(event) && (!this.last || Date.parse(event.at) >= Date.parse(this.last.at))) {
-        this.last = { at: event.at, text: event.text!, seq: event.seq }
+        this.last = { at: event.at, text: textOf(event), seq: event.seq }
       }
     }
     // 마지막 말을 지웠으면 남은 것에서 다시 고른다.

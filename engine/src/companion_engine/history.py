@@ -5,6 +5,8 @@
 
 from datetime import datetime
 
+from . import images as photos
+
 PAGE_TYPES = frozenset({"input.accepted", "reply.completed", "proactive.sent"})
 MAX_PAGE = 200
 CALL_TYPES = frozenset({"call.started", "call.ended", "call.missed", "call.declined"})
@@ -28,19 +30,23 @@ def page(events, *, before_at=None, limit=100):
     chosen = messages[start:]
     ids = {e["message_id"] for e in chosen if e["type"] == "input.accepted"}
     reads = [e for e in events if e["type"] == "message.read" and ids.intersection(e["message_ids"])]
+    described = [e for e in events if e["type"] == "image.described" and e["message_id"] in ids]
     # 같은 구간의 통화 기록. 앱이 통화 중의 말을 한 묶음으로 접는다.
     first = _key(chosen[0]) if start > 0 else None
     calls = [e for e in events if e["type"] in CALL_TYPES and (first is None or _key(e) >= first)
              and (before_at is None or datetime.fromisoformat(e["at"]) < cut)]
-    return sorted(chosen + reads + calls, key=_key), start > 0
+    return sorted(chosen + reads + calls + described, key=_key), start > 0
 
 
 def search(events, query, *, limit=50):
     """지우지 않은 말에서 낱말을 찾는다. 최근 것부터."""
     needle = query.casefold()
     hits = []
-    for event in sorted((e for e in events if e["type"] in PAGE_TYPES), key=_key, reverse=True):
-        text = event.get("text")
+    said = photos.described_copy(events, [dict(e) for e in events if e["type"] in PAGE_TYPES])
+    for event in sorted(said, key=_key, reverse=True):
+        # 사진은 설명으로 찾는다.
+        described = [item["description"] for item in event.get("images") or [] if item.get("description")]
+        text = "\n".join([part for part in (event.get("text"), *described) if part])
         if not text:
             continue
         position = text.casefold().find(needle)

@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { CHANNEL, type WindowKind } from '../../shared/ipc'
 import { validAppName, validName } from '../../shared/names'
+import { MAX_PHOTOS, PHOTO_ID, PHOTO_MAX_BYTES } from '../../shared/photo'
 import { PORTRAIT_SIZE } from '../../shared/portrait'
 import { MY_NAME_MAX, ROOM_ID } from '../../shared/rooms'
 
@@ -98,10 +99,17 @@ export const requests = {
     windows: ['app', 'overlay', 'call'],
     args: z.strictObject({
       roomId,
-      text: z.string().max(4000).refine((text) => text.trim().length > 0),
+      text: z.string().max(4000),
       messageId: z.uuid(),
       channel: z.enum(['overlay', 'call']).optional(),
-    }),
+      photos: z.array(z.strictObject({
+        id: z.string().regex(PHOTO_ID),
+        bytes: z.instanceof(Uint8Array).refine((bytes) => bytes.length <= PHOTO_MAX_BYTES),
+      })).min(1).max(MAX_PHOTOS).refine((photos) => new Set(photos.map((photo) => photo.id)).size === photos.length).optional(),
+    })
+      // 글이나 사진 가운데 하나는 있어야 한다. 사진은 메시지 창에서만 보낸다.
+      .refine(({ text, photos }) => text.trim().length > 0 || !!photos)
+      .refine(({ channel, photos }) => !channel || !photos),
   },
   [CHANNEL.convPage]: {
     windows: ['app'],

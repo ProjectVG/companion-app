@@ -5,6 +5,7 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type MouseEvent, type ReactNode } from 'react'
 import type { PackPhoto } from '../../../shared/ipc'
+import { chatPhotoUrl } from '../../../shared/photo'
 import { Avatar } from '../../shared/ui/Avatar'
 import { Button } from '../../shared/ui/Button'
 import { Icon } from '../../shared/ui/Icon'
@@ -21,7 +22,8 @@ const ROW_ESTIMATE = 48
 /** 끝의 몇 줄만 나타나는 움직임을 준다. 스크롤해 다시 그리는 옛 줄은 움직이지 않는다. */
 const ANIMATED_TAIL = 4
 
-export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight, onToggle, photos, onPhoto, onCallBack, profile, intro, active }: {
+export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight, onToggle, photos, onPhoto, onCallBack, profile, intro, active, characterId }: {
+  characterId: string
   /** 지금 보이는 방인지. */
   active: boolean
   onCallBack: () => void
@@ -33,6 +35,7 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
   highlight: number | null
   onToggle: (key: string) => void
   photos: Record<string, PackPhoto>
+  /** 크게 보기. 팩 사진은 팩의 id, 보낸 사진은 그 사진의 id. */
   onPhoto: (photoId: string) => void
   profile: string | null
   /** 지난 말을 모두 불러왔을 때 맨 위에 두는 대화 시작 안내. */
@@ -79,7 +82,11 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
 
   // 위에 안내 띠가 뜨거나 입력칸이 자라 높이가 줄어도, 끝을 보고 있었으면 마지막 말이 가려지지 않게 한다.
   useEffect(() => {
-    const observer = new ResizeObserver(() => { if (atEnd.current && started.current) list.current!.scrollTop = list.current!.scrollHeight })
+    const observer = new ResizeObserver(() => {
+      // 목록이 사라지는 순간에도 한 번 불린다. 그때 ref는 이미 비어 있다.
+      const element = list.current
+      if (element && atEnd.current && started.current) element.scrollTop = element.scrollHeight
+    })
     observer.observe(list.current!)
     return () => observer.disconnect()
   }, [])
@@ -111,7 +118,7 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
             style={{ transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)` }}>
             <Line row={rows[item.index]!} fresh={item.index >= rows.length - ANIMATED_TAIL} highlight={highlight}
               onRetry={onRetry} onMenu={onMenu} onToggle={onToggle} photos={photos} onPhoto={onPhoto} onCallBack={onCallBack}
-              profile={profile} read={rows[item.index]!.key === readKey} />
+              profile={profile} read={rows[item.index]!.key === readKey} characterId={characterId} />
           </div>
         ))}
       </div>
@@ -131,7 +138,28 @@ function Photo({ photo, onOpen }: { photo: PackPhoto | undefined; onOpen: () => 
   )
 }
 
-function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhoto, onCallBack, profile, read }: {
+/** 사용자가 보낸 사진. 화면 낭독기는 설명이 생기면 설명을 읽는다. */
+function Sent({ images, characterId, onOpen, onMenu }: {
+  images: NonNullable<ChatMessage['images']>
+  characterId: string
+  onOpen: (photoId: string) => void
+  onMenu: (event: MouseEvent) => void
+}) {
+  return (
+    <div className={`sent${images.length > 1 ? ' many' : ''}`} data-testid="sent-photos">
+      {images.map((image, index) => (
+        <button key={image.id} type="button" className="photo" onClick={() => onOpen(image.id)} onContextMenu={onMenu}
+          title="크게 보기">
+          <img src={chatPhotoUrl(characterId, image.id)} draggable={false}
+            alt={image.description ?? (images.length > 1 ? `보낸 사진 ${index + 1}/${images.length}` : '보낸 사진')} />
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhoto, onCallBack, profile, read, characterId }: {
+  characterId: string
   onCallBack: () => void
   profile: string | null
   read: boolean
@@ -196,7 +224,18 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
             <Button onClick={() => onRetry(row.outgoing)}>다시 전송</Button>
           </span>
         )}
-        <div className={`bubble${still}${row.outgoing.failed ? '' : ' sending'}`}>{row.outgoing.text}</div>
+        <div className="outbox">
+          {row.outgoing.photos && (
+            <div className={`sent${row.outgoing.photos.length > 1 ? ' many' : ''}${row.outgoing.failed ? '' : ' sending'}`}>
+              {row.outgoing.photos.map((photo) => (
+                <span key={photo.id} className="photo"><img src={photo.url} alt="보내는 사진" draggable={false} /></span>
+              ))}
+            </div>
+          )}
+          {row.outgoing.text && (
+            <div className={`bubble${still}${row.outgoing.failed ? '' : ' sending'}`}>{row.outgoing.text}</div>
+          )}
+        </div>
       </div>
     )
   }
@@ -213,7 +252,10 @@ function Line({ row, fresh, highlight, onRetry, onMenu, onToggle, photos, onPhot
           {row.last && <time dateTime={message.at}>{clock(message.at)}</time>}
         </span>
       )}
-      {message.photoId ? (
+      {message.images ? (
+        <Sent images={message.images} characterId={characterId} onOpen={onPhoto}
+          onMenu={(event) => onMenu(message, event)} />
+      ) : message.photoId ? (
         <Photo photo={photos[message.photoId]} onOpen={() => onPhoto(message.photoId!)} />
       ) : (
         <div className={`bubble${still}${message.redacted ? ' removed' : ''}`}

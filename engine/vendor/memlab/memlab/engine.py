@@ -121,6 +121,15 @@ EPISODIC_CUE = ("무슨 얘기", "뭔 얘기", "무슨 이야기", "뭐 했", "�
 PAST_CUE = ("예전에", "전에는", "원래", "옛날에", "처음에", "그 전에", "전엔")
 
 
+def is_photo(m: dict) -> bool:
+    """사용자가 보낸 사진의 설명(device=photo). speaker는 character로 두어 '사용자 말'만 보는 규칙에 걸리지 않는다."""
+    return m.get("device") == "photo"
+
+
+def shown_speaker(m: dict) -> str:
+    return "photo" if is_photo(m) else m["speaker"]
+
+
 class MemoryEngine:
     def __init__(self, store: Store, llm, embedder: Embedder | None, cfg: Config | None = None,
                  extract_embedder: Embedder | None = None, reranker=None):
@@ -150,7 +159,7 @@ class MemoryEngine:
         in_scene, scene_id, src = False, st["scene_id"], "none"
         if st["explicit"]:
             in_scene, src = st["scene_id"] is not None, "explicit"
-        elif self.cfg.frame_mode != "none":
+        elif self.cfg.frame_mode != "none" and not is_photo(msg):     # 사진 설명의 낱말은 장면을 바꾸지 않는다.
             cue = F.cue(msg["text"])
             if cue == "start" and st["scene_id"] is None:
                 scene_id = f"auto-{msg['id']}"
@@ -188,7 +197,7 @@ class MemoryEngine:
             self.store.set_frame_state(user_id, character_id, None, False)
 
     def _evidence_doc_text(self, m: dict) -> str | None:
-        if m["speaker"] == "character" and not m["in_scene"]:
+        if m["speaker"] == "character" and not m["in_scene"] and not is_photo(m):
             return None  # character talk is not evidence about the user; kept only for scene continuity
         t = m["text"].replace("␡", " ").strip()
         return t if len(t) >= 2 else None
@@ -275,10 +284,10 @@ class MemoryEngine:
             "now": X.fmt_dt(last_dt),
             "character": char,
             "frame": {"in_scene": frame_in} if self.cfg.frame_mode == "state" else {"in_scene": None},
-            "context": [{"id": m["id"], "speaker": m["speaker"], "text": m["text"],
+            "context": [{"id": m["id"], "speaker": shown_speaker(m), "text": m["text"],
                          **({"in_scene": bool(m["in_scene"])} if self.cfg.frame_mode == "state" else {})}
                         for m in prior],
-            "new_messages": [{"id": m["id"], "ts": X.fmt_dt(_parse_ts(m["ts_iso"])), "speaker": m["speaker"],
+            "new_messages": [{"id": m["id"], "ts": X.fmt_dt(_parse_ts(m["ts_iso"])), "speaker": shown_speaker(m),
                               "text": m["text"]} for m in seg],
             "existing": [{"id": e["id"], "text": e["text"], "kind": e["kind"], "event_date": e["event_date"]}
                          for e in existing],
@@ -466,6 +475,8 @@ class MemoryEngine:
         src = seg.get(mem["source_msg"])
         if src is None:
             return self._reject("source_not_in_segment")
+        if is_photo(src):   # 사진 설명은 모델이 본 것이다. 누구의 말도 아니어서 기억의 주장이 되지 않는다.
+            return self._reject("from_photo")
         span = quote_in(mem["quote"], src["text"])
         if self.cfg.quote_check and span is None:
             return self._reject("quote_not_found")
@@ -835,12 +846,13 @@ class MemoryEngine:
             when = datetime.fromtimestamp(m["ts"], KST).date().isoformat()
             card = {"id": did, "type": "evidence", "section": section, "text": m["text"].replace("␡", "…"),
                     "quote": m["text"].replace("␡", "…"), "when": when, "evidence": "raw", "subject": None,
-                    "speaker": m["speaker"], "kind": None, "scope": "scene" if m["in_scene"] else "relationship",
+                    "speaker": shown_speaker(m), "kind": None, "scope": "scene" if m["in_scene"] else "relationship",
                     "sources": [m["id"]], "tags": []}
         days = (now.date() - date.fromisoformat(card["when"][:10])).days
         rel = "오늘" if days == 0 else (f"{days}일 전" if days > 0 else f"{-days}일 뒤")
         tag = (" · " + ", ".join(card["tags"])) if card["tags"] else ""
-        who = "" if card["type"] == "memory" else ("사용자: " if card.get("speaker") == "user" else "캐릭터: ")
+        who = "" if card["type"] == "memory" else {"user": "사용자: ", "photo": "사용자가 보낸 사진에 보인 것: "}.get(
+            card.get("speaker"), "캐릭터: ")
         card["rendered"] = f"- [{card['when']}, {rel} · {EVID_LABEL[card['evidence']]}{tag}] {who}{card['text']}"
         return card
 

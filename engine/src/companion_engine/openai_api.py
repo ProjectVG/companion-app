@@ -7,6 +7,7 @@
 - 가격은 코드에 두지 않는다. 가격 파일이 있을 때만 USD로 환산하고 없으면 비용 미상이다.
 """
 
+import base64
 import json
 import os
 import re
@@ -106,7 +107,24 @@ def _quota_exhausted(response):
         return False
 
 
-def _http_failure(status, response=None):
+def _content(message):
+    """글만 있으면 문자열, 사진이 있으면 input_text와 input_image(base64). 지워진 파일은 건너뛴다.
+
+    파일 업로드 API를 쓰지 않아 공급자 저장소에 파일이 남지 않는다. detail은 high로 고정한다:
+    긴 변 1024 이하라 32px 조각 1,024개를 넘지 않는다(images.md 6절).
+    """
+    parts = []
+    for path in message.get("images") or []:
+        try:
+            with open(path, "rb") as file:
+                data = base64.b64encode(file.read()).decode("ascii")
+        except OSError:
+            continue
+        parts.append({"type": "input_image", "image_url": "data:image/jpeg;base64," + data, "detail": "high"})
+    return [{"type": "input_text", "text": message["text"]}, *parts] if parts else message["text"]
+
+
+def _http_failure(status, response=None, *, images=False):
     if status in (401, 403):
         return ResponderError("auth_failed", retryable=False)
     if status == 404:
@@ -117,6 +135,8 @@ def _http_failure(status, response=None):
         return ResponderError("rate_limited", retryable=True)
     if status >= 500:
         return ResponderError("provider_error", retryable=True)
+    if status == 400 and images:    # 사진을 못 받는 모델이거나 사진을 거절했다.
+        return ResponderError("image_rejected", retryable=False)
     return ResponderError("http_error", retryable=False)
 
 
@@ -126,6 +146,8 @@ def _count(usage, key):
 
 
 class OpenAIModel:
+    supports_images = True
+
     def __init__(self, model, budget, *, prices=None, transport=None, environ=None,
                  timeout=DEFAULT_TIMEOUT_SECONDS):
         if not isinstance(model, str) or not _MODEL_NAME.match(model):
@@ -151,7 +173,7 @@ class OpenAIModel:
             "model": self.name,
             "instructions": instruction,
             "input": [{"role": "assistant" if m["role"] in ("assistant", "model") else "user",
-                       "content": m["text"]} for m in messages],
+                       "content": _content(m)} for m in messages],
             "max_output_tokens": MAX_OUTPUT_TOKENS,
             "stream": True,
             "store": False,
@@ -166,6 +188,7 @@ class OpenAIModel:
     def stream(self, text, instruction):
         """TextDelta들 뒤에 ModelText 하나. 실패하면 ResponderError."""
         body = json.dumps(self.build_body(text, instruction), ensure_ascii=False).encode("utf-8")
+        images = isinstance(text, list) and any(m.get("images") for m in text)
         headers = {"Content-Type": "application/json; charset=utf-8",
                    "Accept": "text/event-stream",
                    "Authorization": "Bearer " + self._api_key()}   # 키가 없으면 예약 전에 실패한다.
@@ -187,7 +210,7 @@ class OpenAIModel:
                 del headers, body
                 timings["setup"] = elapsed()
                 if not 200 <= status < 300:
-                    raise _http_failure(status, response)   # 오류 본문은 남기지 않는다.
+                    raise _http_failure(status, response, images=images)   # 오류 본문은 남기지 않는다.
                 parts, final = [], None
                 for event in _events(response):
                     kind = event.get("type")

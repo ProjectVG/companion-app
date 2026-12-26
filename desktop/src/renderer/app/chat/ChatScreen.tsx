@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import type { EngineEvent, SearchHit } from '../../../shared/engine-types'
 import type { MainState } from '../../../shared/ipc'
-import { PRIMARY_ROOM, type Room } from '../../../shared/rooms'
+import { chatPhotoUrl } from '../../../shared/photo'
+import { characterOf, PRIMARY_ROOM, type Room } from '../../../shared/rooms'
 import { Button, IconButton } from '../../shared/ui/Button'
 import { Confirm } from '../../shared/ui/Confirm'
 import { atPointer, Menu, type MenuAt } from '../../shared/ui/Menu'
@@ -11,6 +12,7 @@ import { josa } from '../../../shared/names'
 import { useNames } from '../../shared/names'
 import { statusText } from '../profile'
 import { Composer } from './Composer'
+import { usePhotoStage } from './usePhotoStage'
 import { Intro } from './Intro'
 import { MessageList } from './MessageList'
 import { PhotoViewer } from './PhotoViewer'
@@ -33,6 +35,8 @@ const FAILURES: Record<string, string> = {
   network: '인터넷에 연결할 수 없어요. 연결되면 자동으로 다시 시도해요.',
   storage_full: '저장 공간이 부족해요. 여유 공간을 확보한 후 다시 시도해 주세요.',
   model_unavailable: 'AI 모델에 연결되지 않았어요. AI 연결 설정을 확인해 주세요.',
+  image_rejected: 'AI가 사진을 받지 못했어요. 글은 그대로 보낼 수 있어요.',
+  image_unsupported: '지금 연결한 AI는 사진을 볼 수 없어요. 글은 그대로 보낼 수 있어요.',
 }
 
 const NO_PHOTOS: MainState['pack']['photos'] = {}
@@ -68,6 +72,7 @@ export function ChatScreen({ state, room, active, find, profile, jump, onMemory,
   const composer = useRef<HTMLTextAreaElement>(null)
   const [openBundles, setOpenBundles] = useState<ReadonlySet<string>>(new Set())
   const loadingOlder = useRef(false)
+  const stage = usePhotoStage(state.app.photos)
   const eventsNow = useRef(events)
   eventsNow.current = events
 
@@ -118,7 +123,14 @@ export function ChatScreen({ state, room, active, find, profile, jump, onMemory,
   const pending = outgoing.filter((entry) => !accepted.has(entry.id))
   // 접수가 확인된 말은 버린다. 남겨 두면 지우기·전체 삭제 뒤에 '보내는 중'으로 다시 나타난다.
   useEffect(() => {
-    setOutgoing((list) => (list.some((entry) => accepted.has(entry.id)) ? list.filter((entry) => !accepted.has(entry.id)) : list))
+    setOutgoing((list) => {
+      if (!list.some((entry) => accepted.has(entry.id))) return list
+      // 접수된 사진은 저장된 파일로 보이므로 미리보기 주소를 놓는다.
+      for (const entry of list) {
+        if (accepted.has(entry.id)) entry.photos?.forEach((photo) => URL.revokeObjectURL(photo.url))
+      }
+      return list.filter((entry) => !accepted.has(entry.id))
+    })
   }, [accepted])
   const rows = useMemo(() => buildRows(visible, pending, status.running || revealing, openBundles, calls),
     [visible, pending.length, pending.map((entry) => entry.failed).join(), status.running, revealing, openBundles, calls]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -138,23 +150,37 @@ export function ChatScreen({ state, room, active, find, profile, jump, onMemory,
     return next
   }), [])
   const lastSeoha = [...visible].reverse().find((message) => message.from === 'seoha')
-  const [viewing, setViewing] = useState<number | null>(null)
+  const [viewing, setViewing] = useState<string | null>(null)
   // 팩의 사진은 첫 캐릭터의 것이다.
   const photos = roomId === PRIMARY_ROOM ? state.pack.photos : NO_PHOTOS
   // 크게 보기에서 좌우로 넘기는 순서는 대화에 나온 순서다.
-  const shownPhotos = visible.flatMap((message) => (message.photoId && photos[message.photoId] ? [message.photoId] : []))
+  const characterId = characterOf(roomId)
+  const gallery = visible.flatMap((message) => {
+    if (message.photoId) {
+      const photo = photos[message.photoId]
+      return photo ? [{ key: message.photoId, ...photo }] : []
+    }
+    return (message.images ?? []).map((image) =>
+      ({ key: image.id, url: chatPhotoUrl(characterId, image.id), desc: image.description ?? '보낸 사진' }))
+  })
+  const viewed = gallery.findIndex((item) => item.key === viewing)
 
   async function deliver(entry: OutgoingMessage) {
     setOutgoing((list) => [...list.filter((other) => other.id !== entry.id), { ...entry, failed: false }])
-    const result = await conv.send(roomId, entry.text, entry.id)
+    const result = await conv.send(roomId, entry.text, entry.id, undefined,
+      entry.photos?.map(({ id, bytes }) => ({ id, bytes })))
     if (!result.ok) {
+      const reason = FAILURES[result.error.detail ?? '']
+      if (entry.photos && reason) setNotice(reason)
       setOutgoing((list) => list.map((other) => (other.id === entry.id ? { ...other, failed: true } : other)))
     }
   }
 
   const send = (text: string) => {
     setHighlight(null)
-    void deliver({ id: crypto.randomUUID(), text, at: new Date().toISOString(), failed: false })
+    const taken = stage.take()
+    void deliver({ id: crypto.randomUUID(), text, at: new Date().toISOString(), failed: false,
+      ...(taken.length ? { photos: taken } : {}) })
   }
 
   /** 가장 오래된 말보다 앞의 한 쪽을 붙인다. 더 없으면 false. */
@@ -233,7 +259,15 @@ export function ChatScreen({ state, room, active, find, profile, jump, onMemory,
   /** 설정에서 풀 수 있는 이유. */
   const fixable = ['auth_failed', 'missing_api_key', 'model_unavailable', 'model_not_found'].includes(failed?.detail ?? '')
   return (
-    <section className="chat" aria-label="메시지">
+    <section className="chat" aria-label="메시지"
+      // 파일을 놓을 수 있는 곳. 막지 않으면 창이 그 파일을 열려고 한다.
+      onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        void stage.add([...event.dataTransfer.files])
+        composer.current?.focus()
+      }}>
       {state.engine.phase === 'failed' && (
         <Strip tone="error" actions={state.engine.detail === 'schema_too_new'
           ? <Button kind="primary" onClick={() => void window.companion.study!.request({ op: 'releases.open' })}>업데이트 확인</Button>
@@ -258,20 +292,21 @@ export function ChatScreen({ state, room, active, find, profile, jump, onMemory,
       )}
       <MessageList rows={rows} hasMore={hasMore} onOlder={() => void older()} onRetry={(entry) => void deliver(entry)}
         onMenu={openMenu} highlight={highlight} onToggle={toggleBundle} onCallBack={onCallBack} photos={photos} active={active}
-        onPhoto={(photoId) => setViewing(shownPhotos.indexOf(photoId))} profile={profile}
+        onPhoto={setViewing} profile={profile} characterId={characterId}
         intro={liveAfter !== null && (
           <Intro profile={profile} status={statusText(room.presence)} since={messages[0]?.at ?? null} suggestions={room.lines.suggestions}
             onSuggest={(text) => { changeDraft(text); composer.current?.focus() }} />
         )} />
-      {viewing !== null && shownPhotos[viewing] && (
-        <PhotoViewer photos={shownPhotos.map((id) => photos[id]!)} index={viewing} onIndex={setViewing}
+      {viewed >= 0 && (
+        <PhotoViewer photos={gallery} index={viewed} onIndex={(index) => setViewing(gallery[index]!.key)}
           onClose={() => setViewing(null)} />
       )}
       <div className="visually-hidden" aria-live="polite">{lastSeoha && liveAfter !== null && lastSeoha.seq > liveAfter ? lastSeoha.text : ''}</div>
-      <Composer ref={composer} draft={draft} onDraft={changeDraft} onSend={send} />
+      <Composer ref={composer} draft={draft} onDraft={changeDraft} onSend={send} stage={stage} />
       {menu && (
         <Menu at={menu.at} onClose={() => setMenu(null)} items={[
-          { label: '복사', icon: 'copy', onSelect: () => void navigator.clipboard.writeText(menu.message.text) },
+          ...(menu.message.text
+            ? [{ label: '복사', icon: 'copy' as const, onSelect: () => void navigator.clipboard.writeText(menu.message.text) }] : []),
           { label: '관련 기억 보기', icon: 'brain', onSelect: () => onMemory(menu.message.seq) },
           null,
           { label: '삭제…', icon: 'trash-2', danger: true, onSelect: () => setRemoving(menu.message) },
@@ -325,8 +360,9 @@ function ConfirmRemove({ message, onCancel, onConfirm }: {
   const { character } = useNames()
   return (
     <Confirm title="메시지를 삭제할까요?" confirm="삭제" onCancel={onCancel} onConfirm={onConfirm}>
-      <p>{message.from === 'seoha' ? `${josa(character, '이/가')} 이 답장에서 보낸 메시지가 모두 삭제돼요.` : '메시지 내용이 삭제돼요.'} 복구할 수 없어요.
-        관련 기억은 기억 화면에서 따로 삭제해 주세요.</p>
+      <p>{message.from === 'seoha' ? `${josa(character, '이/가')} 이 답장에서 보낸 메시지가 모두 삭제돼요.`
+        : message.images ? '사진과 함께 쓴 글, 그 사진에서 생긴 기억이 삭제돼요.' : '메시지 내용이 삭제돼요.'} 복구할 수 없어요.
+        {!message.images && ' 관련 기억은 기억 화면에서 따로 삭제해 주세요.'}</p>
     </Confirm>
   )
 }

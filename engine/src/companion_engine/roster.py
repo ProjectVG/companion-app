@@ -464,9 +464,9 @@ class Roster:
                 item["intro"] = item["lines"].get("intro", "")
                 with companion.gate.lock:
                     last = next((e for e in reversed(companion.engine.events())
-                                 if e["type"] in _MESSAGE_TYPES and e.get("text")), None)
+                                 if e["type"] in _MESSAGE_TYPES and (e.get("text") or e.get("images"))), None)
                 if last:
-                    item["last"] = {"at": last["at"], "text": last["text"]}
+                    item["last"] = {"at": last["at"], "text": last["text"] or "사진"}
             item["in_call"] = self.outreach.other_call(None) == entry.id
             found.append(item)
         return {"type": "roster.list", "characters": found}

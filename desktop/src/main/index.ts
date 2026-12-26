@@ -11,7 +11,9 @@ import { Feed } from './feed/feed'
 import { Rooms } from './rooms/rooms'
 import { Portraits } from './images/portraits'
 import { UsageLedger } from './images/jobs'
-import { PORTRAIT_SIZE, profilePhoto } from '../shared/portrait'
+import { imageType, PORTRAIT_SIZE, profilePhoto } from '../shared/portrait'
+import { PHOTO_LONG_EDGE } from '../shared/photo'
+import { ImageLibrary } from './images/library'
 import { characterOf, PRIMARY_CHARACTER, PRIMARY_ROOM, primaryRoom } from '../shared/rooms'
 import { collectCalls } from './call/list'
 import { registerHandlers } from './ipc/handlers'
@@ -108,7 +110,9 @@ async function main(): Promise<void> {
   const packDir = (): string | null => settings.current.packDir || config.packDir
   /** 팩의 옷별 얼굴. 첫 캐릭터에게만 쓴다. */
   let packFaces: Record<string, string> | undefined
-  handlePackProtocol(packDir, (characterId) => portraits.file(characterId))
+  const chatPhotos = new ImageLibrary(() => join(paths.dataDir, 'characters'))
+  handlePackProtocol(packDir, (characterId) => portraits.file(characterId),
+    (characterId, photoId) => chatPhotos.chatPhoto(characterId, photoId))
 
   // 화면과 엔진을 띄우기 전에 지난번에 남은 엔진을 정리한다(데이터 폴더 잠금을 풀기 위해).
   const pidFile = join(config.userData, 'engine-process.json')
@@ -150,6 +154,7 @@ async function main(): Promise<void> {
         // 멈춘 뒤에 바꾼다. 멈추지 못했으면 다음 요청에서 다시 시도한다.
         responder = next
         enginePackStale = false
+        store.update('app', { photos: responder.kind !== 'none' })
         if (!quitting) supervisor.start()
       }
     } catch (error) {
@@ -492,6 +497,7 @@ async function main(): Promise<void> {
     store.replace('app', {
       appName: names().app, characterName: names().character, lines: character.lines,
       onboarded: current.onboarded, autoPortrait: current.autoPortrait, imageUsage: imageUsage.summary(), hasKey: secrets.exists, model: current.model, openRoom,
+      photos: responder.kind !== 'none',
       notificationPreview: current.notificationPreview, doNotDisturb: current.doNotDisturb, theme: current.theme,
       version: app.getVersion(), openChat, feedNotification: current.feedNotification,
       voiceEnabled: current.voiceEnabled, voicePython: current.voicePython, voiceExtraPath: current.voiceExtraPath,
@@ -603,6 +609,15 @@ async function main(): Promise<void> {
 
   registerHandlers({
     portraits,
+    savePhoto: (characterId, { id, bytes }) => {
+      const source = Buffer.from(bytes)
+      if (imageType(source) !== 'image/jpeg') return false
+      const image = nativeImage.createFromBuffer(source)
+      const { width, height } = image.getSize()
+      if (image.isEmpty() || Math.max(width, height) > PHOTO_LONG_EDGE) return false
+      // 다시 눌러 저장한다. 화면이 준 바이트에 무엇이 실려 있든 남지 않는다.
+      return chatPhotos.saveChatPhoto(characterId, id, image.toJPEG(90))
+    },
     pickImage: async () => {
       const options = { properties: ['openFile' as const], filters: [{ name: '이미지', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] }
       const window = windows.get('app')

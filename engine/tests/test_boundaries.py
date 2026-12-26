@@ -129,10 +129,10 @@ class StageInputTest(unittest.TestCase):
     def test_dependency_records_list_each_responsibility(self):
         self.assertEqual({f.name for f in dataclasses.fields(pipeline.ContextDeps)},
                          {"gate", "engine", "memory", "affect", "schedule", "character",
-                          "now", "read_pool", "proactive_settings"})
+                          "now", "read_pool", "proactive_settings", "photos"})
         self.assertEqual({f.name for f in dataclasses.fields(pipeline.PostprocessDeps)},
                          {"gate", "storage", "engine", "memory", "analyzer", "affect",
-                          "schedule", "scenes", "telemetry", "character", "now"})
+                          "schedule", "scenes", "telemetry", "character", "now", "describer", "photos"})
 
     def test_pipeline_has_no_generic_workflow_framework(self):
         text = source("pipeline.py")
