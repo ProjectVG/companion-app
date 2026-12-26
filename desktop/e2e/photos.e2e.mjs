@@ -224,7 +224,22 @@ try {
   await until('다시 보내면 말풍선이 된다', () => room.locator('.line.you:has(.failed)').count(), 0)
   await until('저장한 파일은 하나 늘어난다', async () => stored().length, 2)
 
-  // 9. 연결한 AI가 없으면 단추가 이유를 말하고 고르지 않는다.
+  // 9. 새 말의 실제 높이가 정해진 뒤에도 끝을 보여 준다. 조금이라도 위로 밀면 끌어내리지 않는다.
+  const gap = () => room.locator('.messages').evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight))
+  for (const text of ['끝 확인 하나', '끝 확인 둘', '끝 확인 셋']) {
+    await input.fill(text)
+    await input.press('Enter')
+    await room.locator('.line.seoha .bubble:not(.typing)', { hasText: text }).waitFor({ timeout: 30_000 })
+    await sleep(1200)
+    check(`${text}: 마지막 말이 가려지지 않는다`, await gap() <= 1, `${await gap()}px`)
+  }
+  await room.locator('.messages').hover()
+  await page.mouse.wheel(0, -50)
+  await sleep(1200)
+  const lifted = await gap()
+  check('위로 조금 밀면 그 자리에 둔다', lifted > 20 && lifted <= 60, `${lifted}px`)
+
+  // 10. 연결한 AI가 없으면 단추가 이유를 말하고 고르지 않는다.
   await app.close()
   app = await launch('none')
   page = await mainPage()

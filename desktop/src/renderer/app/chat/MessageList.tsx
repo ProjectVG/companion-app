@@ -69,11 +69,17 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
   useLayoutEffect(() => {
     if (highlight === null) return
     const index = rows.findIndex((row) => row.kind === 'message' && row.message.seq === highlight)
-    if (index >= 0) virtualizer.scrollToIndex(index, { align: 'center' })
+    if (index < 0) return
+    pinned.current = false
+    virtualizer.scrollToIndex(index, { align: 'center' })
   }, [highlight, rows.length]) // eslint-disable-line react-hooks/exhaustive-deps -- 고를 때 한 번만 옮긴다.
 
   // 다른 방을 보는 동안 온 말은 높이를 어림해 따라가서 끝에 못 미칠 수 있다. 끝을 보던 방은 돌아오면 끝으로 간다.
   const atEnd = useRef(true)
+  // 끝에 붙어 있는지. 사용자가 위로 밀면 조금만 밀어도 떨어진다. 글의 높이가 바뀐 것만으로는 떨어지지 않는다.
+  const pinned = useRef(true)
+  const seen = useRef({ top: 0, height: 0 })
+  useLayoutEffect(() => { if (atEnd.current && highlight === null) pinned.current = true }, [rows.length]) // eslint-disable-line react-hooks/exhaustive-deps -- 말이 늘 때만 본다.
   useLayoutEffect(() => {
     if (!active || !atEnd.current || highlight !== null) return
     const frame = requestAnimationFrame(() => virtualizer.scrollToEnd())
@@ -91,6 +97,16 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
     return () => observer.disconnect()
   }, [])
 
+  // 새 말은 높이를 어림해 따라간 뒤 실제 높이로 바뀐다. 끝에 붙어 있었으면 바뀐 끝까지 다시 간다.
+  useEffect(() => {
+    const observer = new ResizeObserver(() => {
+      const element = list.current
+      if (element && element.clientHeight > 0 && pinned.current && started.current) element.scrollTop = element.scrollHeight
+    })
+    observer.observe(sizer.current!)
+    return () => observer.disconnect()
+  }, [])
+
   const { character } = useNames()
   // 캐릭터가 읽은 마지막 내 말에만 "읽음"을 붙인다(카카오톡처럼 끝의 하나).
   const readKey = useMemo(() => {
@@ -104,7 +120,13 @@ export function MessageList({ rows, hasMore, onOlder, onRetry, onMenu, highlight
 
   function onScroll() {
     const { scrollTop, scrollHeight, clientHeight } = list.current!
-    if (active) atEnd.current = scrollHeight - scrollTop - clientHeight <= BOTTOM_SLACK
+    const gap = scrollHeight - scrollTop - clientHeight
+    if (active) {
+      atEnd.current = gap <= BOTTOM_SLACK
+      if (gap <= 1) pinned.current = true
+      else if (scrollTop < seen.current.top && scrollHeight === seen.current.height) pinned.current = false
+    }
+    seen.current = { top: scrollTop, height: scrollHeight }
     if (scrollTop === 0 && hasMore) onOlder()
   }
 
