@@ -80,11 +80,49 @@ electron-builder `extraResources`: `build/python → python/`, `engine/src → e
 
 | 작업 | 내용 |
 |---|---|
-| changes | PR에서 바뀐 파일이 `docs/**`와 `*.md`뿐이면 아래 시험을 건너뛴다. main push는 언제나 전부 돈다 |
+| changes | 고르기 스크립트의 시험을 돌리고, PR에서 바뀐 파일로 아래 작업과 화면 시험 목록을 정한다. main push는 언제나 전부 |
 | engine | uv + Python 3.12, `engine/ci-requirements.txt`(torch 없는 최소 의존성), `pytest engine/tests -n auto`. 큰 모델이 필요한 시험은 `unittest.skipUnless`로 건너뛴다 |
-| desktop | `npm ci`, typecheck, vitest, build, check-licenses |
-| e2e × 3 | `messenger`, `overlay --no-model`, `visit`(시험 장면 팩)을 작업 셋으로 동시에. `COMPANION_TEST_DISPLAY=hidden`, echo 응답기, 가짜 음성. 실패해도 캡처와 결과 json을 artifact `e2e-out-<이름>`으로 올린다 |
-| ci-ok | 위 결과를 모은다. 실패·취소, 그리고 "문서만 바뀜"이 아닌데 건너뛴 작업이 있으면 실패 |
+| desktop | `npm ci`, typecheck, vitest(실제 엔진을 띄우는 계약 시험 포함), build, check-licenses |
+| e2e (이름) × 최대 7 | `messenger-chat`, `messenger-settings`, `messenger-layout`, `portraits`, `photos`, `overlay`, `visit`을 동시에. `COMPANION_TEST_DISPLAY=hidden`, echo 응답기, 가짜 음성. 실패해도 캡처와 결과 json을 artifact `e2e-out-<이름>`으로 올린다 |
+| ci-ok | 위 결과를 모은다. 고른 작업은 성공, 고르지 않은 작업은 건너뜀이어야 통과한다. 그 밖(실패·취소, 고른 작업의 건너뜀, 고르지 않은 작업의 실행)은 실패 |
+
+### PR에서 도는 시험
+
+규칙은 [`.github/scripts/select-tests.mjs`](../../../.github/scripts/select-tests.mjs) 한 곳에 있고 `select-tests.test.mjs`가 확인한다. 파일마다 위에서부터 처음 맞는 줄을 쓰고, 여러 파일이면 합친다. main push이거나 바뀐 파일을 알아내지 못하면 전부 돈다.
+
+| 바뀐 파일 | engine | desktop | 화면 시험 |
+|---|---|---|---|
+| `.github/**`, `engine/**`(`.md` 포함: 설치본에 담긴다) | ○ | ○ | 전부 |
+| `docs/**`, `*.md`(`desktop/licenses` 제외) | | | 없음 |
+| `desktop/e2e/<이름>.e2e.mjs` | | ○ | 그 시험(`messenger`는 셋) |
+| `desktop/src/main/images/**` | | ○ | portraits, photos, messenger-chat |
+| `desktop/src/main/visit/**`, `renderer/app/visit/**`(CSS 제외) | | ○ | visit |
+| `desktop/src/main/overlay/**`, `renderer/overlay/`의 `Overlay`·`Effects`·`TalkButton`·`bubble-layout`·`speaker`·`main`·`index.html`·`overlay.css` | | ○ | overlay |
+| `desktop/tests/fixtures/scene-pack/**`(`engine/tests/test_visit.py`도 읽는다) | ○ | ○ | visit, overlay |
+| 그 밖의 `desktop/**` | | ○ | 전부 |
+| 위에 없는 모든 파일(`voice/**`, `assets-src/**` 등) | ○ | ○ | 전부 |
+
+전용 폴더는 import를 따라가 정했다. 아래는 이름만 보면 전용 같지만 넓게 도는 것들이다.
+
+- `renderer/overlay/core.ts`, `stage.ts`는 아바타 화면이, `sentences.ts`는 통화 화면이 쓴다.
+- `renderer/app/visit/visit.css`는 앱 창에 전역으로 불려 `.stage`, `.layer` 같은 넓은 선택자가 다른 화면에 번질 수 있다.
+- messenger 4절은 감춘 기능의 단축키 미등록과 요청 거절을 확인하지만, 그 판단은 `main/index.ts`와 `main/ipc/handlers.ts`에 있다. `main/overlay`와 `main/visit`에는 기능 플래그를 읽는 코드가 없어 전용으로 둔다.
+- `main/images`는 친구를 추가·삭제할 때도 지나므로 messenger의 대화 부분을 함께 돈다.
+- `engine/**`에 desktop이 들어가는 것은 계약 시험과 단위 시험이 `engine/src`, `engine/characters`, 시험 팩을 읽기 때문이다.
+
+새로 전용 폴더를 만들면 규칙에 넣기 전까지는 전부 돈다. 규칙에 적은 파일을 옮기거나 지우면 스크립트 시험이 실패한다. 다만 전용 파일을 다른 화면에서 새로 import하는 것은 시험이 잡지 못한다. 그때는 main push의 전체 실행에서 드러난다.
+
+### messenger 시험 나누기
+
+`messenger.e2e.mjs --part chat|settings|layout`. 인자가 없으면 예전처럼 한 앱으로 차례로 돈다.
+
+| 부분 | 도는 것 | 시작 상태 |
+|---|---|---|
+| chat | 1~5절(설정 동작과 창 크기 제외) | 빈 데이터 |
+| settings | 옮김 표의 설정 동작(`settingsWork`) | 앱 이름을 바꿔 둔 설정, 메시지 두 개 |
+| layout | 창 크기마다 넘침·이름표·키보드(`layoutHolds`) | 설정을 다 바꾼 뒤의 값(긴 경로, 펼친 고급 칸), 캐릭터 이름 `지호`, 메시지 두 개 |
+
+settings와 layout은 앞 절이 남기던 상태를 스스로 만든다. 확인 이름은 하나도 줄지 않았고, settings에는 "설정을 바꾼 뒤에도 대화가 된다"와 준비 확인이 더 있다. 구간별 시간은 artifact의 `timings.json`과 작업 로그의 `시간 …` 줄에 남는다.
 
 **필수 검사(제안, 아직 걸지 않음).** 2026-12-25 기준 main에는 branch protection도 ruleset도 없다. 건다면 main에 "PR 필수"와 필수 검사 `ci-ok` 하나만 건다. 작업 이름 하나만 걸면 matrix를 늘리거나 작업 이름을 바꿔도 설정을 고치지 않는다. `release`의 작업은 걸지 않는다(경로가 맞지 않는 PR에서는 아예 돌지 않아 "대기"로 남는다).
 
@@ -112,6 +150,29 @@ electron-builder `extraResources`: `build/python → python/`, `engine/src → e
 | 안전 | 최소 `permissions`, `persist-credentials: false`, action은 커밋 SHA 고정, `pull_request_target` 안 씀[^secure] | 태그(`@v4`) 고정은 태그가 옮겨질 수 있다[^secure] |
 | 고정한 action 갱신 | Dependabot 월 1회, 묶음 PR, 7일 지난 판만[^dependabot] | 손으로 갱신: 잊기 쉽다. SHA 고정에서도 옆의 버전 주석까지 고쳐 준다 |
 
+### 영향받는 시험만 돌리기 (2026-12-26)
+
+화면 시험이 늘면서 main CI가 8분 12초가 됐다(PR 37 뒤에는 약 5분). 위 표의 "감춘 화면은 관련 파일이 바뀔 때만" 안을 2026-12-25에는 고르지 않았지만, 바뀐 부분과 상관없는 시험이 도는 것을 소유자가 지적해 다시 정했다. 틀린 대응표가 조용히 놓치는 위험은 넓게 잡는 규칙, 스크립트 시험, main의 전체 실행으로 줄인다.
+
+| 주제 | 고른 것 | 다른 안과 비교 |
+|---|---|---|
+| 긴 시험 | messenger를 한 파일 안에서 세 부분으로 나눔 | 파일 셋으로 분리: 도우미(`setView`, `shot` 등)를 따로 빼야 해 옮기는 코드가 많다. 확인이나 기다림을 줄이기: 시험이 약해진다 |
+| 고르기 | 단위 시험이 있는 Node 스크립트, `ci.yml`은 결과만 사용 | 경로 판별 외부 action: 남의 코드가 늘고 "모르면 전부" 규칙을 표현하기 어렵다. YAML 안의 셸: 시험할 수 없다 |
+| matrix | 고른 목록을 `fromJSON`으로 `matrix.include`에[^matrix], 빈 목록은 `if`로 건너뜀[^jobif] | 작업마다 `if`: 화면 시험 일곱 개를 작업 일곱 개로 적어야 한다 |
+| ci-ok | `needs.*.result`[^needs]를 `changes`의 출력과 대조 | "건너뜀은 통과": 잘못 건너뛴 작업이 병합을 막지 못한다 |
+
+### 숨긴 창의 프레임 (2026-12-26)
+
+느린 가장 큰 원인은 시험 양이 아니었다. `--display hidden`의 한 번도 보이지 않은 창은 프레임이 초당 1번만 나와, 누르기 전에 프레임 두 개를 기다리는 Playwright의 클릭·입력이 한 번에 2초씩 걸렸다(로컬 실측: `requestAnimationFrame` 두 번 1975ms, 클릭 2025ms). `desktop/e2e/frames.mjs`가 `webContents.beginFrameSubscription`을 걸면 32ms, 47ms가 된다. messenger, portraits, photos, visit가 앱을 띄운 직후에 부른다. overlay는 CPU를 재므로 걸지 않는다.
+
+| 시도 | 결과(rAF 두 번) |
+|---|---|
+| `backgroundThrottling` 끄기, 절전 끄는 Chromium 스위치 셋 | 그대로 약 1960ms |
+| `--disable-frame-rate-limit --disable-gpu-vsync` | 2ms. 프레임이 무제한이라 실제 창과 다르다 |
+| 프레임 구독(고른 것) | 32ms. 보이는 창과 비슷하고 앱 코드는 바꾸지 않는다 |
+
+빨라지면서 설정 시험의 대기 하나가 빠져 있던 것이 드러났다. 팩 폴더를 바꾸면 앱이 엔진을 다시 띄우는데 시험이 그대로 다음 설정을 읽었다. 다시 연결될 때까지 기다리게 했다.
+
 ### 시간 (GitHub `windows-latest`)
 
 | 작업(단계) | 전 | 후 |
@@ -130,6 +191,27 @@ electron-builder `extraResources`: `build/python → python/`, `engine/src → e
 `pytest`를 병렬로 돌리기만 했을 때는 151초 그대로였고 시험 하나가 26초까지 걸렸다. 임시 폴더를 D:(`RUNNER_TEMP`)로 옮기자 24초가 됐다. 러너의 C: 디스크가 병목이었다.
 
 릴리즈 시험 빌드(51775279489): 전체 5분 46초, build 작업 5분 31초(`npm run dist` 4분 48초). 설치 파일 419.9MiB(약 440MB), `check-bundle` 통과(첫 실행 51774434222에서 31,361개 중 금지 파일 0개, build 작업 4분 35초).
+
+### 2026-12-26의 시간
+
+전은 main `aa6e0f2`의 실행 51940237589, 후는 이 변경의 PR 실행 51954545335(1차와 재실행)이다. 모든 파일이 바뀐 것으로 고른 전체 실행이다. 일부만 도는 PR은 고르기 스크립트 시험으로만 확인했고 실제 PR에서는 아직 보지 못했다.
+
+| 작업(E2E 단계) | 전 | 후 1 | 후 2 |
+|---|---|---|---|
+| **전체(시작 → 끝)** | **8분 12초** | **2분 12초** | **2분 28초** |
+| messenger (한 작업) | 7분 40초 (404초) | 아래 셋 | |
+| messenger-chat | | 100초 (56초) | 118초 (60초) |
+| messenger-settings | | 81초 (28초) | 74초 (27초) |
+| messenger-layout | | 85초 (29초) | 96초 (30초) |
+| visit | 4분 12초 (193초) | 95초 (47초) | 110초 (52초) |
+| portraits | 2분 44초 (102초) | 82초 (25초) | 78초 (22초) |
+| photos | 105초 (59초) | 108초 (47초) | 95초 (43초) |
+| overlay | 107초 (51초) | 104초 (50초) | 121초 (50초) |
+| desktop | 72초 | 79초 | 56초 |
+| engine | 61초 | 86초 | 65초 |
+| changes, ci-ok | 6초, 5초 | 4초, 3초 | 5초, 4초 |
+
+가장 긴 작업은 overlay와 messenger-chat(100~120초)이고 그중 절반쯤이 준비(체크아웃, 의존성, 빌드)다. 더 줄이려면 준비를 나눠 쓰는 쪽을 봐야 한다.
 
 ## 8. 릴리즈 (`.github/workflows/release.yml`)
 
@@ -169,7 +251,7 @@ electron-builder `extraResources`: `build/python → python/`, `engine/src → e
 
 | 주제 | 고른 것 | 다른 안과 비교 |
 |---|---|---|
-| CI 통과 확인 | 태그 커밋의 `ci.yml` main push 성공 기록을 API로 확인 | release에서 시험을 다시 돌림: 8분쯤 더 걸리고 같은 시험이 두 군데가 된다. 대신 태그는 CI가 돈 커밋(main의 push 끝 커밋)에만 달 수 있다 |
+| CI 통과 확인 | 태그 커밋의 `ci.yml` main push 성공 기록을 API로 확인 | release에서 시험을 다시 돌림: CI 한 번만큼 더 걸리고 같은 시험이 두 군데가 된다. 대신 태그는 CI가 돈 커밋(main의 push 끝 커밋)에만 달 수 있다 |
 | 초안 만들기 | `gh release create --draft --verify-tag`[^gh] | 외부 release action: 쓰기 권한을 남의 코드에 준다. electron-builder의 publish: build 작업에 쓰기 권한이 필요해진다(`--publish never` 유지[^eb]) |
 | 권한 | 만드는 작업과 올리는 작업을 나눔 | 한 작업: npm·pip 패키지의 코드가 쓰기 토큰이 있는 작업에서 돈다[^secure] |
 | 캐시 | 릴리즈 빌드는 읽지 않음 | `build/python` 캐시: 첫 시험 빌드에서 `install-engine`은 약 40초, NSIS 압축이 약 2분 50초였다. 캐시로 아낄 수 있는 것은 많아야 40초이고 torch를 담은 큰 폴더를 되살리는 시간이 든다. 해시를 확인하지 않는 파일이 설치본에 들어가므로 넣지 않는다 |
@@ -179,6 +261,9 @@ electron-builder `extraResources`: `build/python → python/`, `engine/src → e
 - **코드 서명**: build 작업의 `npm run dist`에 인증서를 secret으로 넘긴다. 그 작업은 태그에서만 secret을 받게 GitHub environment로 묶는다.
 - **자동 업데이트**(electron-updater, 서명 뒤): `electron-builder.yml`에 `publish`를 넣고 draft 작업이 `latest.yml`과 `.blockmap`을 함께 올린다.
 
+[^matrix]: <https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations> (앞 작업의 출력을 `fromJSON`으로 matrix에 넣기)
+[^jobif]: <https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idif> (`jobs.<job_id>.if`는 `strategy.matrix`보다 먼저 평가된다)
+[^needs]: <https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#needs-context> (`result`는 `success`·`failure`·`cancelled`·`skipped`)
 [^required]: <https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks>
 [^uv]: <https://github.com/astral-sh/setup-uv/blob/v10.4.2/action.yml>
 [^cache]: <https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching>

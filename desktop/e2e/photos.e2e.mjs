@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { _electron } from 'playwright-core'
 import electron from 'electron'
+import { keepFrames } from './frames.mjs'
 
 const { values } = parseArgs({ options: { out: { type: 'string' }, display: { type: 'string' } } })
 const display = values.display ?? 'hidden'
@@ -32,13 +33,18 @@ const until = async (name, read, want = true, tries = 150) => {
   check(name, got === want, `${JSON.stringify(got)} (기대 ${JSON.stringify(want)})`)
 }
 
-const launch = (responder) => _electron.launch({
+const start = (responder) => _electron.launch({
   executablePath: electron,
   args: [root, '--mute-audio'],
   cwd: root,
   env: { ...process.env, COMPANION_USER_DATA: data, COMPANION_RESPONDER: responder, COMPANION_VOICE_ENGINE: 'fake',
     COMPANION_TEST_DISPLAY: display },
 })
+const launch = async (responder) => {
+  const started = await start(responder)
+  await keepFrames(started)
+  return started
+}
 async function mainPage() {
   let page
   for (let i = 0; i < 300 && !page; i += 1) {
