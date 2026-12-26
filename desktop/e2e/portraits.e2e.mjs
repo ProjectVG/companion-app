@@ -291,9 +291,19 @@ try {
   await page.evaluate(() => window.companion.study.request({ op: 'app.update', changes: { voiceEnabled: true } }))
   await app.evaluate(({ app: a }) => a.emit('browser-window-focus'))
   await openProfile('liria')
+  // 창이 안 열리면 왜인지 알 수 있게 누른 순간의 상태를 남긴다(대화 글은 남기지 않는다).
+  const phone = () => page.evaluate(async () => {
+    const { state } = (await window.companion.state.snapshot()).data
+    return { phase: state.call.phase, blocked: state.call.blocked }
+  })
+  const atClick = await phone()
+  const clicked = Date.now()
   await page.getByRole('button', { name: '음성 통화' }).click()
   let call
   for (let i = 0; i < 100 && !call; i += 1) { call = app.windows().find((w) => w.url().includes('/call/')); await sleep(100) }
+  console.log('call-diagnostics', JSON.stringify({ atClick, after: await phone(), waitedMs: Date.now() - clicked,
+    windows: app.windows().map((w) => new URL(w.url()).pathname.split('/').slice(-2).join('/')),
+    notice: (await page.getByTestId('dial-problem').count()) ? await page.getByTestId('dial-problem').first().textContent() : '' }))
   if (call) {
     await until('통화 창의 이미지', () => call.locator('.face img.photo').count(), 1)
     await shot('8-call', 'call')
